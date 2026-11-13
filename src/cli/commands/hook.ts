@@ -34,6 +34,7 @@ import {
 } from './cloud-hooks.js';
 import { cloudAccess, HOOK_TIMEOUT_MS } from './cloud-inbox.js';
 import { fileSpool } from './copilot-spool.js';
+
 import {
   cloudCopilotBackend,
   copilotWorkspace,
@@ -353,6 +354,13 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
         const { isHermesHookEvent, runHermesHook } = hermesHooks;
         if (isHermesHookEvent(event)) {
           process.stdout.write(`${await runHermesHook(event, readStdin())}\n`);
+          return;
+        }
+      }
+      if (event.startsWith('junie-')) {
+        const { isJunieHookEvent, runJunieHook } = await import('./junie-hooks.js');
+        if (isJunieHookEvent(event)) {
+          process.stdout.write(`${await runJunieHook(event, readStdin())}\n`);
           return;
         }
       }
