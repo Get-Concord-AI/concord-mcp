@@ -148,8 +148,7 @@ export async function launchOpenclaw(rawAgent: string, cwd: string = process.cwd
         KIND,
         false,
         (messages, signal) => deliverToSession(access.runtime, agentId, adapter, messages, signal),
-        claim.superseded,
-        stop.signal,
+        { replaced: claim.superseded, signal: stop.signal },
       );
       return;
     }
