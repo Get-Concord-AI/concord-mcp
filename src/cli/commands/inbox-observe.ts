@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
@@ -7,6 +8,7 @@ import type { Repositories } from '../../db/index.js';
 import { hookSessionId } from '../../domain/identity.js';
 import { idsInPrompt, scanTranscript, sessionKey } from '../../domain/receipts.js';
 import { recordClientBinding } from '../session-binding.js';
+import { claimWaiter, defaultWaiterDir } from './inbox-rewake.js';
 
 /**
  * What a session's own hooks reveal about the messages it was handed.
@@ -237,6 +239,7 @@ export function observeHookEvent(
   rawJson: string,
   kind?: string,
   scan?: TranscriptScanOptions,
+  env: NodeJS.ProcessEnv = process.env,
 ): Observation {
   const hook = parseObservedHook(rawJson);
   if (hook === undefined || isSubagentHook(hook)) return { read: [], requeued: [] };
@@ -275,6 +278,16 @@ export function observeHookEvent(
           .requeueSession(agentId, session)
           .map((message) => message.messageId);
       }
+      // An armed rewake waiter belongs to the session that just ended. Left
+      // alone it would keep refreshing the endpoint lease and the agent's
+      // heartbeat for up to a day — looking live while its stderr wakes
+      // nobody — and the next message would be marked delivered into the
+      // void. Taking and releasing a fresh claim supersedes it, and it
+      // stands down within a second. `/clear` ends it too: the waiter is
+      // pinned to the pre-clear agent id, and the post-clear session is a
+      // new agent with its own waiter — the old one would drain an inbox
+      // no live session reads anymore.
+      claimWaiter(agentId, randomUUID(), defaultWaiterDir(env)).release();
       break;
     case undefined:
       break;
