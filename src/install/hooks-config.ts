@@ -106,9 +106,8 @@ export function upsertHooksConfig(existing: string | undefined, ops: HooksConfig
   );
   if (range !== undefined)
     return `${source.slice(0, range.open)}${next}${source.slice(range.close + 1)}`;
-  const clean = uncomment(source);
-  const rootOpen = clean.indexOf('{');
-  const close = objectEnd(clean, rootOpen);
+  const rootOpen = uncomment(source).indexOf('{');
+  const close = objectEnd(source, rootOpen);
   const hasEntries = Object.keys(config).length > 0;
   return `${source.slice(0, close)}${hasEntries ? ',' : ''}\n  "hooks": ${next}\n${source.slice(close)}`;
 }
@@ -140,9 +139,8 @@ export function removeHooksConfig(existing: string, ops: HooksConfigOps): string
     );
     return `${existing.slice(0, range.open)}${formatted}${existing.slice(range.close + 1)}`;
   }
-  const clean = uncomment(existing);
-  const rootOpen = clean.indexOf('{');
-  const rootClose = objectEnd(clean, rootOpen);
+  const rootOpen = uncomment(existing).indexOf('{');
+  const rootClose = objectEnd(existing, rootOpen);
   return removeProperty(existing, { open: rootOpen, close: rootClose }, range);
 }
 
