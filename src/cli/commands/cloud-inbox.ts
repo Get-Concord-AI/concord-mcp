@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { cloudSessionFor } from '../../cloud/session.js';
@@ -226,11 +227,18 @@ export async function watchCloud(
   for (const name of signals) process.once(name, stopWatching);
   signal?.addEventListener('abort', stopWatching, { once: true });
   if (signal?.aborted === true) stopWatching();
+  const receiverOwner = randomUUID();
   let agent: CloudAgentRef | undefined;
   try {
     while (!stopped()) {
       try {
         agent ??= await registerInCloud(runtime, agentKey, provider, process.cwd(), monitor);
+        // Ownership is recorded before the lease is taken, not after: a
+        // teardown that reads the state then already sees the lease as
+        // someone else's, instead of releasing it just as the new owner
+        // renews. A round that fails before this point simply writes again
+        // next time.
+        updateAgentState(runtime, agentKey, { receiverOwner });
         await renewReceiver(runtime, agent, RECEIVER_TTL_SECONDS);
         if (monitor) {
           updateAgentState(runtime, agentKey, {
@@ -250,8 +258,27 @@ export async function watchCloud(
     signal?.removeEventListener('abort', stopWatching);
     for (const name of signals) process.off(name, stopWatching);
     if (!replaced()) {
-      updateAgentState(runtime, agentKey, { watchingUntil: undefined });
-      if (agent !== undefined) await releaseReceiver(runtime, agent).catch(() => undefined);
+      // The lease may have been taken over by another receiver since — the
+      // session's real monitor starting while this fallback was draining,
+      // for one. The server-side lease has no owner, so a DELETE cannot be
+      // made conditional: while a live monitor is being served the lease is
+      // left to expire on its own rather than risking a DELETE that lands
+      // after the monitor's renewal, and the replacement's state is never
+      // this receiver's to clear.
+      const state = readAgentState(runtime, agentKey);
+      const leaseIsOurs = state?.receiverOwner === receiverOwner;
+      const overlap = !monitor && watching(runtime, agentKey);
+      if (leaseIsOurs && agent !== undefined && !overlap) {
+        await releaseReceiver(runtime, agent).catch(() => undefined);
+      }
+      // Re-read after the DELETE round-trip: ownership changing hands while
+      // it was in flight must not cost the replacement its recorded owner or
+      // watching state.
+      const after = readAgentState(runtime, agentKey);
+      if (after?.receiverOwner === receiverOwner) {
+        updateAgentState(runtime, agentKey, { receiverOwner: undefined });
+        if (monitor) updateAgentState(runtime, agentKey, { watchingUntil: undefined });
+      }
     }
   }
 }
