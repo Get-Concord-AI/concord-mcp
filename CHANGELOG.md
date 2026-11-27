@@ -17,6 +17,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session is told only how many wait for the `agent_id` it named
   ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
 
+### Fixed
+
+- Copilot CLI and Antigravity session-start hooks now record the client
+  binding that lets an MCP server follow a replaced session, so those clients
+  no longer keep acting as the abandoned agent after a session change (#366).
+- A live session established in one workspace now stays authoritative when a
+  call selects another local workspace whose store has no binding; a newer
+  hook binding still replaces it. Cross-workspace calls no longer restore the
+  abandoned spawn-time identity (#366).
+
 ## [0.29.1] - 2026-12-16
 
 ### Fixed
