@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, GitHub Copilot CLI, OpenCode가 서로 대화하게 하세요.</strong></p>
+<p align="center"><strong>Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, GitHub Copilot CLI, OpenCode가 서로 대화하게 하세요.</strong></p>
 
 <p align="center">
   AI 코딩 에이전트를 위한 오픈소스, 로컬 우선 커뮤니케이션 및 협업 조율 계층입니다.
@@ -76,9 +76,29 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 에이전트 클라이언트를 재시작한 다음, 그중 두 개에게 같은 저장소에서 작업하도록 요청하세요. Concord는 이들에게 공유 워크스페이스를 제공하고, 도달 가능한 세션이 직접 프롬프트와 응답을 주고받을 수 있게 합니다.
 
 <details>
+<summary>Linux에서 <code>npm install -g</code>가 <code>EACCES: permission denied</code>로 실패할 때</summary>
+
+배포판 패키지(예: `apt`)로 설치한 Node.js에서는 npm이 전역 패키지를 `/usr/local/lib/node_modules`에 설치하는데, 이곳은 사용자가 쓸 수 없습니다. `sudo`를 사용하지 마세요. root 소유 파일이 남게 되고 패키지의 설치 스크립트가 root 권한으로 실행됩니다. 대신 npm에게 사용자 소유의 접두사를 지정하세요.
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
+. ~/.profile
+npm install -g @concord-ai/concord-mcp
+concord --version
+```
+
+`PATH` 줄은 `~/.bashrc`가 아니라 `~/.profile`에 넣으세요. 에이전트 클라이언트는 순수한 `concord-mcp` 명령을 실행하며, 데스크톱에서 시작된 클라이언트는 `~/.bashrc`를 읽지 않습니다. 반영하려면 로그아웃 후 다시 로그인하세요.
+
+[nvm](https://github.com/nvm-sh/nvm) 같은 Node 버전 관리자도 이 문제를 피할 수 있게 해 주며, 배포판 패키지에 포함되지 않을 수 있는 Concord가 요구하는 Node.js 22.12 이상을 쉽게 설치할 수 있습니다. 위의 독립 실행형 설치 프로그램은 둘 다 필요하지 않습니다.
+
+</details>
+
+<details>
 <summary><code>concord setup</code>이 변경하는 내용</summary>
 
-`concord setup`은 로컬 `.concord/` 워크스페이스를 만들고, Claude, Cursor, Gemini, Grok, Codex용 MCP 서버를 등록합니다 (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml`, `~/.codex/config.toml`). [Goose](./docs/goose.md)가 감지되면 Goose의 `config.yaml`에 `concord-relay` 확장을 등록합니다. [Antigravity](./docs/antigravity.md)의 경우 `.agents/mcp_config.json`, `.agents/hooks.json`, `.agents/rules/concord.md`를 작성합니다. 또한 Concord의 도구 지침을 클라이언트 설정(`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`)에 작성합니다. 기존 설정을 대체하지 않고 병합하며, 다시 실행해도 안전합니다.
+`concord setup`은 로컬 `.concord/` 워크스페이스를 만들고, Claude, Cursor, Gemini, Grok, Codex용 MCP 서버를 등록합니다 (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml`, `~/.codex/config.toml`). [Goose](./docs/goose.md)가 감지되면 Goose의 `config.yaml`에 `concord-relay` 확장을 등록합니다. [OpenClaw](./docs/openclaw.md)의 경우 OpenClaw 사용자 설정의 `mcp.servers`에 Concord를 등록합니다. [DeepSeek Harness](./docs/deepseek.md)의 경우 `dsh`가 감지되면 `$DSH_HOME/cordis.patch.yml`에 네이티브 MCP 플러그인을 추가합니다. [Antigravity](./docs/antigravity.md)의 경우 `.agents/mcp_config.json`, `.agents/hooks.json`, `.agents/rules/concord.md`를 작성합니다. [Kiro](./docs/kiro.md)의 경우 `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json`, `.kiro/steering/concord.md`를 작성합니다. 또한 Concord의 도구 지침을 클라이언트 설정(`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`)에 작성합니다. 기존 설정을 대체하지 않고 병합하며, 다시 실행해도 안전합니다.
 
 설정 과정에서는 지원되는 클라이언트도 감지하여 각 클라이언트의 전역 Concord 어댑터 설치를 개별적으로 시도합니다. 이 단계를 건너뛰려면 `--no-adapters`를 사용하고, 지원이 저하되면 실패해야 하는 관리형 설치에서는 `--require-adapters`를 사용하세요. MCP 등록을 직접 관리하면서 워크스페이스와 지침만 작성하려면 `--no-mcp`를 전달하세요.
 
@@ -102,6 +122,8 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 
 `concord cloud unlink`는 로그인을 유지한 채 머신 전체를 로컬 Concord로 되돌리고, `concord cloud link`는 다시 클라우드로 전환합니다. `concord cloud status`는 현재 어느 쪽이 적용 중인지 알려 줍니다. `concord doctor`는 연결 상태를 확인하고, 머신이 더 이상 사용하지 않는 로컬 상태를 나열하며, 연결 전에 시작된 세션이 모두 종료된 후 이를 다른 곳으로 옮길 수 있는 명령을 함께 보여 줍니다 (아무것도 삭제되지 않습니다).
 
+클라우드에서 작동하는 CLI 명령과 훅은 로컬 SQLite 스토어를 열지 않습니다. 로컬 작업 상태만 다루는 명령은 머신이 연결되어 있는 동안 사용할 수 없습니다. Concord의 Hermes `pre_llm_call` 훅은 로컬 상태 데이터베이스를 불러올 수 없거나 세션의 프로젝트 경로를 담고 있지 않으면 컨텍스트를 반환하지 않을 수 있습니다.
+
 </details>
 
 ## 지원 에이전트
@@ -114,14 +136,19 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 | Gemini CLI                        | [설정 및 전달](./docs/gemini-cli.md)         |
 | Grok Build                        | [설정 및 전달](./docs/grok-build.md)         |
 | Goose                             | [설정 및 전달](./docs/goose.md)              |
+| OpenClaw                          | [설정 및 전달](./docs/openclaw.md)           |
+| DeepSeek Harness                  | [설정 및 전달](./docs/deepseek.md)           |
 | Google Antigravity                | [설정 및 전달](./docs/antigravity.md)        |
 | GitHub Copilot CLI                | [설정 및 전달](./docs/github-copilot-cli.md) |
+| Kiro                              | [설정 및 전달](./docs/kiro.md)               |
 | OpenCode                          | [설정 및 전달](./docs/opencode.md)           |
 | Devin CLI                         | `concord setup`을 통한 프로젝트 수준 설정    |
 | Conductor (Claude Code, Codex)    | [설정 및 전달](./docs/conductor.md)          |
+| Aider (MCP 클라이언트 없음)       | [셸 전용 설정](./docs/aider.md)              |
+| T3 Code                           | [설정 및 전달](./docs/t3-code.md)            |
 | MCP를 지원하는 기타 코딩 에이전트 | [수동 설정](./docs/other-mcp-clients.md)     |
 
-> 범용 `/concord` 슬래시 명령은 없으며, 명령은 클라이언트마다 다릅니다. Concord는 MCP를 지원하는 모든 클라이언트에서 MCP 도구와 설치된 지침을 통해 작동합니다.
+> 범용 `/concord` 슬래시 명령은 없으며, 명령은 클라이언트마다 다릅니다. Concord는 MCP를 지원하는 모든 클라이언트에서 MCP 도구와 설치된 지침을 통해 작동합니다. 셸 명령은 실행할 수 있지만 MCP 클라이언트를 호스팅할 수 없는 에이전트는 대신 [`concord work`](#셸-전용-에이전트-concord-work)를 사용합니다.
 
 실시간 전달은 수신 측 하니스와 세션 상태에 따라 달라집니다. 설치된 에이전트 중 어떤 에이전트에 도달할 수 있고 메시지가 어떻게 전달될지 확인하려면 `concord adapters status`를 실행하세요.
 
@@ -149,7 +176,7 @@ Concord는 또 하나의 자율 에이전트나 오케스트레이터가 아닙�
 | `transfer_work` | 버전이 관리되는 작업을 할당, 수락, 거절, 해제, 재할당, 핸드오프 제안 또는 다시 열기                          |
 | `finish_work`   | 증거를 기록하고, 선택적으로 작업을 리뷰 준비 완료, 완료 또는 종료로 표시                                     |
 
-쓰기 오퍼레이션은 `agent_id`를 받으므로, 작업을 하는 것만으로 접속 상태가 유지됩니다. `inspect_work`는 **현재 누가 있는지** 보여 주고 **방치된 선점**, 즉 소유 에이전트가 핸드오프 없이 사라진 활성 선점을 표시합니다.
+쓰기 오퍼레이션은 `agent_id`를 받으므로, 작업을 하는 것만으로 접속 상태가 유지됩니다. `inspect_work`는 **현재 누가 있는지** 세 가지 개별 신호(하트비트, 마지막 활동, 에이전트가 보고한 상태 — 쓰기 작업이 보고된 상태를 바꾸지는 않습니다)로 보여 주고, **방치된 선점** — 핸드오프 없이 소유 에이전트가 사라진 작업, 아무도 수락하지 않은 할당, 소유 에이전트가 없는 진행 중인 작업 — 을 표시합니다.
 
 에이전트 간 실시간 커뮤니케이션을 사용하려면 `concord setup`을 실행한 다음 기존 클라이언트 세션을 한 번 재시작하세요. 프롬프트는 `update_work`에 `operation: "prompt"`, 대상 `to_agent_id`, 내용, `idempotency_key`를 지정해 보내고, 응답은 `operation: "reply"`와 `reply_to_message_id`를 사용합니다. 수신 확인을 지원하는 어댑터는 진행 중인 턴의 방향을 조정하거나 유휴 상태에서 새 턴을 시작합니다. 훅만 지원하는 연동은 나중에 가져갈 수 있는 영구 보존 메시지를 남기고 그 제약을 결과에 명시합니다. 지정된 에이전트에 도달 가능한 엔드포인트가 없으면 전달은 즉시 실패하며, Concord가 몰래 다른 곳으로 경로를 바꾸지 않습니다.
 
@@ -196,6 +223,7 @@ concord check <files...>     # 활성 작업과의 정확한 파일 겹침 확�
 concord watch                # .concord가 변경될 때마다 작업 상태 출력 (Ctrl-C로 중지)
 concord doctor               # 워크스페이스 점검 + 작업별 도구 도입 현황
 concord adapters status      # 전역 하니스 전달 기능 매트릭스
+concord work start --agent <id> ...  # 셸에서 워크플로 도구 실행 (아래 참조)
 
 concord --repo ../project status        # 어디서든 저장소 경로로 선택
 concord --workspace ws_... status       # Concord 오퍼레이션이 반환한 id로 선택
@@ -204,6 +232,26 @@ concord --workspace ws_... status       # Concord 오퍼레이션이 반환한 i
 pre-commit 훅이나 CI에서 충돌하는 편집을 차단하려면 `concord check src/file.ts`를 실행하세요 (자신의 작업을 제외하려면 `concord check --task <id> src/file.ts`). 활성 작업이 같은 파일을 선점하고 있으면 명령은 상태 코드 `1`로 종료하고, 겹침이 없으면 `0`으로 종료합니다. Claude Code의 PreToolUse 훅은 종료 코드 `2`를 거부로 처리하므로, 해당 훅에서는 `concord check src/file.ts || exit 2`를 사용하세요.
 
 `--repo`와 `--workspace`는 상호 배타적인 전역 옵션입니다. CLI는 MCP와 동일한 `CONCORD_REPO_ROOT` → `CLAUDE_PROJECT_DIR` → 작업 디렉터리 우선순위와 동일한 연결 워크트리 정규화를 사용합니다.
+
+### 셸 전용 에이전트 (`concord work`)
+
+MCP가 여전히 주요 경로입니다. `concord work`는 명령을 실행할 수 있지만 MCP 클라이언트를 호스팅할 수 없는 에이전트를 위한, 동일한 다섯 도구로 통하는 두 번째 문입니다. 예를 들어 셸을 조작하는 원격 어시스턴트, CI 작업, 스크립트, SSH로 접근하는 에이전트가 해당합니다.
+
+```bash
+concord work start    --agent ci:nightly --kind ci --task docs-fix --title "문서 수정" --files docs/a.md
+concord work inspect  --agent ci:nightly --task docs-fix
+concord work update   --agent ci:nightly --task docs-fix --type progress --content "절반 완료"
+concord work transfer --agent ci:nightly --task docs-fix --action release --expected-version 3
+concord work finish   --agent ci:nightly --json finish.json   # 또는 --json - 로 stdin에서 읽기
+```
+
+각 동작은 같은 이름의 MCP 도구를 프로세스 내에서 실행합니다. 즉 검증, 겹침, `expected_version` 확인, `.concord/` 산출물, 스토어가 모두 `concord-mcp`가 쓰는 것과 동일하며, 에이전트는 같은 작업에서 두 경로를 섞어 쓸 수 있습니다. `--json`은 도구의 인수 객체를 UTF-8 파일(바이트 순서 표시가 있어도 됨) 또는 stdin에서 받습니다. 이를 통해 인라인 JSON의 셸 따옴표 처리를 피할 수 있으며, 플래그로 필드 하나를 바꿀 수 있습니다. 도구의 구조화된 결과는 JSON으로 stdout에 출력됩니다. 실패하면 명령이 `{"error": "..."}`을 출력하고, 메시지를 stderr에 쓴 뒤 `1`로 종료합니다. 각 플래그를 확인하려면 `concord work <action> --help`를 실행하세요.
+
+에이전트 id 선택하기:
+
+- Concord가 이미 알고 있는 하니스(Claude Code, Codex 등) 안의 에이전트는 보통 `--agent`가 필요 없습니다. MCP에서와 같이 세션에서 id가 결정됩니다. 하니스가 id를 알려 주었다면 그 id를 전달하세요.
+- 셸 전용 에이전트는 `--agent` 또는 `CONCORD_AGENT_ID`로 자신을 이름 붙입니다. `kind:name` 형식(`grok-bot:anderson`, `ci:nightly`)의 안정적인 id 하나를 정해 두고 모든 호출에 재사용하세요. 매번 새 id를 쓰면 새 에이전트로 보이며 선점이 방치된 채 남게 됩니다.
+- 다른 세션이나 채팅 앱 커넥터의 id를 다른 에이전트에 재사용하지 마세요. `--kind`(또는 `CONCORD_AGENT_KIND`)가 `start` 시점의 에이전트 종류를 설정합니다.
 
 `concord dashboard`는 읽기 전용 전체 화면 로컬 TUI입니다. 공유 SQLite 워크스페이스에서 매초 새로 고치면서 에이전트, 작업, 알림, 컨텍스트, 타임라인을 고정된 터미널 뷰포트 안에 표시합니다. `Tab`으로 창을 전환하고, `j`/`k` 또는 화살표 키로 작업을 선택하고, `/`로 필터링하고, `?`로 도움말을 보고, `q`로 종료합니다.
 
