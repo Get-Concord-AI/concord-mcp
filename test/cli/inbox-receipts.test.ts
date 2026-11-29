@@ -817,6 +817,33 @@ describe('transcripts written a moment late', () => {
     expect(status(repos, messageId)).toBe('read');
   });
 
+  it('still credits the read when the model entry lands after one second (#437)', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    registerAgent(repos, 'alpha');
+    registerAgent(repos, 'beta');
+    registerPullEndpoint(repos, 'beta', 'copilot-cli');
+    const messageId = send(repos, 'very late log', 'k1');
+    drainInbox(repos, 'beta', 'copilot-cli', undefined, {
+      session: sessionKey(SESSION),
+      via: 'hook',
+    });
+    const path = transcript([{ type: 'hook.end', output: `[concord from alpha id=${messageId}]` }]);
+    // Between the one-second budget the scan used to allow and the two seconds
+    // it allows now: without the extended retries this read is lost (#437).
+    const entry = JSON.stringify({ type: 'assistant.message', content: 'ok' });
+    spawn(
+      process.execPath,
+      [
+        '-e',
+        `setTimeout(() => require('node:fs').appendFileSync(${JSON.stringify(path)}, ${JSON.stringify(`${entry}\n`)}), 1300)`,
+      ],
+      { stdio: 'ignore' },
+    ).unref();
+
+    observeHookEvent(repos, 'beta', hook({ hook_event_name: 'Stop', transcript_path: path }));
+    expect(status(repos, messageId)).toBe('read');
+  });
+
   it('does not wait when nothing in the log is still waiting on the model', () => {
     const repos = createRepositories(openDatabase(':memory:'));
     registerAgent(repos, 'alpha');
