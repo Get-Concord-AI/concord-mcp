@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、GitHub Copilot CLI、OpenCode が互いに会話できるようにします。</strong></p>
+<p align="center"><strong>Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、GitHub Copilot CLI、OpenCode が互いに会話できるようにします。</strong></p>
 
 <p align="center">
   AI コーディングエージェントのための、オープンソースでローカルファーストなコミュニケーション・連携レイヤーです。
@@ -76,9 +76,29 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 エージェントのクライアントを再起動し、そのうち 2 つに同じリポジトリで作業するよう依頼してください。Concord はそれらに共有ワークスペースを提供し、到達可能なセッションが直接プロンプトと返信をやり取りできるようにします。
 
 <details>
+<summary>Linux で <code>npm install -g</code> が <code>EACCES: permission denied</code> になる場合</summary>
+
+ディストリビューションのパッケージ（例：`apt`）から入手した Node.js では、npm はグローバルパッケージを `/usr/local/lib/node_modules` にインストールします。ここはユーザーに書き込み権限がありません。`sudo` に頼ってはいけません。root 所有のファイルが残り、パッケージのインストールスクリプトが root 権限で実行されるためです。代わりに、自分所有のプレフィックスを npm に設定してください。
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
+. ~/.profile
+npm install -g @concord-ai/concord-mcp
+concord --version
+```
+
+`PATH` の行は `~/.bashrc` だけでなく `~/.profile` に置いてください。エージェントクライアントは素の `concord-mcp` コマンドを起動し、デスクトップから起動されたクライアントは `~/.bashrc` を読み込まないためです。反映させるには、一度ログアウトしてからログインし直してください。
+
+[nvm](https://github.com/nvm-sh/nvm) などの Node バージョンマネージャーでもこの問題は回避でき、ディストリビューションのパッケージに含まれていない場合もある Concord が必要とする Node.js 22.12 以降を簡単に入手できます。上記の自己完結型インストーラーは、どちらも必要としません。
+
+</details>
+
+<details>
 <summary><code>concord setup</code> が変更する内容</summary>
 
-`concord setup` はローカルの `.concord/` ワークスペースを作成し、Claude、Cursor、Gemini、Grok、Codex 向けに MCP サーバーを登録します（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml`、`~/.codex/config.toml`）。[Goose](./docs/goose.md) については、検出された場合に Goose の `config.yaml` に `concord-relay` 拡張機能を登録します。[Antigravity](./docs/antigravity.md) については、`.agents/mcp_config.json`、`.agents/hooks.json`、`.agents/rules/concord.md` を書き込みます。また、Concord のツール手順をクライアントの設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）に書き込みます。既存の設定は置き換えずにマージするため、何度実行しても安全です。
+`concord setup` はローカルの `.concord/` ワークスペースを作成し、Claude、Cursor、Gemini、Grok、Codex 向けに MCP サーバーを登録します（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml`、`~/.codex/config.toml`）。[Goose](./docs/goose.md) については、検出された場合に Goose の `config.yaml` に `concord-relay` 拡張機能を登録します。[OpenClaw](./docs/openclaw.md) については、OpenClaw のユーザー設定の `mcp.servers` に Concord を登録します。[DeepSeek Harness](./docs/deepseek.md) については、`dsh` が検出された場合に `$DSH_HOME/cordis.patch.yml` にネイティブの MCP プラグインを追加します。[Antigravity](./docs/antigravity.md) については、`.agents/mcp_config.json`、`.agents/hooks.json`、`.agents/rules/concord.md` を書き込みます。[Kiro](./docs/kiro.md) については、`.kiro/settings/mcp.json`、`.kiro/hooks/concord.json`、`.kiro/steering/concord.md` を書き込みます。また、Concord のツール手順をクライアントの設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）に書き込みます。既存の設定は置き換えずにマージするため、何度実行しても安全です。
 
 セットアップでは、対応クライアントを検出し、それぞれのグローバル Concord アダプターのインストールも個別に試みます。この手順をスキップするには `--no-adapters` を、サポートが劣化している場合に失敗させるべき管理下のインストールでは `--require-adapters` を使用します。ワークスペースと手順のみを書き込み、MCP の登録は自分で管理する場合は `--no-mcp` を渡します。
 
@@ -102,6 +122,8 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 
 `concord cloud unlink` はログイン状態を維持したままマシン全体をローカルの Concord に戻し、`concord cloud link` で再びクラウドに切り替えます。`concord cloud status` はどちらが適用されているかを示します。`concord doctor` はリンクを確認し、このマシンがもう使っていないローカル状態を一覧表示するとともに、リンク前に開始されたセッションがすべて終了した後にそれらを別の場所へ移動するためのコマンドを示します（何も削除されません）。
 
+クラウドで動作する CLI コマンドとフックは、ローカルの SQLite ストアを開きません。ローカルの作業状態のみを扱うコマンドは、マシンがリンクされている間は利用できません。Concord の Hermes `pre_llm_call` フックは、ローカル状態データベースを読み込めない場合やセッションのプロジェクトパスが含まれていない場合、コンテキストを返さないことがあります。
+
 </details>
 
 ## 対応エージェント
@@ -114,14 +136,19 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 | Gemini CLI                                | [セットアップと配信](./docs/gemini-cli.md)           |
 | Grok Build                                | [セットアップと配信](./docs/grok-build.md)           |
 | Goose                                     | [セットアップと配信](./docs/goose.md)                |
+| OpenClaw                                  | [セットアップと配信](./docs/openclaw.md)             |
+| DeepSeek Harness                          | [セットアップと配信](./docs/deepseek.md)             |
 | Google Antigravity                        | [セットアップと配信](./docs/antigravity.md)          |
 | GitHub Copilot CLI                        | [セットアップと配信](./docs/github-copilot-cli.md)   |
+| Kiro                                      | [セットアップと配信](./docs/kiro.md)                 |
 | OpenCode                                  | [セットアップと配信](./docs/opencode.md)             |
 | Devin CLI                                 | `concord setup` によるプロジェクト単位のセットアップ |
 | Conductor（Claude Code、Codex）           | [セットアップと配信](./docs/conductor.md)            |
+| Aider（MCP クライアントなし）             | [シェルのみのセットアップ](./docs/aider.md)          |
+| T3 Code                                   | [セットアップと配信](./docs/t3-code.md)              |
 | その他の MCP 対応コーディングエージェント | [手動セットアップ](./docs/other-mcp-clients.md)      |
 
-> 共通の `/concord` スラッシュコマンドはありません。コマンドはクライアントごとに異なります。Concord は、MCP に対応したどのクライアントでも、MCP ツールとインストール済みの手順を通じて動作します。
+> 共通の `/concord` スラッシュコマンドはありません。コマンドはクライアントごとに異なります。Concord は、MCP に対応したどのクライアントでも、MCP ツールとインストール済みの手順を通じて動作します。シェルコマンドは実行できるが MCP クライアントをホストできないエージェントは、代わりに [`concord work`](#シェルのみのエージェントconcord-work) を使ってください。
 
 リアルタイム配信が可能かどうかは、受信側のハーネスとセッションの状態によって決まります。`concord adapters status` を実行すると、インストール済みのどのエージェントに到達可能で、メッセージがどのように配信されるかを確認できます。
 
@@ -149,7 +176,7 @@ Concord は、新たな自律型エージェントやオーケストレーター
 | `transfer_work` | バージョン付きの作業の割り当て、受諾、辞退、解放、再割り当て、ハンドオフの提示、再オープンを行う                      |
 | `finish_work`   | 証拠を記録し、必要に応じてタスクをレビュー準備完了、完了、またはクローズ済みにする                                    |
 
-書き込み操作は `agent_id` を受け付けるため、作業しているだけでプレゼンスが維持されます。`inspect_work` は**誰がいるか**を表示し、**古くなった担当宣言**（ハンドオフせずに所有エージェントがいなくなった、アクティブな担当宣言）にフラグを付けます。
+書き込み操作は `agent_id` を受け付けるため、作業しているだけでプレゼンスが維持されます。`inspect_work` は**誰がいるか**を、ハートビート、最終アクティビティ、エージェントが報告したステータスという 3 つの別々のシグナルで表示し（書き込み操作が報告ステータスを変えることはありません）、**古くなった担当宣言**、つまりハンドオフせずに所有エージェントがいなくなった作業、誰も受諾していない割り当て、所有エージェントが不在の進行中の作業にフラグを付けます。
 
 エージェント間のリアルタイム通信を使うには、`concord setup` を実行し、既存のクライアントセッションを一度再起動します。プロンプトには `update_work` を使い、`operation: "prompt"`、宛先の `to_agent_id`、内容、`idempotency_key` を指定します。返信には `operation: "reply"` と `reply_to_message_id` を使います。受領確認に対応したアダプターは、処理中のターンを誘導するか、アイドル状態なら新しいターンを開始します。フックのみの連携では、永続的なプル型メッセージを残し、その制限を結果に明記します。指定したエージェントに到達可能なエンドポイントがない場合、配信は即座に失敗します。Concord が黙って別の宛先に振り替えることはありません。
 
@@ -196,6 +223,7 @@ concord check <files...>     # アクティブなタスクとのファイル単�
 concord watch                # .concord が変更されるたびに作業状態を出力（Ctrl-C で停止）
 concord doctor               # ワークスペースの確認 + タスクごとのツール採用状況
 concord adapters status      # グローバルなハーネス配信機能マトリクス
+concord work start --agent <id> ...  # シェルからワークフローツールを実行（後述）
 
 concord --repo ../project status        # どこからでもリポジトリのパスで選択
 concord --workspace ws_... status       # Concord の操作が返した ID で選択
@@ -204,6 +232,26 @@ concord --workspace ws_... status       # Concord の操作が返した ID で�
 pre-commit フックや CI で競合する編集をブロックするには、`concord check src/file.ts` を実行します（自分のタスクを除外するには `concord check --task <id> src/file.ts`）。このコマンドは、アクティブなタスクが同じファイルの担当を宣言している場合はステータス `1` で終了し、重複がない場合は `0` で終了します。Claude Code の PreToolUse フックは終了コード `2` を拒否として扱うため、そのフックでは `concord check src/file.ts || exit 2` を使用してください。
 
 `--repo` と `--workspace` は相互に排他的なグローバルオプションです。CLI は MCP と同じ `CONCORD_REPO_ROOT` → `CLAUDE_PROJECT_DIR` → 作業ディレクトリの優先順位と、同じリンク済み worktree の正規化を使用します。
+
+### シェルのみのエージェント（`concord work`）
+
+MCP が引き続き主な経路です。`concord work` は、コマンドは実行できるが MCP クライアントをホストできないエージェント向けに、同じ 5 つのツールへ通じるもう 1 つの入口です。たとえばシェルを操作するリモートアシスタント、CI ジョブ、スクリプト、SSH で接続したエージェントなどが該当します。
+
+```bash
+concord work start    --agent ci:nightly --kind ci --task docs-fix --title "ドキュメントの修正" --files docs/a.md
+concord work inspect  --agent ci:nightly --task docs-fix
+concord work update   --agent ci:nightly --task docs-fix --type progress --content "半分完了"
+concord work transfer --agent ci:nightly --task docs-fix --action release --expected-version 3
+concord work finish   --agent ci:nightly --json finish.json   # または --json - で stdin から読み取り
+```
+
+各アクションは同名の MCP ツールをプロセス内で実行します。つまりバリデーション、重複検出、`expected_version` のチェック、`.concord/` の成果物、ストアはすべて `concord-mcp` が使うものと同一で、エージェントは同じタスクで両方の経路を混在させられます。`--json` はツールの引数オブジェクトを UTF-8 ファイル（バイトオーマークがあっても可）または stdin から受け取ります。これによりインライン JSON のシェルクォートを回避でき、フラグで 1 つのフィールドを置き換えられます。ツールの構造化された結果は JSON として stdout に出力されます。失敗した場合、コマンドは `{"error": "..."}` を出力し、メッセージを stderr に書き、`1` で終了します。各フラグを確認するには `concord work <action> --help` を実行してください。
+
+エージェント ID の選び方：
+
+- Concord がすでに認識しているハーネス（Claude Code、Codex など）内のエージェントは、通常 `--agent` を必要としません。MCP と同様、セッションから ID が解決されます。ハーネスから ID を伝えられている場合は、その ID を渡してください。
+- シェルのみのエージェントは `--agent` または `CONCORD_AGENT_ID` で自分を名付けます。`kind:name` 形式（`grok-bot:anderson`、`ci:nightly`）の安定した ID を 1 つ使い、毎回の呼び出しで再利用してください。毎回新しい ID にすると新しいエージェントと見なされ、担当宣言が古くなったまま残ります。
+- 別のセッションやチャットアプリコネクターの ID を、別のエージェントに流用しないでください。`--kind`（または `CONCORD_AGENT_KIND`）で `start` 時のエージェント種別を設定します。
 
 `concord dashboard` は読み取り専用の全画面ローカル TUI です。共有 SQLite ワークスペースから毎秒更新し、エージェント、タスク、アラート、コンテキスト、タイムラインを固定のターミナルビューポート内に表示します。`Tab` でペインの切り替え、`j`/`k` または矢印キーで作業の選択、`/` でフィルター、`?` でヘルプ、`q` で終了します。
 
