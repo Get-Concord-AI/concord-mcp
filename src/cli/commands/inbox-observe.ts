@@ -91,9 +91,10 @@ const TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024;
 /**
  * Harnesses write their logs asynchronously, so a hook can run just before the
  * model's latest entry lands. When a message is in the transcript with nothing
- * from the model after it yet, read the file again a few times.
+ * from the model after it yet, read the file again a few times — up to two
+ * seconds, which covers slow CI runners (#437) without stalling ordinary hooks.
  */
-const TRANSCRIPT_RETRIES = 4;
+const TRANSCRIPT_RETRIES = 8;
 const TRANSCRIPT_RETRY_MS = 250;
 
 function pause(ms: number): void {
