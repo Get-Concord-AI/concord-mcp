@@ -4,7 +4,7 @@ import { isOpenclawDetected, statusOpenclaw } from './openclaw.js';
 import { installOpenclawMcpConfig, uninstallOpenclawConfig } from '../openclaw-config.js';
 import { installHermes, statusHermes } from './hermes.js';
 import { statusKiro } from './kiro.js';
-import * as clineAdapter from './cline.js';
+import { installClineAdapter, statusClineAdapter, uninstallClineAdapter } from './cline.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
@@ -660,7 +660,7 @@ export function statusAdapter(
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
     case 'cline':
-      return clineAdapter.statusClineAdapter(env);
+      return statusClineAdapter(env);
   }
 }
 
@@ -727,7 +727,7 @@ export function installAdapter(
   }
 
   if (harness === 'cline') {
-    clineAdapter.installClineAdapter(env);
+    installClineAdapter(env);
     return;
   }
 
@@ -890,7 +890,7 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   uninstallDevinMcpConfig(env);
   removeDevinUserHooks(env);
   uninstallKiroUserConfigs(env);
-  clineAdapter.uninstallClineAdapter(env);
+  uninstallClineAdapter(env);
   const statePath = join(userHome(env), '.concord', 'adapters.json');
   if (existsSync(statePath)) rmSync(statePath);
   return statusGlobalAdapters(env);
