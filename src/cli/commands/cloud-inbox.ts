@@ -168,8 +168,8 @@ async function drainOnce(
   const batch = toDeliverables(messages);
   // A capped drain can leave its batch half-rendered under this same key:
   // deliver only what it had not shown, then release the marker with it.
-  const markerPath = shownIdsPath(runtime, agentKey);
-  const shown = readShownIds(markerPath, ticket.key);
+  const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
+  const shown = readShownIds(markerPath);
   if (shown === undefined) return batch;
   rmSync(markerPath, { force: true });
   return batch.filter((message) => !shown.has(message.messageId));
@@ -194,25 +194,26 @@ export function drainFromCloud(
 /**
  * The ids a capped drain already rendered for this batch: the batch replays
  * under its key until every message in it has been shown, so the record is
- * what keeps already-seen messages from rendering twice. Its first line is
- * the drain key; a marker left behind by another drain is ignored rather than
- * trusted, so a requeued id can never be hidden by a stale record. The file
- * must live outside the `.drains` ticket directory — everything in there is
- * scanned as a drain ticket, and a stray name would be adopted as one,
- * replaying the batch under a garbage key. `undefined` means no marker
+ * what keeps already-seen messages from rendering twice. The marker is one
+ * file per drain key, and a drain only ever reads or removes its own key's
+ * file: two drains in flight never share one key, so with a shared marker a
+ * finishing drain — even one whose batch came back empty — could delete
+ * another key's in-progress record and its messages would render twice. The
+ * file must live outside the `.drains` ticket directory — everything in
+ * there is scanned as a drain ticket, and a stray name would be adopted as
+ * one, replaying the batch under a garbage key. `undefined` means no marker
  * belongs to this drain.
  */
-function shownIdsPath(runtime: CloudRuntime, agentKey: string): string {
-  return agentCachePath(runtime.repoRoot, agentKey).replace(/\.json$/, '.shown');
+function shownIdsPath(runtime: CloudRuntime, agentKey: string, drainKey: string): string {
+  return agentCachePath(runtime.repoRoot, agentKey).replace(/\.json$/, `.shown-${drainKey}`);
 }
 
-function readShownIds(path: string, drainKey: string): ReadonlySet<string> | undefined {
+function readShownIds(path: string): ReadonlySet<string> | undefined {
   try {
     const lines = readFileSync(path, 'utf8')
       .split('\n')
       .filter((line) => line.trim() !== '');
-    const [key, ...ids] = lines;
-    return key === drainKey ? new Set(ids) : undefined;
+    return new Set(lines);
   } catch {
     return undefined;
   }
@@ -248,8 +249,8 @@ export function drainFromCloudCapped(
         raw = await drainCloud(runtime, agent, ticket.key, 0);
       }
       const batch = toDeliverables(raw);
-      const markerPath = shownIdsPath(runtime, agentKey);
-      const shown = readShownIds(markerPath, ticket.key) ?? new Set<string>();
+      const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
+      const shown = readShownIds(markerPath) ?? new Set<string>();
       const unshown = batch.filter((message) => !shown.has(message.messageId));
       const fitted: DeliverableMessage[] = [];
       let size = 0;
@@ -265,7 +266,7 @@ export function drainFromCloudCapped(
         // out of budget.
         const ids = [...shown, ...fitted.map((message) => message.messageId)];
         try {
-          writeFileSync(markerPath, [ticket.key, ...ids].join('\n'));
+          writeFileSync(markerPath, ids.join('\n'));
         } catch {
           // A lost marker only means the next prompt re-renders a message.
         }
