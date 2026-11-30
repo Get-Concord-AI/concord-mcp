@@ -87,14 +87,19 @@ export function kiloConfigHome(env: NodeJS.ProcessEnv): string {
  * Kilo's `KILO_CONFIG_DIR` override — an additional config directory whose
  * files outrank the global directory, including the `~` prefixes Kilo accepts.
  */
-export function kiloConfigDir(env: NodeJS.ProcessEnv): string | undefined {
-  const configured = env['KILO_CONFIG_DIR']?.trim();
-  if (configured === undefined || configured === '') return undefined;
+/** Expand the `~` prefixes Kilo accepts in its config path variables. */
+function expandKiloPath(env: NodeJS.ProcessEnv, configured: string): string {
   if (configured === '~') return userHome(env);
   if (configured.startsWith('~/') || configured.startsWith('~\\')) {
     return resolve(userHome(env), configured.slice(2));
   }
   return resolve(configured);
+}
+
+export function kiloConfigDir(env: NodeJS.ProcessEnv): string | undefined {
+  const configured = env['KILO_CONFIG_DIR']?.trim();
+  if (configured === undefined || configured === '') return undefined;
+  return expandKiloPath(env, configured);
 }
 
 /**
@@ -123,11 +128,7 @@ const CONFIG_DIR_FILES = ['kilo.jsonc', 'kilo.json', 'opencode.jsonc', 'opencode
 export function kiloConfigFileOverride(env: NodeJS.ProcessEnv): string | undefined {
   const configured = env['KILO_CONFIG']?.trim();
   if (configured === undefined || configured === '') return undefined;
-  if (configured === '~') return userHome(env);
-  if (configured.startsWith('~/') || configured.startsWith('~\\')) {
-    return resolve(userHome(env), configured.slice(2));
-  }
-  return resolve(configured);
+  return expandKiloPath(env, configured);
 }
 
 /**
@@ -327,7 +328,7 @@ export function kiloMcpState(env: NodeJS.ProcessEnv): KiloMcpStatus {
  * result: status may report `none` for a vestigial `enabled: false`, but the
  * key is still the user's opt-out and `kilo mcp add` must not replace it.
  */
-function hasKiloConcordEntry(env: NodeJS.ProcessEnv): boolean {
+export function hasKiloConcordEntry(env: NodeJS.ProcessEnv): boolean {
   for (const path of kiloConfigPaths(env)) {
     if (!existsSync(path)) continue;
     try {
@@ -395,7 +396,12 @@ export function uninstallKiloMcpConfig(env: NodeJS.ProcessEnv): void {
     }
     if (!owned) continue;
     const next = removeConcordEntry(text);
-    if (next !== undefined && next !== text) writeFileSync(path, next);
+    try {
+      if (next !== undefined && next !== text) writeFileSync(path, next);
+    } catch {
+      // A read-only or otherwise unwritable file must not stop the cleanup of
+      // the remaining configs: any one of them can still load Concord.
+    }
   }
 }
 
