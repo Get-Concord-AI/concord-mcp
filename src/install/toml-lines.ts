@@ -15,10 +15,6 @@ export interface TomlLine {
   readonly inValue: boolean;
 }
 
-/**
- * A TOML key path in one spelling: `mcp_servers . "concord"` → `mcp_servers.concord`. A part
- * that is not a bare key stays quoted, so `"concord.env"` remains one part, not two.
- */
 const ESCAPES: Readonly<Record<string, string>> = {
   b: '\b',
   t: '\t',
@@ -39,6 +35,10 @@ function decodeBasic(content: string): string {
   });
 }
 
+/**
+ * A TOML key path in one spelling: `mcp_servers . "concord"` → `mcp_servers.concord`. A part
+ * that is not a bare key stays quoted, so `"concord.env"` remains one part, not two.
+ */
 export function tomlKeyPath(raw: string): string {
   const parts: string[] = [];
   let part = '';

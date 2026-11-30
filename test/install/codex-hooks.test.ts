@@ -492,7 +492,7 @@ command = "my-session-hook"
     const result = upsertCodexHooks(`${config}\n`);
 
     expectConcordOnce(result);
-    expect(result).toContain('alt_screen = true');
+    expect(result).toContain(`${END}\nalt_screen = true\n\n[desktop]`);
     expect(result).toContain('[desktop]\ny = 2\n\nalt_screen = false');
     expect(upsertCodexHooks(result)).toBe(result);
   });
