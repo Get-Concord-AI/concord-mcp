@@ -27,7 +27,8 @@ const windowsProcessRow = z.object({
  * never written. The chain is then walked in memory, costing nothing.
  * Undefined when the table cannot be read at all; callers degrade as before.
  */
-function windowsProcessTable(): Map<number, { ppid: number; name: string }> | undefined {
+function windowsProcessTable():
+  Map<number, { ppid: number | undefined; name: string }> | undefined {
   try {
     const out = execFileSync(
       'powershell.exe',
@@ -49,11 +50,9 @@ function windowsProcessTable(): Map<number, { ppid: number; name: string }> | un
     const rows = z
       .union([z.array(windowsProcessRow), windowsProcessRow.transform((row) => [row])])
       .parse(raw);
-    const table = new Map<number, { ppid: number; name: string }>();
+    const table = new Map<number, { ppid: number | undefined; name: string }>();
     for (const row of rows) {
-      if (row.ParentProcessId !== null) {
-        table.set(row.ProcessId, { ppid: row.ParentProcessId, name: row.Name });
-      }
+      table.set(row.ProcessId, { ppid: row.ParentProcessId ?? undefined, name: row.Name });
     }
     return table.size === 0 ? undefined : table;
   } catch {
@@ -91,26 +90,19 @@ export function ancestorChain(
   ppid: number = process.ppid,
   stopAfter?: (ancestor: AncestorProcess) => boolean,
 ): AncestorProcess[] {
+  let lookup: (pid: number) => { ppid: number | undefined; name: string } | undefined;
   if (process.platform === 'win32') {
     const table = windowsProcessTable();
     if (table === undefined) return [{ pid: ppid, name: '' }];
-    const chain: AncestorProcess[] = [];
-    let current: number | undefined = ppid;
-    while (current !== undefined && current > 1 && chain.length < limit) {
-      if (chain.some((ancestor) => ancestor.pid === current)) break;
-      const row = table.get(current);
-      const ancestor = { pid: current, name: row?.name ?? '' };
-      chain.push(ancestor);
-      if (stopAfter?.(ancestor) === true) break;
-      current = row?.ppid;
-    }
-    return chain;
+    lookup = (pid) => table.get(pid);
+  } else {
+    lookup = processInfo;
   }
   const chain: AncestorProcess[] = [];
   let current: number | undefined = ppid;
   while (current !== undefined && current > 1 && chain.length < limit) {
     if (chain.some((ancestor) => ancestor.pid === current)) break;
-    const info = processInfo(current);
+    const info = lookup(current);
     const ancestor = { pid: current, name: info?.name ?? '' };
     chain.push(ancestor);
     if (stopAfter?.(ancestor) === true) break;
