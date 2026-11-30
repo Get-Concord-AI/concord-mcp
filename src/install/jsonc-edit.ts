@@ -119,5 +119,16 @@ export function removeProperty(
   }
   const previousComma = commas.filter((comma) => comma < property.key).at(-1);
   const start = previousComma ?? property.key;
-  return `${text.slice(0, start)}${text.slice(property.close + 1)}`;
+  // Comments leading the property — a section note between the preceding
+  // comma and the key — are not part of the value being removed: keep them,
+  // the way comments after a middle property are kept.
+  const lead = text.slice(start, property.key);
+  const leadComments = lead.match(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\//gu) ?? [];
+  const suffix = text.slice(property.close + 1);
+  const retained = leadComments.length === 0 ? '' : lead.slice(1).replace(/\s+$/u, '');
+  let lineBreak = '';
+  if (leadComments.at(-1)?.startsWith('//') === true && !/^[ \t]*[\r\n]/u.test(suffix)) {
+    lineBreak = lead.includes('\r\n') ? '\r\n' : '\n';
+  }
+  return `${text.slice(0, start)}${retained}${lineBreak}${suffix}`;
 }
