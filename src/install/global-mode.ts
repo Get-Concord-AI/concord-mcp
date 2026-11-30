@@ -264,7 +264,13 @@ function mayChange(
     // entry with a hand-written `concord` server since. Removing on disable
     // is safe only while the file still carries the entry Concord wrote.
     if (!enable) return existing !== undefined && (registration.owned?.(existing) ?? false);
-    return true;
+    // Remembered ownership is not proof the entry is still ours: the user may
+    // have replaced it by hand since. Registrations without an ownership
+    // checker cannot tell, so they keep the legacy always-refresh behaviour.
+    if (registration.owned === undefined) return true;
+    return (
+      existing === undefined || !registration.present(existing) || registration.owned(existing)
+    );
   }
   return enable && (existing === undefined || !registration.present(existing));
 }
