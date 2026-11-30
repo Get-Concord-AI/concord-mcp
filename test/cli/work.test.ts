@@ -222,116 +222,131 @@ describe('concord work', () => {
     temporary = [];
   });
 
-  it('runs start, inspect, update, and finish against the store and writes artifacts', async () => {
-    writeInput(
-      'start.json',
-      JSON.stringify({ task_id: 'cli-1', title: 'From JSON', expected_files: ['old.ts'] }),
-    );
-    const started = parsed(
-      await run('start', {
-        jsonPath: 'start.json',
-        flags: { agent: 'alpha:1', kind: 'cursor', title: 'Round trip', files: ['work.ts'] },
-      }),
-      taskSchema,
-    );
-    expect(started).toEqual({ task_id: 'cli-1', status: 'active', version: 1 });
-
-    const inspected = parsed(
-      await run('inspect', { flags: { agent: 'alpha:1', task: 'cli-1' } }),
-      z.object({ task: z.object({ taskId: z.string(), status: z.string(), version: z.number() }) }),
-    );
-    expect(inspected.task).toEqual({ taskId: 'cli-1', status: 'active', version: 1 });
-
-    const updated = parsed(
-      await run('update', {
-        flags: { agent: 'alpha:1', task: 'cli-1', type: 'progress', content: 'Halfway' },
-      }),
-      z.object({ task_id: z.string(), kind: z.string() }),
-    );
-    expect(updated).toEqual({ task_id: 'cli-1', kind: 'progress' });
-
-    const finished = parsed(
-      await run('finish', {
-        flags: {
-          agent: 'alpha:1',
-          task: 'cli-1',
-          outcome: 'complete',
-          summary: 'Added concord work',
-          expectedVersion: inspected.task.version,
-        },
-      }),
-      taskSchema,
-    );
-    expect(finished).toMatchObject({ task_id: 'cli-1', status: 'complete' });
-
-    const state = workStateSchema.parse(
-      JSON.parse(readFileSync(join(repo, '.concord', 'WORK_STATE.json'), 'utf8')),
-    );
-    expect(state.tasks).toEqual([
-      { task_id: 'cli-1', title: 'Round trip', status: 'complete', expected_files: ['work.ts'] },
-    ]);
-    expect(readFileSync(join(repo, '.concord', 'HANDOFF.md'), 'utf8')).toContain(
-      'Added concord work',
-    );
-  });
-
-  it('shares one store with an MCP server held open on the same repository', async () => {
-    const opened: Repositories[] = [];
-    const manager = WorkspaceManager.fromEnvironment(repo, env, {
-      open: (databasePath, project) => {
-        const repos = openRepositories(databasePath, project);
-        opened.push(repos);
-        return repos;
-      },
-    });
-    const server = createServer(manager.current().repos, {
-      workspaceManager: manager,
-      identity: { agentId: 'mcp:1', kind: 'cursor', origin: 'operator' },
-    });
-    const client = new Client({ name: 'work-test', version: '0' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-    try {
-      const viaMcp = z.object({ structuredContent: taskSchema }).parse(
-        await client.callTool({
-          name: 'start_work',
-          arguments: { task_id: 'mixed', title: 'Both doors', kind: 'cursor' },
-        }),
-      ).structuredContent;
-
-      const viaCli = parsed(
-        await run('inspect', { flags: { agent: 'mcp:1', task: 'mixed' } }),
-        z.object({ task: z.object({ taskId: z.string(), version: z.number() }) }),
+  // A full CLI round trip: under parallel load on Windows it has exceeded the
+  // per-platform default timeout while passing on its own, so it takes the
+  // same budget as the built-CLI symlink test below.
+  it(
+    'runs start, inspect, update, and finish against the store and writes artifacts',
+    { timeout: 120_000 },
+    async () => {
+      writeInput(
+        'start.json',
+        JSON.stringify({ task_id: 'cli-1', title: 'From JSON', expected_files: ['old.ts'] }),
       );
-      expect(viaCli.task).toMatchObject({ taskId: 'mixed', version: viaMcp.version });
+      const started = parsed(
+        await run('start', {
+          jsonPath: 'start.json',
+          flags: { agent: 'alpha:1', kind: 'cursor', title: 'Round trip', files: ['work.ts'] },
+        }),
+        taskSchema,
+      );
+      expect(started).toEqual({ task_id: 'cli-1', status: 'active', version: 1 });
+
+      const inspected = parsed(
+        await run('inspect', { flags: { agent: 'alpha:1', task: 'cli-1' } }),
+        z.object({
+          task: z.object({ taskId: z.string(), status: z.string(), version: z.number() }),
+        }),
+      );
+      expect(inspected.task).toEqual({ taskId: 'cli-1', status: 'active', version: 1 });
+
+      const updated = parsed(
+        await run('update', {
+          flags: { agent: 'alpha:1', task: 'cli-1', type: 'progress', content: 'Halfway' },
+        }),
+        z.object({ task_id: z.string(), kind: z.string() }),
+      );
+      expect(updated).toEqual({ task_id: 'cli-1', kind: 'progress' });
 
       const finished = parsed(
         await run('finish', {
           flags: {
-            agent: 'mcp:1',
-            task: 'mixed',
-            summary: 'Finished from the shell',
-            expectedVersion: viaMcp.version,
+            agent: 'alpha:1',
+            task: 'cli-1',
+            outcome: 'complete',
+            summary: 'Added concord work',
+            expectedVersion: inspected.task.version,
           },
         }),
         taskSchema,
       );
-      expect(finished.status).toBe('complete');
+      expect(finished).toMatchObject({ task_id: 'cli-1', status: 'complete' });
 
-      const stale = await client.callTool({
-        name: 'finish_work',
-        arguments: {
-          task_id: 'mixed',
-          what_changed: 'Too late',
-          expected_version: viaMcp.version,
+      const state = workStateSchema.parse(
+        JSON.parse(readFileSync(join(repo, '.concord', 'WORK_STATE.json'), 'utf8')),
+      );
+      expect(state.tasks).toEqual([
+        { task_id: 'cli-1', title: 'Round trip', status: 'complete', expected_files: ['work.ts'] },
+      ]);
+      expect(readFileSync(join(repo, '.concord', 'HANDOFF.md'), 'utf8')).toContain(
+        'Added concord work',
+      );
+    },
+  );
+
+  // Holds real SQLite stores open across in-process CLI runs: measured around
+  // 23 seconds, near the default budget under load, so it takes the same one.
+  it(
+    'shares one store with an MCP server held open on the same repository',
+    { timeout: 120_000 },
+    async () => {
+      const opened: Repositories[] = [];
+      const manager = WorkspaceManager.fromEnvironment(repo, env, {
+        open: (databasePath, project) => {
+          const repos = openRepositories(databasePath, project);
+          opened.push(repos);
+          return repos;
         },
       });
-      expect(stale.isError).toBe(true);
-    } finally {
-      await Promise.allSettled([client.close(), server.close()]);
-      for (const repos of opened) repos.db.close();
-    }
-  });
+      const server = createServer(manager.current().repos, {
+        workspaceManager: manager,
+        identity: { agentId: 'mcp:1', kind: 'cursor', origin: 'operator' },
+      });
+      const client = new Client({ name: 'work-test', version: '0' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      try {
+        const viaMcp = z.object({ structuredContent: taskSchema }).parse(
+          await client.callTool({
+            name: 'start_work',
+            arguments: { task_id: 'mixed', title: 'Both doors', kind: 'cursor' },
+          }),
+        ).structuredContent;
+
+        const viaCli = parsed(
+          await run('inspect', { flags: { agent: 'mcp:1', task: 'mixed' } }),
+          z.object({ task: z.object({ taskId: z.string(), version: z.number() }) }),
+        );
+        expect(viaCli.task).toMatchObject({ taskId: 'mixed', version: viaMcp.version });
+
+        const finished = parsed(
+          await run('finish', {
+            flags: {
+              agent: 'mcp:1',
+              task: 'mixed',
+              summary: 'Finished from the shell',
+              expectedVersion: viaMcp.version,
+            },
+          }),
+          taskSchema,
+        );
+        expect(finished.status).toBe('complete');
+
+        const stale = await client.callTool({
+          name: 'finish_work',
+          arguments: {
+            task_id: 'mixed',
+            what_changed: 'Too late',
+            expected_version: viaMcp.version,
+          },
+        });
+        expect(stale.isError).toBe(true);
+      } finally {
+        await Promise.allSettled([client.close(), server.close()]);
+        for (const repos of opened) repos.db.close();
+      }
+    },
+  );
 
   it('acts as --agent over an agent_id in the JSON and registers only that agent', async () => {
     const jsonPath = writeInput(
