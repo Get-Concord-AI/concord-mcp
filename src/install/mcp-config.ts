@@ -428,8 +428,18 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
     if (!isRunner) return false;
   }
   // If the user specified custom environment variables (other than CONCORD_REPO_ROOT or CONCORD_AGENT_KIND), it is custom.
+  // Blank harness-variable overrides carry no user state: they only ever
+  // neutralize an inherited value, which is a shape Concord itself writes.
   const envKeys = Object.keys(parsed.data.env ?? {});
-  if (envKeys.some((key) => key !== 'CONCORD_REPO_ROOT' && key !== AGENT_KIND_ENV)) {
+  if (
+    envKeys.some((key) => {
+      if (key === 'CONCORD_REPO_ROOT' || key === AGENT_KIND_ENV) return false;
+      if (key === 'CLAUDE_PROJECT_DIR' || key === 'DEVIN_PROJECT_DIR') {
+        return (parsed.data.env?.[key] ?? '').trim() !== '';
+      }
+      return true;
+    })
+  ) {
     return false;
   }
   if (parsed.data.command === CONCORD_SERVER_COMMAND) return true;
