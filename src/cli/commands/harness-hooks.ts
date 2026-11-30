@@ -36,11 +36,21 @@ export interface HarnessHookSpec {
    * When the harness drops SessionStart's additionalContext (Junie does, per
    * its documented hook limitations), deliver the identity briefing on the
    * session's first UserPromptSubmit instead — the one hook whose context
-   * always reaches the model. Delivery is marked per agent id in the machine
-   * temp dir, so a resumed session is not briefed twice and `/clear` (a new
-   * session id) is.
+   * always reaches the model. Delivery is marked per session id (or the
+   * agent id when the payload names none) in the machine temp dir, so a
+   * resumed session is not briefed twice and `/clear` (a new session id) is.
    */
   readonly briefOnFirstPrompt?: boolean;
+  /**
+   * Pin the repository root against inherited env overrides. `repoRoot` comes
+   * from the hook payload, but `resolveRepoRoot` prefers `CONCORD_REPO_ROOT`,
+   * `DEVIN_PROJECT_DIR` and `CLAUDE_PROJECT_DIR` over the cwd argument, so a
+   * harness launched from a shell carrying one of those would register in the
+   * wrong workspace. When true, `run()` passes the payload's root as
+   * `CONCORD_REPO_ROOT` to the access lookup and `openContext`. Opt-in so
+   * Devin keeps resolving through `DEVIN_PROJECT_DIR`.
+   */
+  readonly pinRepoRoot?: boolean;
 }
 
 export interface HarnessHooks {
@@ -262,7 +272,8 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
     if (identity === undefined) return NO_OUTPUT;
     const repoRoot = spec.repoRoot(env, rawJson);
     const sessionId = resolveSessionId(env, { kind: spec.kind, hookPayload: rawJson });
-    const access = cloudAccess(repoRoot, { timeoutMs: HOOK_TIMEOUT_MS }, env);
+    const projectEnv = spec.pinRepoRoot === true ? { ...env, CONCORD_REPO_ROOT: repoRoot } : env;
+    const access = cloudAccess(repoRoot, { timeoutMs: HOOK_TIMEOUT_MS }, projectEnv);
     if (access.kind === 'unusable') {
       process.stderr.write(`Concord Cloud could not be reached: ${access.reason}\n`);
       return NO_OUTPUT;
@@ -270,7 +281,7 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
     if (access.kind === 'local') {
       const { openContext } = await import('../context.js');
       return handleLocalHook(
-        openContext(repoRoot, env).repos,
+        openContext(repoRoot, projectEnv).repos,
         identity,
         repoRoot,
         event,
