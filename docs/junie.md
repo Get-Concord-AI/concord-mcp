@@ -62,18 +62,19 @@ The hooks added are:
 ## How the identity reaches the model
 
 Junie's own hook limitations document that `SessionStart` **ignores
-`additionalContext`** — the one channel hooks have for reaching the model —
-and the `async` field cannot change that, since `SessionStart` already runs
-in the background at the executor level. So although the SessionStart hook
+`additionalContext`** — the one channel hooks have for reaching the model.
+So although the SessionStart hook
 registers the session (and could compose its briefing), Junie would drop that
 output: the model would never learn its `agent_id`, and `start_work` without
 one would fail.
 
 Concord therefore delivers the identity briefing through the first
 `UserPromptSubmit` of the session instead — the hook event whose context
-always reaches the model. The briefing is prepended to whatever peer messages
-the same drain returns, and a per-session marker (keyed by the agent id in
-the machine temp dir) guarantees it is delivered exactly once: resuming a
+always reaches the model — so it doesn't rely on async hook behaviour. The
+briefing is prepended to whatever peer messages the same drain returns, and
+a per-session marker (keyed by the session id — or the agent id when the
+payload names none — in the machine temp dir) guarantees it is delivered
+exactly once: resuming a
 session does not repeat it, while a `/clear` or fresh session — a new session
 id — briefs again. If you script Junie non-interactively, note the ACP caveat
 below: with no `UserPromptSubmit` at all, the briefing never lands, so pass
