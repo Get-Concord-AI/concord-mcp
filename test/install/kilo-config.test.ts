@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -327,6 +327,31 @@ describe('uninstallKiloMcpConfig', () => {
     expect(next.mcp?.['probe']).toBeDefined();
     expect(next.agent).toEqual({ code: { model: 'vercel/x' } });
     expect(next.$schema).toBe('https://app.kilo.ai/config.json');
+  });
+
+  it('continues cleaning later configs when an earlier one is read-only', () => {
+    const { home, env } = kiloEnv();
+    const readonlyPath = writeGlobalConfig(
+      home,
+      'config.json',
+      `${JSON.stringify({ mcp: { concord: CONCORD_ENTRY } }, null, 2)}\n`,
+    );
+    const writablePath = writeGlobalConfig(
+      home,
+      'kilo.jsonc',
+      `${JSON.stringify({ mcp: { concord: CONCORD_ENTRY } }, null, 2)}\n`,
+    );
+    chmodSync(readonlyPath, 0o444);
+    try {
+      uninstallKiloMcpConfig(env);
+
+      const cleaned: unknown = JSON.parse(readFileSync(writablePath, 'utf8'));
+      expect(serversSchema.parse(cleaned).mcp?.['concord']).toBeUndefined();
+      // The read-only file keeps its entry, and uninstall did not throw.
+      expect(readFileSync(readonlyPath, 'utf8')).toContain('concord');
+    } finally {
+      chmodSync(readonlyPath, 0o644);
+    }
   });
 
   it('preserves comments and formatting while removing the entry', () => {
