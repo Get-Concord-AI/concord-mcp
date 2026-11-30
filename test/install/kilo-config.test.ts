@@ -330,6 +330,9 @@ describe('uninstallKiloMcpConfig', () => {
   });
 
   it('continues cleaning later configs when an earlier one is read-only', () => {
+    // Root writes straight through the read-only mode, so the interleaving
+    // this test needs cannot happen there.
+    if (process.getuid?.() === 0) return;
     const { home, env } = kiloEnv();
     const readonlyPath = writeGlobalConfig(
       home,
