@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Cline support ([docs/cline.md](./docs/cline.md)): `concord setup` registers
+  Concord in Cline's global MCP settings for the CLI and VS Code extension
+  with a `CONCORD_MANAGED` marker, installs lifecycle hooks that register a
+  per-task `cline:<hash>` identity and deliver inbox messages on prompt
+  submit in the extension, and writes the Concord rules.
+
+### Changed
+
+- Global-mode disable now re-checks remembered MCP registrations against the
+  current file before removing them, and Concord-written entries may carry a
+  `CONCORD_MANAGED` marker (used by Cline); hand-written replacements survive.
+
 ## [0.26.0] - 2026-11-27
 
 ### Added

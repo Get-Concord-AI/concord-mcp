@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
+  agentCachePath,
   readAgentState,
   takeDrainKey,
   updateAgentState,
@@ -15,6 +16,7 @@ import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js'
 import {
   cloudAccess,
   drainFromCloud,
+  drainFromCloudCapped,
   registerInCloud,
   watchCloud,
 } from '../../src/cli/commands/cloud-inbox.js';
@@ -300,5 +302,159 @@ describe('cloud inbox', () => {
     await expect(drainFromCloud(runtime, AGENT, 'claude-code')).rejects.toThrow('in time');
 
     expect(Date.now() - started).toBeLessThan(1_500);
+  });
+});
+
+describe('drainFromCloudCapped', () => {
+  const measure = (entry: DeliverableMessage): number => entry.content.length;
+
+  function runtimeWithFetch(fetch: CloudRuntime['fetch']): CloudRuntime {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'concord-capped-'));
+    return {
+      apiUrl: 'https://api.example.test',
+      bearer: () => Promise.resolve('token'),
+      machineKey: 'machine-1',
+      projectKey: 'github.com/acme/app',
+      repoRoot,
+      checkoutRoot: repoRoot,
+      fetch,
+    };
+  }
+
+  it('claims only what fits and replays the overflow on the next drain', async () => {
+    // The cloud replays the batch only while the key is reused; a fresh key
+    // draws nothing once the batch was fully rendered.
+    const batch = [message('aaaa'), message('bbbb'), message('cccc')];
+    const keys: string[] = [];
+    const holder: { cloud?: ReturnType<typeof fakeCloud> } = {};
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          const key =
+            /"drainKey":"([^"]+)"/.exec(
+              JSON.stringify(holder.cloud?.requests.at(-1)?.body ?? {}),
+            )?.[1] ?? '';
+          const replay = keys.includes(key);
+          if (!replay) keys.push(key);
+          return ok({ messages: replay || keys.length === 1 ? batch : [] });
+        },
+      ],
+    ]);
+    holder.cloud = cloud;
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa', 'bbbb']);
+
+    const second = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(second.map((entry) => entry.content)).toEqual(['cccc']);
+
+    const third = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(third).toEqual([]);
+    expect(keys).toHaveLength(2);
+  });
+
+  it('filters shown ids on the replayed batch but not after a requeue under a new key', async () => {
+    const firstMessage = message('first');
+    const secondMessage = message('second');
+    const batch = [firstMessage, secondMessage];
+    let drainCalls = 0;
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          drainCalls += 1;
+          if (drainCalls <= 2) return ok({ messages: batch });
+          if (drainCalls === 3) return ok({ messages: [firstMessage] });
+          return ok({ messages: [] });
+        },
+      ],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const capped = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(capped.map((entry) => entry.content)).toEqual(['first']);
+
+    // A plain drain adopts the unfinished ticket and finishes it; the marker
+    // carries the same drain key, so the already-shown id is not repeated.
+    const finished = await drainFromCloud(runtime, AGENT, 'cline');
+    expect(finished.map((entry) => entry.content)).toEqual(['second']);
+
+    // The cloud requeues one id under a fresh drain key: stale shown state
+    // from the old batch must not hide it.
+    const requeued = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(requeued.map((entry) => entry.content)).toEqual(['first']);
+
+    const keys = cloud.requests
+      .filter((request) => request.path === '/v1/messages/drain')
+      .map((request) => /"drainKey":"([^"]+)"/.exec(JSON.stringify(request.body))?.[1]);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("keeps another key's shown progress when an overlapping drain finishes empty", async () => {
+    // Two drains in flight never share one key. A second drain whose batch
+    // comes back empty must not delete the first key's in-progress marker:
+    // the overflow it records would render twice on the replay.
+    const batch = [message('aaaa'), message('bbbb')];
+    const keys: string[] = [];
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          const key =
+            /"drainKey":"([^"]+)"/.exec(JSON.stringify(cloud.requests.at(-1)?.body ?? {}))?.[1] ??
+            '';
+          const replay = keys.includes(key);
+          if (!replay) keys.push(key);
+          return ok({ messages: replay || keys.length === 1 ? batch : [] });
+        },
+      ],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa']);
+
+    // Simulate the first drain's process still running: the ticket is not
+    // adoptable, so the overlapping drain takes a fresh key and — the cloud
+    // already drained the batch to the first key — answers empty.
+    const drainsDir = agentCachePath(runtime.repoRoot, AGENT).replace(/\.json$/, '.drains');
+    const ticketName = readdirSync(drainsDir)[0];
+    expect(ticketName).toBeDefined();
+    if (ticketName === undefined) return;
+    const key = ticketName.split('.')[0];
+    expect(key).toBeDefined();
+    if (key === undefined) return;
+    renameSync(join(drainsDir, ticketName), join(drainsDir, `${key}.${String(process.ppid)}`));
+
+    const overlapping = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(overlapping).toEqual([]);
+    expect(keys).toHaveLength(2);
+
+    // The first key's marker survived the empty drain finishing its own key.
+    renameSync(
+      join(drainsDir, `${key}.${String(process.ppid)}`),
+      join(drainsDir, `${key}.${String(process.pid)}`),
+    );
+    const replayed = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(replayed.map((entry) => entry.content)).toEqual(['bbbb']);
+  });
+
+  it('delivers an oversized first message alone rather than dropping it', async () => {
+    const batch = [message('x'.repeat(100))];
+    const cloud = fakeCloud([
+      ...registering,
+      ['POST /v1/messages/drain', () => ok({ messages: batch })],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const drained = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(drained).toHaveLength(1);
   });
 });
