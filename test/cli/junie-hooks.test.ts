@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -283,6 +283,20 @@ describe('runJunieHook', () => {
     );
 
     expect(context(output)).toContain(JUNIE.agentId);
+  });
+
+  it('pins the workspace to the payload project_path over an inherited CLAUDE_PROJECT_DIR', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'concord-junie-project-'));
+    const envRepo = mkdtempSync(join(tmpdir(), 'concord-junie-envrepo-'));
+    const output = await runJunieHook(
+      'junie-session-start',
+      JSON.stringify({ session_id: 'junie-session-1', project_path: repoRoot }),
+      { HOME: process.env['HOME'], CLAUDE_PROJECT_DIR: envRepo },
+    );
+
+    expect(context(output)).toContain(JUNIE.agentId);
+    expect(existsSync(join(repoRoot, '.concord'))).toBe(true);
+    expect(existsSync(join(envRepo, '.concord'))).toBe(false);
   });
 
   it('adds nothing when the payload names no session — SessionEnd carries only reason', async () => {
