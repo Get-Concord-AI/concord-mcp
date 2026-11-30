@@ -546,4 +546,42 @@ describe('hand-written replacements', () => {
     expect(after).toContain('--user-tuned');
     expect(existsSync(path)).toBe(true);
   });
+
+  it('does not overwrite a hand-written Cline entry when setup runs again', () => {
+    const base = machine(['cline']);
+    const env = { ...base, CONCORD_DOCUMENTS_DIR: join(base.HOME, 'Documents') };
+    const on = applyGlobalMode(env, true);
+    const path = clineMcpSettingsPath(env);
+    const manual =
+      JSON.stringify(
+        {
+          mcpServers: {
+            concord: {
+              command: 'concord-mcp',
+              env: { CONCORD_AGENT_KIND: 'cline' },
+            },
+          },
+        },
+        null,
+        2,
+      ) + '\n';
+    writeFileSync(path, manual);
+
+    const again = applyGlobalMode(env, true, { registrations: on.registrations });
+
+    expect(again.warnings).toEqual([]);
+    expect(read(path)).toBe(manual);
+  });
+
+  it('restores a missing Cline entry when setup runs again', () => {
+    const base = machine(['cline']);
+    const env = { ...base, CONCORD_DOCUMENTS_DIR: join(base.HOME, 'Documents') };
+    const on = applyGlobalMode(env, true);
+    const path = clineMcpSettingsPath(env);
+    writeFileSync(path, JSON.stringify({ mcpServers: {} }, null, 2) + '\n');
+
+    applyGlobalMode(env, true, { registrations: on.registrations });
+
+    expect(readFileSync(path, 'utf8')).toContain('concord');
+  });
 });
