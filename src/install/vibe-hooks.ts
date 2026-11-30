@@ -129,6 +129,29 @@ export function removeVibeHooks(env: NodeJS.ProcessEnv = process.env): string | 
   return path;
 }
 
+/**
+ * Names of user hooks occupying a Concord hook name with a different command
+ * or type. Setup rightly neither replaces them nor appends a competing
+ * same-name hook, so doctor must name them: without that, installation can
+ * never complete and the user cannot tell why.
+ */
+export function foreignVibeHookNames(env: NodeJS.ProcessEnv = process.env): string[] {
+  const path = vibeHooksPath(env);
+  if (!existsSync(path)) return [];
+  try {
+    const blocks = concordTomlBlocks(readFileSync(path, 'utf8'), HOOKS_TABLE, hookNamed);
+    return [
+      ...new Set(
+        blocks.flatMap((block) =>
+          !vibeHookOwned(block) && block.name !== undefined ? [block.name] : [],
+        ),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 export function vibeHooksPresent(env: NodeJS.ProcessEnv = process.env): boolean {
   const path = vibeHooksPath(env);
   if (!existsSync(path)) return false;

@@ -78,6 +78,31 @@ describe('statusVibe', () => {
     expect(report.status).toBe('action_required');
     expect(report.capabilities).toEqual([]);
   });
+
+  it('names the user hook that blocks installation instead of looping on a generic detail', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-vibe-status-'));
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    writeFakeVersion(bin, 'vibe', 'vibe 3.1.3');
+    const vibeHome = join(home, '.vibe');
+    mkdirSync(vibeHome, { recursive: true });
+    // The user's own hook occupies a Concord hook name with a different
+    // command: setup cannot install there, so doctor must say why.
+    writeFileSync(
+      vibeHooksPath({ VIBE_HOME: vibeHome }),
+      [
+        '[[hooks]]',
+        'name = "concord-post-tool"',
+        'type = "post_tool"',
+        'command = "echo mine"',
+      ].join('\n'),
+    );
+    const env = { HOME: home, PATH: bin, VIBE_HOME: vibeHome };
+    const report = statusVibe(executablePath('vibe', env), env);
+    expect(report.status).toBe('action_required');
+    expect(report.detail).toContain('concord-post-tool');
+    expect(report.detail).toContain('rename or remove');
+  });
 });
 
 describe('installGlobalAdapters with Vibe', () => {

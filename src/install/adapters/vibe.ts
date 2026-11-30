@@ -1,6 +1,6 @@
 import { HARNESS_CONFIGS } from '../../domain/harness-config.js';
 import { installVibeMcpConfig, vibeMcpInstalled } from '../vibe-config.js';
-import { installVibeHooks, vibeHooksPresent } from '../vibe-hooks.js';
+import { foreignVibeHookNames, installVibeHooks, vibeHooksPresent } from '../vibe-hooks.js';
 import type { AdapterReport } from './index.js';
 import { atLeast, run, versionTuple } from './probe.js';
 
@@ -18,6 +18,16 @@ export function statusVibe(executable: string | undefined, env: NodeJS.ProcessEn
     return report('unsupported_version', config.unsupportedDetail);
   }
   const installed = vibeMcpInstalled(env) && vibeHooksPresent(env);
+  if (!installed) {
+    const blockers = foreignVibeHookNames(env);
+    if (blockers.length > 0) {
+      const names = blockers.map((name) => `"${name}"`).join(', ');
+      return report(
+        'action_required',
+        `A user hook named ${names} with a different command blocks Concord's hook installation in ~/.vibe/hooks.toml. Setup will not replace or duplicate it; rename or remove it, then re-run concord setup.`,
+      );
+    }
+  }
   return report(
     installed ? 'installed' : 'action_required',
     installed
