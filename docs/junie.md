@@ -58,6 +58,27 @@ The hooks added are:
 - `SessionEnd` → `concord hook junie-session-end` — fires when the session
   finishes (see the limitation below for what it can and cannot clean up)
 
+## How the identity reaches the model
+
+Junie's own hook limitations document that `SessionStart` **ignores
+`additionalContext`** — the one channel hooks have for reaching the model.
+So although the SessionStart hook
+registers the session (and could compose its briefing), Junie would drop that
+output: the model would never learn its `agent_id`, and `start_work` without
+one would fail.
+
+Concord therefore delivers the identity briefing through the first
+`UserPromptSubmit` of the session instead — the hook event whose context
+always reaches the model — so it doesn't rely on async hook behaviour. The
+briefing is prepended to whatever peer messages the same drain returns, and
+a per-session marker (keyed by the session id — or the agent id when the
+payload names none — in the machine temp dir) guarantees it is delivered
+exactly once: resuming a
+session does not repeat it, while a `/clear` or fresh session — a new session
+id — briefs again. If you script Junie non-interactively, note the ACP caveat
+below: with no `UserPromptSubmit` at all, the briefing never lands, so pass
+`agent_id` explicitly or export `CONCORD_AGENT_ID` before launching.
+
 Known limitation: Junie's `SessionEnd` payload carries only `reason`, not
 `session_id`, so the hook cannot tell which session ended and the pull endpoint
 is not disconnected right away. The endpoint's presence still lapses through

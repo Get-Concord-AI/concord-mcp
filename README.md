@@ -120,8 +120,9 @@ For [Goose](./docs/goose.md), it registers the `concord-relay` extension in
 Goose's `config.yaml` when detected. For [OpenClaw](./docs/openclaw.md),
 it registers Concord under `mcp.servers` in OpenClaw's user config. For [DeepSeek Harness](./docs/deepseek.md),
 it adds a native MCP plugin to `$DSH_HOME/cordis.patch.yml` when `dsh` is detected.
-For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` when detected. For
-[Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
+For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` and
+lifecycle hooks in `~/.junie/config.json` when detected.
+For [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
 [Kiro](./docs/kiro.md), it writes `.kiro/settings/mcp.json`,
 `.kiro/hooks/concord.json`, and `.kiro/steering/concord.md`. It also writes
