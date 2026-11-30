@@ -126,6 +126,39 @@ describe('nested repository stores', () => {
     }
   });
 
+  it('allows global-mode workspaces below a local store', () => {
+    const parent = dir('global-mode-parent-store');
+    const nested = join(parent, 'app');
+    const env = globalEnv();
+    mkdirSync(join(parent, '.concord'), { recursive: true });
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    openRepositories(join(parent, '.concord', 'concord.db')).db.close();
+
+    const context = openContext(nested, env);
+    try {
+      expect(context.store).toMatchObject({
+        kind: 'global',
+        databasePath: join(env.HOME, '.concord', 'global.db'),
+      });
+    } finally {
+      context.repos.db.close();
+    }
+    expect(existsSync(join(nested, '.concord'))).toBe(false);
+  });
+
+  it('refuses setup local-store creation below an existing store', () => {
+    const parent = dir('setup-parent-store');
+    const nested = join(parent, 'app');
+    mkdirSync(join(parent, '.concord'), { recursive: true });
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    openRepositories(join(parent, '.concord', 'concord.db')).db.close();
+
+    expect(() => openContext(nested, { HOME: dir('home') }, { local: true })).toThrow(
+      `Found an existing Concord store at ${parent}, but this checkout resolves to ${nested}`,
+    );
+    expect(existsSync(join(nested, '.concord'))).toBe(false);
+  });
+
   it('keeps a nested checkout store when both it and a parent store exist', () => {
     const parent = dir('both-stores-parent');
     const nested = join(parent, 'app');

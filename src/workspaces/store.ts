@@ -103,15 +103,10 @@ export function resolveStore(
   if (existsSync(databasePath(repoRoot))) {
     return localStore(repoRoot);
   }
-  const parentStoreRoot = findParentStoreRoot(repoRoot);
-  if (parentStoreRoot !== undefined) {
-    throw new Error(
-      `Found an existing Concord store at ${parentStoreRoot}, but this checkout resolves to ${repoRoot}. ` +
-        `Refusing to create a second store. Select the existing workspace explicitly with ` +
-        `concord -C ${JSON.stringify(parentStoreRoot)}.`,
-    );
+  if (readUserConfig(env).globalMode !== true) {
+    assertCanCreateLocalStore(repoRoot);
+    return localStore(repoRoot);
   }
-  if (readUserConfig(env).globalMode !== true) return localStore(repoRoot);
 
   const project = globalProjectKey(repoRoot, originRemote);
   return {
@@ -120,6 +115,18 @@ export function resolveStore(
     concordPath: join(userConcordDir(env), 'projects', artifactDirName(project)),
     project,
   };
+}
+
+/** Refuse implicit local-store creation when a parent workspace already owns a store. */
+export function assertCanCreateLocalStore(repoRoot: string): void {
+  if (existsSync(databasePath(repoRoot))) return;
+  const parentStoreRoot = findParentStoreRoot(repoRoot);
+  if (parentStoreRoot === undefined) return;
+  throw new Error(
+    `Found an existing Concord store at ${parentStoreRoot}, but this checkout resolves to ${repoRoot}. ` +
+      `Refusing to create a second store. Select the existing workspace explicitly with ` +
+      `concord -C ${JSON.stringify(parentStoreRoot)}.`,
+  );
 }
 
 /** Find a parent store without crossing the containing git repository boundary. */

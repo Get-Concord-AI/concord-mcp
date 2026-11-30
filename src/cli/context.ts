@@ -1,7 +1,12 @@
 import { LINKED_MACHINE_MESSAGE, linkedMachine } from '../cloud/target.js';
 import { resolveCheckoutRoot, resolveRepoRoot, workspaceIdForRoot } from '../config/paths.js';
 import { openRepositories, type Repositories } from '../db/index.js';
-import { localStore, resolveStore, type StoreLocation } from '../workspaces/store.js';
+import {
+  assertCanCreateLocalStore,
+  localStore,
+  resolveStore,
+  type StoreLocation,
+} from '../workspaces/store.js';
 
 export interface CliContext {
   workspaceId: string;
@@ -30,6 +35,7 @@ export function openContext(
 ): CliContext {
   if (linkedMachine(env) !== undefined) throw new Error(LINKED_MACHINE_MESSAGE);
   const repoRoot = resolveRepoRoot(cwd, env);
+  if (options.local === true) assertCanCreateLocalStore(repoRoot);
   const store = options.local === true ? localStore(repoRoot) : resolveStore(repoRoot, env);
   return {
     workspaceId: workspaceIdForRoot(repoRoot),
