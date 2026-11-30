@@ -1,9 +1,9 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { workspaceIdForRoot } from '../../src/config/paths.js';
 import { openDatabase } from '../../src/db/connection.js';
@@ -33,11 +33,20 @@ async function close(harness: Harness): Promise<void> {
   await harness.server.close();
 }
 
+const createdRoots: string[] = [];
+
 function repoDir(label: string): string {
   const root = mkdtempSync(join(tmpdir(), `concord-live-session-${label}-`));
   mkdirSync(join(root, '.git'));
+  createdRoots.push(root);
   return realpathSync(root);
 }
+
+afterEach(() => {
+  for (const root of createdRoots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 const ENV_IDENTITY: AgentIdentity = {
   agentId: 'claude-code:bbbb2222',
@@ -162,6 +171,10 @@ describe('live session binding (issue #358)', () => {
     } finally {
       await client.close();
       await server.close();
+      // The on-disk stores keep their sqlite handles open until closed —
+      // on Windows the temp repos cannot be removed while they are.
+      first.db.close();
+      second.db.close();
     }
   });
 
