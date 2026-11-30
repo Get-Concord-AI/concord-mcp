@@ -188,25 +188,26 @@ path.
 
 ## Supported agents
 
-| Agent                              | Integration guide                                  |
-| ---------------------------------- | -------------------------------------------------- |
-| Claude Code                        | [Setup and delivery](./docs/claude-code.md)        |
-| Codex                              | [Setup and delivery](./docs/codex.md)              |
-| Cursor                             | [Setup and delivery](./docs/cursor.md)             |
-| Gemini CLI                         | [Setup and delivery](./docs/gemini-cli.md)         |
-| Grok Build                         | [Setup and delivery](./docs/grok-build.md)         |
-| Goose                              | [Setup and delivery](./docs/goose.md)              |
-| OpenClaw                           | [Setup and delivery](./docs/openclaw.md)           |
-| DeepSeek Harness                   | [Setup and delivery](./docs/deepseek.md)           |
-| Google Antigravity                 | [Setup and delivery](./docs/antigravity.md)        |
-| GitHub Copilot CLI                 | [Setup and delivery](./docs/github-copilot-cli.md) |
-| Kiro                               | [Setup and delivery](./docs/kiro.md)               |
-| OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
-| Devin CLI                          | Project-level setup via `concord setup`            |
-| Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
-| Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
-| T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |
-| Any other MCP-capable coding agent | [Manual setup](./docs/other-mcp-clients.md)        |
+| Agent                              | Integration guide                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| Claude Code                        | [Setup and delivery](./docs/claude-code.md)                            |
+| Codex                              | [Setup and delivery](./docs/codex.md)                                  |
+| Cursor                             | [Setup and delivery](./docs/cursor.md)                                 |
+| Gemini CLI                         | [Setup and delivery](./docs/gemini-cli.md)                             |
+| Grok Build                         | [Setup and delivery](./docs/grok-build.md)                             |
+| Goose                              | [Setup and delivery](./docs/goose.md)                                  |
+| OpenClaw                           | [Setup and delivery](./docs/openclaw.md)                               |
+| DeepSeek Harness                   | [Setup and delivery](./docs/deepseek.md)                               |
+| Google Antigravity                 | [Setup and delivery](./docs/antigravity.md)                            |
+| GitHub Copilot CLI                 | [Setup and delivery](./docs/github-copilot-cli.md)                     |
+| Kiro                               | [Setup and delivery](./docs/kiro.md)                                   |
+| OpenCode                           | [Setup and delivery](./docs/opencode.md)                               |
+| Devin CLI                          | Project-level setup via `concord setup` ([guide](./docs/devin-cli.md)) |
+| Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)                              |
+| Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                                    |
+| T3 Code                            | [Setup and delivery](./docs/t3-code.md)                                |
+| Qwen Code                          | [Setup and delivery](./docs/qwen.md)                                   |
+| Any other MCP-capable coding agent | [Manual setup](./docs/other-mcp-clients.md)                            |
 
 > There is no universal `/concord` slash command — commands are client-specific.
 > Concord works through MCP tools plus the installed instructions on any
