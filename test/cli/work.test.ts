@@ -222,12 +222,14 @@ describe('concord work', () => {
     temporary = [];
   });
 
-  // A full CLI round trip: under parallel load on Windows it has exceeded the
-  // per-platform default timeout while passing on its own, so it takes the
-  // same budget as the built-CLI symlink test below.
+  // A full CLI round trip measured at ~30s on Windows against the 30s
+  // per-platform default (it has timed out repeatedly under parallel load
+  // there, see #440), versus ~100ms on macOS. Windows gets the budget this
+  // file already uses for the built-CLI symlink test; elsewhere a real hang
+  // still surfaces at the 15s default.
   it(
     'runs start, inspect, update, and finish against the store and writes artifacts',
-    { timeout: 120_000 },
+    { timeout: process.platform === 'win32' ? 120_000 : 15_000 },
     async () => {
       writeInput(
         'start.json',
@@ -284,11 +286,11 @@ describe('concord work', () => {
     },
   );
 
-  // Holds real SQLite stores open across in-process CLI runs: measured around
-  // 23 seconds, near the default budget under load, so it takes the same one.
+  // Same shape as the round-trip case: ~23s on Windows under load where it
+  // can exceed the 30s default (#440), versus ~60ms on macOS.
   it(
     'shares one store with an MCP server held open on the same repository',
-    { timeout: 120_000 },
+    { timeout: process.platform === 'win32' ? 120_000 : 15_000 },
     async () => {
       const opened: Repositories[] = [];
       const manager = WorkspaceManager.fromEnvironment(repo, env, {
