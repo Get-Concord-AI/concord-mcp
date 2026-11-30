@@ -280,7 +280,7 @@ describe('the cloud proxy', () => {
         name: 'inspect_work',
         arguments: {
           workspace_id: workspaceIdForRoot(other),
-          expected_files: [join(other, 'src', 'a.ts')],
+          expected_files: [join(realpathSync(other), 'src', 'a.ts')],
         },
       });
       expect(result.isError).toBeFalsy();
