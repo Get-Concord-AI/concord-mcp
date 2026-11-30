@@ -7,11 +7,13 @@ which model provider it uses.
 ## Setup
 
 Install Concord and Qwen Code (v0.26.4 or newer), then run `concord setup` from
-your repository. When `qwen` is on PATH, setup registers the Concord MCP server
-in the project's `.qwen/settings.json`, preserving the other servers and
-unrelated keys already in the file. Setup is safe to re-run: an entry Concord
-wrote is refreshed in place and keeps the extra fields you added to it, while a
-hand-written `concord` entry of your own is left untouched.
+your repository. Setup registers the Concord MCP server in the project's
+`.qwen/settings.json` — it writes that file whether or not `qwen` is on PATH;
+only `concord adapters status` and `concord doctor` use the PATH check, for
+detection. The other servers and unrelated keys already in the file are
+preserved. Setup is safe to re-run: an entry Concord wrote is refreshed in
+place and keeps the extra fields you added to it, while a hand-written `concord`
+entry of your own is left untouched.
 
 One caveat: on a first interactive run, accepting the default answer turns
 global mode on, and the global registrations do not cover Qwen Code — setup
@@ -19,9 +21,10 @@ then leaves repository files alone. In that case run `concord setup
 --repo-files` so `.qwen/settings.json` is written.
 
 If `settings.json` is not valid JSON, setup never overwrites it: it prints the
-problem and stops with exit code 1, and the clients it would configure after
-Qwen in the same run (Gemini, Grok) are left untouched too. Fix or remove the
-file, then re-run setup.
+problem and stops at that file, and the steps after it in the same run are
+skipped — later client configs, hooks, adapter installation. The files written
+before it in the same run stay written. Fix or remove the file, then re-run
+setup.
 
 The installed entry is equivalent to:
 
@@ -50,10 +53,9 @@ friends), the same as for every other client.
 
 The installed entry pins `CONCORD_AGENT_KIND` to `qwen`, so a Qwen server that
 was started from another harness's shell does not take the parent's identity,
-and `CONCORD_REPO_ROOT` to the repository it was set up in. What it does not do
-is read Qwen's own session: there is no Qwen entry in the session sources
-(`src/domain/identity.ts`), so `resolveServerIdentity` finds no identity unless
-`CONCORD_AGENT_ID` is supplied. Set an explicit one before launching Qwen Code:
+and `CONCORD_REPO_ROOT` to the repository it was set up in. What it cannot do
+is read a Qwen Code session ID, so the server resolves no identity of its own.
+Set an explicit one before launching Qwen Code:
 
 ```sh
 cd /path/to/repository
@@ -61,8 +63,11 @@ export CONCORD_AGENT_ID="qwen:$(node -e 'console.log(require("node:crypto").rand
 qwen
 ```
 
-Without it, calls have no agent identity to register under. Presence and
-dashboard output use the `qwen` agent kind.
+If the MCP process cannot inherit that variable, give the session a unique ID
+explicitly with `concord inbox register --provider qwen --agent <unique-id>` and
+pass that same `agent_id` on write calls, with `kind: qwen` on `start_work`.
+
+Presence and dashboard output use the `qwen` agent kind.
 
 ## Workflow and messages
 
