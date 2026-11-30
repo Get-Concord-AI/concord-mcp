@@ -1,5 +1,6 @@
 import { HARNESS_CONFIGS } from '../../domain/harness-config.js';
 import {
+  hasKiloConcordEntry,
   kiloConfigDir,
   kiloConfigHome,
   kiloMcpState,
@@ -103,6 +104,20 @@ export function statusKilo(executable: string | undefined, env: NodeJS.ProcessEn
     };
   }
   const installed = mcp.state === 'installed';
+  if (!installed && mcp.state === 'none' && hasKiloConcordEntry(env)) {
+    // A bare `mcp.concord` toggle (typically `enabled: false` whose server was
+    // never or is no longer written) folds to 'none', but it is the user's
+    // opt-out: setup rightly refuses to replace it, so pointing at
+    // `kilo mcp add` here would loop forever.
+    return {
+      ...base,
+      detected: true,
+      status: 'action_required',
+      capabilities: [],
+      detail:
+        'Concord is opted out in a user-level Kilo config file: a bare `mcp.concord` entry with no server definition (typically `enabled: false`) blocks registration. Remove the entry and re-run concord setup to register, or leave it to stay opted out.',
+    };
+  }
   return {
     ...base,
     detected: true,
