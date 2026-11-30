@@ -1,15 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  closeSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { userConcordDir } from '../../config/user-config.js';
@@ -99,62 +89,10 @@ function readClaim(path: string): string | undefined {
   }
 }
 
-/** How long a waiter waits for the claim lock between tries. */
-const LOCK_SPIN_MS = 5;
-/**
- * A lock this old is a dead process's: every critical section is synchronous
- * and microseconds long, so a live holder never yields while it keeps one.
- */
-const LOCK_STALE_MS = 2_000;
-/**
- * How long a waiter spins before proceeding without the lock. Unreachable in
- * practice — a stale lock is broken within LOCK_STALE_MS — but a hook must
- * never hang: running unlocked degrades to the pre-lock behaviour, it never
- * blocks delivery.
- */
-const LOCK_WAIT_MS = 10_000;
-
-/**
- * Runs `work` holding the per-claim lock, so a claim write and a release can
- * never interleave. Without serialization an exiting waiter's compare-and-delete
- * can move a newer claim aside — however briefly — and the newer waiter reads
- * the missing file as its own supersession: both waiters stop, nobody watches.
- * The lock is an exclusive-create file; spinning is synchronous because every
- * critical section is, so a live holder never keeps it longer than microseconds.
- */
-function withClaimLock<T>(path: string, work: () => T): T {
-  const lockPath = `${path}.lock`;
-  const started = Date.now();
-  let acquired = false;
-  for (;;) {
-    try {
-      closeSync(openSync(lockPath, 'wx'));
-      acquired = true;
-      break;
-    } catch {
-      // Held by another process, or the filesystem refused — retry either way.
-      try {
-        if (Date.now() - statSync(lockPath).mtimeMs > LOCK_STALE_MS) {
-          rmSync(lockPath, { force: true });
-        }
-      } catch {
-        // Already released: the next create succeeds.
-      }
-      if (Date.now() - started > LOCK_WAIT_MS) break;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_SPIN_MS);
-    }
-  }
-  try {
-    return work();
-  } finally {
-    if (acquired) rmSync(lockPath, { force: true });
-  }
-}
-
 export interface WaiterClaim {
   /** Whether a newer waiter has taken this agent's place since this one began. */
   readonly superseded: () => boolean;
-  /** Gives up the claim, if it is still this waiter's. */
+  /** No-op kept for callers: claims are replaced by newer claims, never unlinked. */
   readonly release: () => void;
 }
 
@@ -170,38 +108,28 @@ export function claimWaiter(
 ): WaiterClaim {
   mkdirSync(dir, { recursive: true });
   const path = claimPath(agentId, dir);
-  withClaimLock(path, () => {
-    try {
-      // Never write through a planted symlink: drop the link itself and claim
-      // the name fresh. readClaim/release only ever remove the link, never its
-      // target.
-      if (lstatSync(path).isSymbolicLink()) rmSync(path);
-    } catch {
-      // Absent or unreadable: writeFileSync below reports the real failure.
-    }
-    writeFileSync(path, token);
-  });
+  try {
+    // Never write through a planted symlink: drop the link itself and claim
+    // the name fresh.
+    if (lstatSync(path).isSymbolicLink()) rmSync(path);
+  } catch {
+    // Absent or unreadable: writeFileSync below reports the real failure.
+  }
+  // One synchronous small write, so a concurrent reader only ever sees the
+  // previous token or a partially-written newer one — and a write in flight
+  // is always a newer claim, so either way exactly the waiter whose token
+  // the file holds keeps watching. No lock is needed because nothing ever
+  // deletes the claim: deletion is the one interleaving that could move a
+  // newer claim aside, so release below is deliberately a no-op.
+  writeFileSync(path, token);
   return {
-    superseded: () => {
-      const current = readClaim(path);
-      if (current === token) return false;
-      if (current !== undefined) return true;
-      // A missing file is not proof on its own: a writer paused mid-write or
-      // a release in flight can leave the path empty for moments, and a newer
-      // waiter checking inside that window would otherwise stand down
-      // alongside the older one — both gone, nobody watching. Only an absence
-      // outliving that window means the claim is really gone.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
-      return readClaim(path) !== token;
-    },
+    superseded: () => readClaim(path) !== token,
     release: () => {
-      withClaimLock(path, () => {
-        // Compare-and-delete, serialized: every writer holds this lock, so a
-        // token match here is still this waiter's claim when it is removed —
-        // a newer waiter's claim can never be moved aside, not even briefly.
-        if (readClaim(path) !== token) return;
-        rmSync(path, { force: true });
-      });
+      // Claims are only ever replaced, never removed: a leftover claim with
+      // a dead token is harmless (the next claim overwrites it, and
+      // superseded() compares tokens), while any unlink — however carefully
+      // serialized — can delete a newer claim when the releasing process is
+      // paused inside its critical section (sleep, SIGSTOP, load).
     },
   };
 }
@@ -218,7 +146,7 @@ export function supersedeWaiter(
   dir: string = defaultWaiterDir(process.env),
 ): void {
   if (!existsSync(claimPath(agentId, dir))) return;
-  claimWaiter(agentId, randomUUID(), dir).release();
+  claimWaiter(agentId, randomUUID(), dir);
 }
 
 /**
