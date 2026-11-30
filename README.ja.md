@@ -245,7 +245,7 @@ concord work transfer --agent ci:nightly --task docs-fix --action release --expe
 concord work finish   --agent ci:nightly --json finish.json   # または --json - で stdin から読み取り
 ```
 
-各アクションは同名の MCP ツールをプロセス内で実行します。つまりバリデーション、重複検出、`expected_version` のチェック、`.concord/` の成果物、ストアはすべて `concord-mcp` が使うものと同一で、エージェントは同じタスクで両方の経路を混在させられます。`--json` はツールの引数オブジェクトを UTF-8 ファイル（バイトオーマークがあっても可）または stdin から受け取ります。これによりインライン JSON のシェルクォートを回避でき、フラグで 1 つのフィールドを置き換えられます。ツールの構造化された結果は JSON として stdout に出力されます。失敗した場合、コマンドは `{"error": "..."}` を出力し、メッセージを stderr に書き、`1` で終了します。各フラグを確認するには `concord work <action> --help` を実行してください。
+各アクションは同名の MCP ツールをプロセス内で実行します。つまりバリデーション、重複検出、`expected_version` のチェック、`.concord/` の成果物、ストアはすべて `concord-mcp` が使うものと同一で、エージェントは同じタスクで両方の経路を混在させられます。`--json` はツールの引数オブジェクトを UTF-8 ファイル（バイトオーダーマークがあっても可）または stdin から受け取ります。これによりインライン JSON のシェルクォートを回避でき、フラグで 1 つのフィールドを置き換えられます。ツールの構造化された結果は JSON として stdout に出力されます。失敗した場合、コマンドは `{"error": "..."}` を出力し、メッセージを stderr に書き、`1` で終了します。各フラグを確認するには `concord work <action> --help` を実行してください。
 
 エージェント ID の選び方：
 

@@ -245,7 +245,7 @@ concord work transfer --agent ci:nightly --task docs-fix --action release --expe
 concord work finish   --agent ci:nightly --json finish.json   # 或 --json - 從 stdin 讀取
 ```
 
-每個動作都會在同一行程式內執行同名的 MCP 工具，因此驗證、重疊偵測、`expected_version` 檢查、`.concord/` 產物和儲存資料都與 `concord-mcp` 所用的完全一致；Agent 可以在同一個任務上混用兩種途徑。`--json` 從 UTF-8 檔案（含位元組順序標記也可以）或 stdin 讀取工具的參數物件，從而避免 shell 內嵌 JSON 的引號跳脫問題，其中一個旗標可以取代其中某個欄位。工具的結構化結果以 JSON 形式列印到 stdout；失敗時指令會列印 `{"error": "..."}`，把訊息寫入 stderr，並以 `1` 結束。執行 `concord work <action> --help` 可查看每個旗標。
+每個動作都會在同一個行程內執行同名的 MCP 工具，因此驗證、重疊偵測、`expected_version` 檢查、`.concord/` 產物和儲存資料都與 `concord-mcp` 所用的完全一致；Agent 可以在同一個任務上混用兩種途徑。`--json` 從 UTF-8 檔案（含位元組順序標記也可以）或 stdin 讀取工具的參數物件，從而避免 shell 內嵌 JSON 的引號跳脫問題，其中一個旗標可以取代其中某個欄位。工具的結構化結果以 JSON 形式列印到 stdout；失敗時指令會列印 `{"error": "..."}`，把訊息寫入 stderr，並以 `1` 結束。執行 `concord work <action> --help` 可查看每個旗標。
 
 如何選擇 Agent id：
 

@@ -89,7 +89,7 @@ npm install -g @concord-ai/concord-mcp
 concord --version
 ```
 
-`PATH` 줄은 `~/.bashrc`가 아니라 `~/.profile`에 넣으세요. 에이전트 클라이언트는 순수한 `concord-mcp` 명령을 실행하며, 데스크톱에서 시작된 클라이언트는 `~/.bashrc`를 읽지 않습니다. 반영하려면 로그아웃 후 다시 로그인하세요.
+`PATH` 줄은 `~/.bashrc`에만 두지 말고 `~/.profile`에도 넣으세요. 에이전트 클라이언트는 순수한 `concord-mcp` 명령을 실행하며, 데스크톱에서 시작된 클라이언트는 `~/.bashrc`를 읽지 않습니다. 반영하려면 로그아웃 후 다시 로그인하세요.
 
 [nvm](https://github.com/nvm-sh/nvm) 같은 Node 버전 관리자도 이 문제를 피할 수 있게 해 주며, 배포판 패키지에 포함되지 않을 수 있는 Concord가 요구하는 Node.js 22.12 이상을 쉽게 설치할 수 있습니다. 위의 독립 실행형 설치 프로그램은 둘 다 필요하지 않습니다.
 
