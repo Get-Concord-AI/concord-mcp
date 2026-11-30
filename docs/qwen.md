@@ -11,9 +11,17 @@ your repository. When `qwen` is on PATH, setup registers the Concord MCP server
 in the project's `.qwen/settings.json`, preserving the other servers and
 unrelated keys already in the file. Setup is safe to re-run: an entry Concord
 wrote is refreshed in place and keeps the extra fields you added to it, while a
-hand-written `concord` entry of your own is left untouched. A `settings.json`
-that is not valid JSON is never overwritten — it is reported so you can fix or
-remove it, and the rest of setup keeps running.
+hand-written `concord` entry of your own is left untouched.
+
+One caveat: on a first interactive run, accepting the default answer turns
+global mode on, and the global registrations do not cover Qwen Code — setup
+then leaves repository files alone. In that case run `concord setup
+--repo-files` so `.qwen/settings.json` is written.
+
+If `settings.json` is not valid JSON, setup never overwrites it: it prints the
+problem and stops with exit code 1, and the clients it would configure after
+Qwen in the same run (Gemini, Grok) are left untouched too. Fix or remove the
+file, then re-run setup.
 
 The installed entry is equivalent to:
 
@@ -41,9 +49,20 @@ friends), the same as for every other client.
 ## Session identity
 
 The installed entry pins `CONCORD_AGENT_KIND` to `qwen`, so a Qwen server that
-was started from another harness's shell reads its own client's session instead
-of inheriting the parent's identity, and `CONCORD_REPO_ROOT` to the repository
-it was set up in. Presence and dashboard output use the `qwen` agent kind.
+was started from another harness's shell does not take the parent's identity,
+and `CONCORD_REPO_ROOT` to the repository it was set up in. What it does not do
+is read Qwen's own session: there is no Qwen entry in the session sources
+(`src/domain/identity.ts`), so `resolveServerIdentity` finds no identity unless
+`CONCORD_AGENT_ID` is supplied. Set an explicit one before launching Qwen Code:
+
+```sh
+cd /path/to/repository
+export CONCORD_AGENT_ID="qwen:$(node -e 'console.log(require("node:crypto").randomUUID())')"
+qwen
+```
+
+Without it, calls have no agent identity to register under. Presence and
+dashboard output use the `qwen` agent kind.
 
 ## Workflow and messages
 
@@ -63,9 +82,13 @@ been verified.
 `concord adapters status` and `concord doctor` report Qwen Code detection and
 its registration: `qwen` missing from PATH, a `settings.json` without Concord's
 server, a settings file that cannot be read, or an installed registration with
-its `pull, busy` capabilities. `concord adapters install` re-runs setup, and
-`concord adapters uninstall` removes only Concord's entry while leaving the rest
-of the file intact.
+its `pull, busy` capabilities.
+
+`concord adapters install` and `concord adapters uninstall` do not manage this
+registration — there is no Qwen branch in those commands. To repair it, run
+`concord setup --repo-files`; to remove it, delete the `mcpServers.concord`
+entry from `.qwen/settings.json` yourself, leaving the rest of the file in
+place.
 
 ## Verification
 
