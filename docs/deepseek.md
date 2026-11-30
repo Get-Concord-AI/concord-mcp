@@ -69,7 +69,7 @@ In PowerShell, set the variable with `$env:` instead:
 
 ```powershell
 cd C:\path\to\repository
-set CONCORD_AGENT_ID = "deepseek:agent-a"
+$env:CONCORD_AGENT_ID = "deepseek:agent-a"
 dsh web
 ```
 
