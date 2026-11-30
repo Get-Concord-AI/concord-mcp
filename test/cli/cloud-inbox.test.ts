@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
+  agentCachePath,
   readAgentState,
   takeDrainKey,
   updateAgentState,
@@ -393,6 +394,56 @@ describe('drainFromCloudCapped', () => {
     expect(keys).toHaveLength(3);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("keeps another key's shown progress when an overlapping drain finishes empty", async () => {
+    // Two drains in flight never share one key. A second drain whose batch
+    // comes back empty must not delete the first key's in-progress marker:
+    // the overflow it records would render twice on the replay.
+    const batch = [message('aaaa'), message('bbbb')];
+    const keys: string[] = [];
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          const key =
+            /"drainKey":"([^"]+)"/.exec(JSON.stringify(cloud.requests.at(-1)?.body ?? {}))?.[1] ??
+            '';
+          const replay = keys.includes(key);
+          if (!replay) keys.push(key);
+          return ok({ messages: replay || keys.length === 1 ? batch : [] });
+        },
+      ],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa']);
+
+    // Simulate the first drain's process still running: the ticket is not
+    // adoptable, so the overlapping drain takes a fresh key and — the cloud
+    // already drained the batch to the first key — answers empty.
+    const drainsDir = agentCachePath(runtime.repoRoot, AGENT).replace(/\.json$/, '.drains');
+    const ticketName = readdirSync(drainsDir)[0];
+    expect(ticketName).toBeDefined();
+    if (ticketName === undefined) return;
+    const key = ticketName.split('.')[0];
+    expect(key).toBeDefined();
+    if (key === undefined) return;
+    renameSync(join(drainsDir, ticketName), join(drainsDir, `${key}.${String(process.ppid)}`));
+
+    const overlapping = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(overlapping).toEqual([]);
+    expect(keys).toHaveLength(2);
+
+    // The first key's marker survived the empty drain finishing its own key.
+    renameSync(
+      join(drainsDir, `${key}.${String(process.ppid)}`),
+      join(drainsDir, `${key}.${String(process.pid)}`),
+    );
+    const replayed = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(replayed.map((entry) => entry.content)).toEqual(['bbbb']);
   });
 
   it('delivers an oversized first message alone rather than dropping it', async () => {
