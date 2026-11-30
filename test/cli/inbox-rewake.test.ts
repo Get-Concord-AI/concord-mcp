@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -7,12 +6,10 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Worker } from 'node:worker_threads';
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -99,11 +96,13 @@ describe('asyncRewake waiter for SDK-hosted Claude Code', () => {
     expect(first.superseded()).toBe(true);
     expect(second.superseded()).toBe(false);
 
-    // A superseded waiter leaving must not take the newer waiter's claim with it.
+    // A superseded waiter leaving must not take the newer waiter's claim with
+    // it — release never unlinks, so even the owner's own release leaves its
+    // claim in place rather than opening the lost-watcher race.
     first.release();
     expect(second.superseded()).toBe(false);
     second.release();
-    expect(second.superseded()).toBe(true);
+    expect(second.superseded()).toBe(false);
   });
 
   it('keeps separate agents separate', () => {
@@ -274,7 +273,7 @@ describe('supersedeWaiter', () => {
   });
 });
 
-describe('waiter claim serialization', () => {
+describe('waiter claims', () => {
   function claimFile(dir: string, agentId: string): string {
     const key = createHash('sha256').update(agentId).digest('hex').slice(0, 16);
     return join(dir, `${key}.waiter`);
@@ -284,115 +283,45 @@ describe('waiter claim serialization', () => {
     const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
     const agent = 'claude-code:aaaa0000';
     const first = claimWaiter(agent, 'token-old', dir);
-    claimWaiter(agent, 'token-new', dir);
+    const second = claimWaiter(agent, 'token-new', dir);
 
-    // The pre-check: an already-superseded waiter's release must not touch
-    // the newer claim's path or contents at all.
+    // A paused superseded waiter resuming inside what used to be its critical
+    // section was the lost-watcher race: its unlink deleted the newer claim.
+    // Release is a no-op now, so the newer claim survives unconditionally.
     first.release();
 
     expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-new');
+    expect(second.superseded()).toBe(false);
   });
 
-  it('waits for a lock another process holds instead of writing over it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
-    const agent = 'claude-code:aaaa0000';
-    const lock = `${claimFile(dir, agent)}.lock`;
-    // The lock is held before the child starts, so no startup race: the child
-    // only lifts it 800ms in, and the claim must wait out most of that.
-    writeFileSync(lock, 'held');
-    const child = spawn(
-      process.execPath,
-      [
-        '-e',
-        `setTimeout(() => require('node:fs').rmSync(${JSON.stringify(lock)}, { force: true }), 800)`,
-      ],
-      { stdio: 'ignore' },
-    );
-    try {
-      const started = Date.now();
-      claimWaiter(agent, 'token-1', dir);
-      const elapsed = Date.now() - started;
-
-      expect(elapsed).toBeGreaterThanOrEqual(400);
-      // Below the staleness floor: the wait ended because the child lifted
-      // the lock, not because it was broken as a dead process's residue.
-      expect(elapsed).toBeLessThan(1_900);
-      expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-1');
-    } finally {
-      child.kill();
-    }
-  });
-
-  it('breaks a lock a dead process left behind instead of waiting it out', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
-    const agent = 'claude-code:aaaa0000';
-    const lock = `${claimFile(dir, agent)}.lock`;
-    writeFileSync(lock, 'dead');
-    // Older than the staleness floor: a live holder never yields mid-section,
-    // so this can only be a crashed process's residue.
-    const stale = new Date(Date.now() - 10_000);
-    utimesSync(lock, stale, stale);
-
-    const started = Date.now();
-    claimWaiter(agent, 'token-1', dir);
-
-    expect(Date.now() - started).toBeLessThan(1_500);
-    expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-1');
-  });
-
-  it('leaves no lock residue once the claim is written', () => {
+  it('never removes the claim file on release, even for the owning waiter', () => {
     const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
     const agent = 'claude-code:aaaa0000';
     const waiter = claimWaiter(agent, 'token-1', dir);
 
-    expect(existsSync(`${claimFile(dir, agent)}.lock`)).toBe(false);
     waiter.release();
-    expect(existsSync(claimFile(dir, agent))).toBe(false);
+
+    // A leftover claim with a dead token is harmless: the next claim
+    // overwrites it, and superseded() compares tokens rather than existence.
+    expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-1');
+    expect(waiter.superseded()).toBe(false);
   });
-});
 
-describe('superseded settle window', () => {
-  function claimFile(dir: string, agentId: string): string {
-    const key = createHash('sha256').update(agentId).digest('hex').slice(0, 16);
-    return join(dir, `${key}.waiter`);
-  }
-
-  it('is not superseded when the claim file reappears within the settle window', async () => {
+  it('is superseded once a newer token replaces the claim', () => {
     const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
     const agent = 'claude-code:aaaa0000';
-    const waiter = claimWaiter(agent, 'token-1', dir);
-    const path = claimFile(dir, agent);
-    // Rewrite the same token a few times over the next hundreds of ms, so one
-    // of the writes lands inside the 150ms settle however slow the worker is
-    // to start: the absence was a writer mid-flight, not a lost claim.
-    const worker = new Worker(
-      `const fs = require('node:fs');
-       const path = ${JSON.stringify(path)};
-       let writes = 0;
-       const timer = setInterval(() => {
-         fs.writeFileSync(path, 'token-1');
-         if (++writes === 20) clearInterval(timer);
-       }, 30);`,
-      { eval: true },
-    );
-    try {
-      rmSync(path);
-      expect(waiter.superseded()).toBe(false);
-    } finally {
-      await worker.terminate();
-    }
+    const first = claimWaiter(agent, 'token-old', dir);
+    claimWaiter(agent, 'token-new', dir);
+
+    expect(first.superseded()).toBe(true);
   });
 
-  it('is superseded when the claim file stays missing beyond the settle window', () => {
+  it('treats a missing claim file as superseded', () => {
     const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
     const agent = 'claude-code:aaaa0000';
     const waiter = claimWaiter(agent, 'token-1', dir);
     rmSync(claimFile(dir, agent));
 
-    const started = Date.now();
     expect(waiter.superseded()).toBe(true);
-    // The settle wait really happened: instant answers cannot tell a slow
-    // writer from a lost claim.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(140);
   });
 });
