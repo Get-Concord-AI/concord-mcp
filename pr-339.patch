@@ -1,0 +1,1695 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 05ad8b6..e1ffa45 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ ## [Unreleased]
+ 
++### Added
++
++- Agents can attach files from their worktree to a prompt or reply. `update_work`
++  accepts `attachments`, and each file is checked and stored with the message for
++  7 days. Recipients can see the file references; retrieval is not available yet.
++  See [File sharing](./docs/file-sharing.md).
++
+ ## [0.26.0] - 2026-11-27
+ 
+ ### Added
+diff --git a/README.md b/README.md
+index f9fe20b..530d522 100644
+--- a/README.md
++++ b/README.md
+@@ -407,6 +407,8 @@ vector DB, or autonomous coding agent.
+ 
+ See also: [Why not just use markdown?](./docs/why-not-markdown.md)
+ 
++To share a file with another agent, see [File sharing](./docs/file-sharing.md).
++
+ ## Contributing
+ 
+ See [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`CLAUDE.md`](./CLAUDE.md). This
+diff --git a/docs/file-sharing.md b/docs/file-sharing.md
+new file mode 100644
+index 0000000..a32f584
+--- /dev/null
++++ b/docs/file-sharing.md
+@@ -0,0 +1,74 @@
++# Sharing files between agents
++
++An agent can attach files from its worktree to a prompt or reply. Concord checks
++each file, stores it with the message, and lists the files in the message text.
++
++**Status:** sending works. Retrieval, meaning a recipient saving a file to its own
++worktree, is not part of this release. Recipients see the file references but
++cannot save the bytes yet.
++
++## Sending
++
++Pass `attachments` to `update_work` with `operation` set to `prompt` or `reply`.
++Paths are relative to the worktree you registered with `start_work`, or absolute
++paths inside it.
++
++```json
++{
++  "operation": "prompt",
++  "to_agent_id": "agent-beta",
++  "idempotency_key": "crash-1",
++  "content": "The crash log is attached.",
++  "attachments": ["logs/crash.log"]
++}
++```
++
++The result lists the file ids it stored. The same references are appended to the
++message text, so the recipient sees them in live delivery, in `inspect_work`, and
++in `concord messages`:
++
++```text
++Attached files (listed for reference; retrieval is not available yet):
++- f_8e0a2b5581b211a625dc5dab crash.log (text/plain, 8 bytes, sha256 0515b02c9623)
++```
++
++## Access and limits
++
++- At most 5 files per message, 10 MiB per file, and 25 MiB in total.
++- Only regular files inside the sender's worktree can be shared. Files under
++  `.concord/` or `.git/` cannot, and a symlink that points outside the worktree is
++  refused.
++- The worktree must be a checkout of this repository. A worktree registered
++  anywhere else cannot share files.
++- A file is kept for 7 days after it was sent. Then its bytes are removed. The
++  message text keeps the reference.
++- A retry of a send with the same `idempotency_key` stores nothing new.
++
++## Where the bytes live
++
++Bytes are stored in `.concord/concord.db`, in the same database as the messages
++they belong to. Every worktree of one repository on one machine shares that
++database.
++
++Not supported yet:
++
++- Retrieval by the recipient. The bytes are stored, but there is no command or
++  tool to save them.
++- Agents on different machines.
++- Repositories linked to Concord Cloud.
++- Files on handoffs. `transfer_work` does not carry attachments yet.
++
++## Failure messages
++
++| Message (abbreviated)                               | Meaning                                                 |
++| --------------------------------------------------- | ------------------------------------------------------- |
++| `... is outside your worktree`                      | The path leads outside the sender's worktree.           |
++| `... is Concord or git metadata`                    | The path is inside `.concord/` or `.git/`.              |
++| `... is not a regular file`                         | The path is a directory or another special file.        |
++| `... does not exist`                                | The path is not in the worktree.                        |
++| `... is larger than the N-byte limit per file`      | The file is over 10 MiB.                                |
++| `These files total more than N bytes`               | The attachments together are over 25 MiB.               |
++| `A message can share at most 5 files`               | Too many attachments on one send.                       |
++| `Agent ... registered no worktree`                  | Start the agent with `start_work` and a worktree first. |
++| `Worktree ... is not a checkout of this repository` | The registered worktree belongs to another repository.  |
++| `Files cannot be shared here`                       | The server does not know its workspace root.            |
+diff --git a/src/db/index.ts b/src/db/index.ts
+index c4cc7bc..6331060 100644
+--- a/src/db/index.ts
++++ b/src/db/index.ts
+@@ -21,6 +21,10 @@ import {
+   createSessionBindingRepository,
+   type SessionBindingRepository,
+ } from './repositories/session-bindings.js';
++import {
++  createSharedFileRepository,
++  type SharedFileRepository,
++} from './repositories/shared-files.js';
+ import {
+   createTaskUpdateRepository,
+   type TaskUpdateRepository,
+@@ -36,6 +40,12 @@ export type { NewHandoff, HandoffRepository } from './repositories/handoffs.js';
+ export type { NewReview, ReviewRepository } from './repositories/reviews.js';
+ export type { NewTaskUpdate, TaskUpdateRepository } from './repositories/task-updates.js';
+ export type { NewEvent, EventRepository } from './repositories/events.js';
++export type {
++  NewSharedFile,
++  SharedFileRecord,
++  SharedFileRepository,
++  StoredSharedFile,
++} from './repositories/shared-files.js';
+ export type {
+   NewOwnershipEvent,
+   OwnershipEventRepository,
+@@ -90,6 +100,7 @@ export interface Repositories {
+   sessionBindings: SessionBindingRepository;
+   ownershipEvents: OwnershipEventRepository;
+   search: SearchRepository;
++  sharedFiles: SharedFileRepository;
+ }
+ 
+ /** Bind all repositories to an open database; task-scoped ones see only `project`. */
+@@ -111,6 +122,7 @@ export function createRepositories(
+     sessionBindings: createSessionBindingRepository(db),
+     ownershipEvents: createOwnershipEventRepository(db, project),
+     search: createSearchRepository(db, project),
++    sharedFiles: createSharedFileRepository(db),
+   };
+ }
+ 
+@@ -120,5 +132,10 @@ export function openRepositories(
+   project: string = LOCAL_PROJECT,
+   checkoutRoot?: string,
+ ): Repositories {
+-  return { ...createRepositories(openDatabase(filename), project), checkoutRoot };
++  const database = openDatabase(filename);
++  const repos = createRepositories(database, project);
++  // Retention runs whenever a writable store opens, not only when a file is next
++  // shared, so bytes from an earlier send are removed even if nothing new is sent.
++  if (!database.readonly) repos.sharedFiles.purgeExpired(new Date().toISOString());
++  return { ...repos, checkoutRoot };
+ }
+diff --git a/src/db/repositories/shared-files.ts b/src/db/repositories/shared-files.ts
+new file mode 100644
+index 0000000..b24090c
+--- /dev/null
++++ b/src/db/repositories/shared-files.ts
+@@ -0,0 +1,159 @@
++import { z } from 'zod';
++
++import type { ConcordDatabase } from '../connection.js';
++
++/** A file to store with a message. Its bytes are written in the same transaction as its row. */
++export interface NewSharedFile {
++  fileId: string;
++  messageId: string;
++  senderAgentId: string;
++  filename: string;
++  mediaType: string;
++  sizeBytes: number;
++  sha256: string;
++  requestedPath: string;
++  content: Buffer;
++  expiresAt: string;
++}
++
++/** A shared file's metadata. Its bytes are read separately, and only for retrieval. */
++export interface SharedFileRecord {
++  fileId: string;
++  messageId: string;
++  senderAgentId: string;
++  filename: string;
++  mediaType: string;
++  sizeBytes: number;
++  sha256: string;
++  /** The path the sender named, made absolute. A retry must name the same path. */
++  requestedPath: string;
++  createdAt: string;
++  expiresAt: string;
++  /** When retention removed the bytes; null while they are still retrievable. */
++  purgedAt: string | null;
++}
++
++export interface StoredSharedFile extends SharedFileRecord {
++  content: Buffer | null;
++}
++
++export interface SharedFileRepository {
++  /** Store files with their message. Replays of a file already stored are ignored. */
++  createMany(files: readonly NewSharedFile[]): void;
++  /** Remove a message's files, used when the send that they belonged to did not go through. */
++  deleteForFailedMessage(messageId: string): void;
++  listByMessage(messageId: string): SharedFileRecord[];
++  get(fileId: string): StoredSharedFile | undefined;
++  /** Remove the bytes of files whose retention has ended; returns how many were removed. */
++  purgeExpired(now: string): number;
++}
++
++const metaRowSchema = z.object({
++  file_id: z.string(),
++  message_id: z.string(),
++  sender_agent_id: z.string(),
++  filename: z.string(),
++  media_type: z.string(),
++  size_bytes: z.number().int(),
++  sha256: z.string(),
++  requested_path: z.string(),
++  created_at: z.string(),
++  expires_at: z.string(),
++  purged_at: z.string().nullable(),
++});
++const storedRowSchema = metaRowSchema.extend({ content: z.instanceof(Buffer).nullable() });
++
++type MetaRow = z.infer<typeof metaRowSchema>;
++
++function toRecord(row: MetaRow): SharedFileRecord {
++  return {
++    fileId: row.file_id,
++    messageId: row.message_id,
++    senderAgentId: row.sender_agent_id,
++    filename: row.filename,
++    mediaType: row.media_type,
++    sizeBytes: row.size_bytes,
++    sha256: row.sha256,
++    requestedPath: row.requested_path,
++    createdAt: row.created_at,
++    expiresAt: row.expires_at,
++    purgedAt: row.purged_at,
++  };
++}
++
++const META_COLUMNS = `file_id, message_id, sender_agent_id, filename, media_type,
++  size_bytes, sha256, requested_path, created_at, expires_at, purged_at`;
++
++/**
++ * Shared files are keyed by their own ids, which are unique across the store, so
++ * they are reached through their message rather than repeating project scoping.
++ */
++export function createSharedFileRepository(db: ConcordDatabase): SharedFileRepository {
++  // OR IGNORE: a retried send derives the same file ids, and the files it first
++  // stored already belong to the original message.
++  const insertStmt = db.prepare(`
++    INSERT OR IGNORE INTO shared_files (
++      file_id, message_id, sender_agent_id, filename, media_type,
++      size_bytes, sha256, requested_path, content, created_at, expires_at
++    ) VALUES (
++      @file_id, @message_id, @sender_agent_id, @filename, @media_type,
++      @size_bytes, @sha256, @requested_path, @content, @created_at, @expires_at
++    )
++  `);
++  // One statement, so the status check and the delete happen together. A failed
++  // message never returns to 'sent' or 'read', so the files cannot be needed later.
++  const deleteFailedStmt = db.prepare(
++    `DELETE FROM shared_files WHERE message_id = @message_id
++       AND EXISTS (SELECT 1 FROM agent_messages WHERE message_id = @message_id AND status = 'failed')`,
++  );
++  const listStmt = db.prepare(
++    `SELECT ${META_COLUMNS} FROM shared_files WHERE message_id = ? ORDER BY rowid`,
++  );
++  const getStmt = db.prepare(`SELECT ${META_COLUMNS}, content FROM shared_files WHERE file_id = ?`);
++  const purgeStmt = db.prepare(
++    'UPDATE shared_files SET content = NULL, purged_at = ? WHERE purged_at IS NULL AND expires_at <= ?',
++  );
++
++  const insertAll = db.transaction((files: readonly NewSharedFile[], createdAt: string) => {
++    for (const file of files) {
++      insertStmt.run({
++        file_id: file.fileId,
++        message_id: file.messageId,
++        sender_agent_id: file.senderAgentId,
++        filename: file.filename,
++        media_type: file.mediaType,
++        size_bytes: file.sizeBytes,
++        sha256: file.sha256,
++        requested_path: file.requestedPath,
++        content: file.content,
++        created_at: createdAt,
++        expires_at: file.expiresAt,
++      });
++    }
++  });
++
++  return {
++    createMany(files) {
++      if (files.length === 0) return;
++      insertAll(files, new Date().toISOString());
++    },
++    deleteForFailedMessage(messageId) {
++      deleteFailedStmt.run({ message_id: messageId });
++    },
++    listByMessage(messageId) {
++      return z
++        .array(metaRowSchema)
++        .parse(listStmt.all(messageId))
++        .map((row) => toRecord(row));
++    },
++    get(fileId) {
++      const raw: unknown = getStmt.get(fileId);
++      if (raw === undefined) return undefined;
++      const row = storedRowSchema.parse(raw);
++      return { ...toRecord(row), content: row.content };
++    },
++    purgeExpired(now) {
++      return purgeStmt.run(now, now).changes;
++    },
++  };
++}
+diff --git a/src/db/schema.ts b/src/db/schema.ts
+index d9ae746..4d80b59 100644
+--- a/src/db/schema.ts
++++ b/src/db/schema.ts
+@@ -319,4 +319,28 @@ export const migrations: readonly string[] = [
+     PRIMARY KEY (agent_id, session)
+   );
+   `,
++  // 021 — files shared with a prompt or reply. The bytes live in the same
++  // database as the message they came with, and are written in the same
++  // transaction as that message's rows, so one transaction holds both and
++  // retention can clear them. message_id is a soft reference (no FK), as
++  // elsewhere: a recipient can never be handed a message whose files are not
++  // yet stored.
++  `
++  CREATE TABLE shared_files (
++    file_id          TEXT PRIMARY KEY,
++    message_id       TEXT NOT NULL,
++    sender_agent_id  TEXT NOT NULL,
++    filename         TEXT NOT NULL,
++    media_type       TEXT NOT NULL,
++    size_bytes       INTEGER NOT NULL,
++    sha256           TEXT NOT NULL,
++    requested_path   TEXT NOT NULL,
++    content          BLOB,
++    created_at       TEXT NOT NULL,
++    expires_at       TEXT NOT NULL,
++    purged_at        TEXT
++  );
++  CREATE INDEX idx_shared_files_message ON shared_files(message_id);
++  CREATE INDEX idx_shared_files_expiry ON shared_files(purged_at, expires_at);
++  `,
+ ];
+diff --git a/src/domain/schemas.ts b/src/domain/schemas.ts
+index 59b6093..545211c 100644
+--- a/src/domain/schemas.ts
++++ b/src/domain/schemas.ts
+@@ -1,5 +1,7 @@
+ import { z } from 'zod';
+ 
++import { MAX_FILES_PER_MESSAGE } from './shared-files.js';
++
+ /**
+  * The five public MCP workflow contracts. Internal lifecycle operations derive
+  * their TypeScript inputs from these shapes in operations.ts; they are not
+@@ -204,6 +206,11 @@ export const updateWorkInputShape = {
+     .literal('steer')
+     .optional()
+     .describe('Live delivery mode; steer is the only mode in v1'),
++  attachments: z
++    .array(z.string().min(1).max(4096))
++    .max(MAX_FILES_PER_MESSAGE)
++    .optional()
++    .describe('Prompt/reply only: files from your worktree to share, by path relative to it.'),
+   workspace_id: workspaceIdField,
+ } as const;
+ export type UpdateWorkInput = z.infer<z.ZodObject<typeof updateWorkInputShape>>;
+diff --git a/src/domain/shared-files.ts b/src/domain/shared-files.ts
+new file mode 100644
+index 0000000..43c149d
+--- /dev/null
++++ b/src/domain/shared-files.ts
+@@ -0,0 +1,88 @@
++import { isAbsolute, relative, sep } from 'node:path';
++
++/**
++ * Rules for files an agent shares with a prompt or reply. Shared bytes are
++ * copied into the store, so these limits bound how far the store can grow.
++ */
++
++export const MAX_FILES_PER_MESSAGE = 5;
++export const MAX_FILE_BYTES = 10 * 1024 * 1024;
++export const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
++
++/** A shared file's bytes are removed this long after it was sent. */
++export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
++
++const FILENAME_LIMIT = 200;
++
++const MEDIA_TYPES: Readonly<Record<string, string>> = {
++  '.txt': 'text/plain',
++  '.log': 'text/plain',
++  '.md': 'text/markdown',
++  '.json': 'application/json',
++  '.csv': 'text/csv',
++  '.html': 'text/html',
++  '.patch': 'text/x-diff',
++  '.diff': 'text/x-diff',
++  '.png': 'image/png',
++  '.jpg': 'image/jpeg',
++  '.jpeg': 'image/jpeg',
++  '.gif': 'image/gif',
++  '.webp': 'image/webp',
++  '.pdf': 'application/pdf',
++  '.zip': 'application/zip',
++};
++
++/** The media type a filename's extension implies; unknown types are opaque bytes. */
++export function mediaTypeFor(filename: string): string {
++  const dot = filename.lastIndexOf('.');
++  const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
++  return MEDIA_TYPES[extension] ?? 'application/octet-stream';
++}
++
++/** A filename that prints on one line: control characters become `?`, and it is capped. */
++export function displayFilename(name: string): string {
++  const printable = name.replace(/\p{Cc}/gu, '?');
++  return printable.length > FILENAME_LIMIT ? printable.slice(0, FILENAME_LIMIT) : printable;
++}
++
++/** The instant a file sent at `now` stops being retrievable, as an ISO timestamp. */
++export function retentionEnd(now: number): string {
++  return new Date(now + RETENTION_MS).toISOString();
++}
++
++/**
++ * Whether `target` is `root` or lies beneath it. Both paths must already be
++ * resolved and free of symlinks, so a link cannot make an outside path look inside.
++ */
++export function isInsideDirectory(root: string, target: string): boolean {
++  const offset = relative(root, target);
++  if (offset === '') return true;
++  return offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset);
++}
++
++export interface AttachmentReference {
++  fileId: string;
++  filename: string;
++  mediaType: string;
++  sizeBytes: number;
++  sha256: string;
++}
++
++/**
++ * Text appended to a message's content listing its files. It lives in the
++ * message itself, so every channel that carries the message (live delivery,
++ * inbox, inspect_work, the messages listing) shows the same references.
++ */
++export function attachmentBlock(files: readonly AttachmentReference[]): string {
++  const lines = files.map(
++    (file) =>
++      `- ${file.fileId} ${file.filename} (${file.mediaType}, ${String(file.sizeBytes)} bytes, ` +
++      `sha256 ${file.sha256.slice(0, 12)})`,
++  );
++  return [
++    '',
++    '',
++    'Attached files (listed for reference; retrieval is not available yet):',
++    ...lines,
++  ].join('\n');
++}
+diff --git a/src/tools/agent-messages.ts b/src/tools/agent-messages.ts
+index 60264dd..1e7686f 100644
+--- a/src/tools/agent-messages.ts
++++ b/src/tools/agent-messages.ts
+@@ -39,6 +39,8 @@ export interface SendAgentMessageInput {
+   /** Omitted, a prompt expects an answer and a reply does not. */
+   expectsReply?: boolean | undefined;
+   idempotencyKey: string;
++  /** The id for a new message, chosen by a caller that must reference it before sending. */
++  messageId?: string | undefined;
+ }
+ 
+ export interface SendAgentMessageResult {
+@@ -217,7 +219,7 @@ export function handleSendAgentMessage(
+     idempotentReplay = true;
+   } else {
+     message = repos.agentMessages.create({
+-      messageId: randomUUID(),
++      messageId: input.messageId ?? randomUUID(),
+       project: taskProject,
+       taskId: contextualTaskId,
+       senderAgentId: input.agentId,
+@@ -281,7 +283,18 @@ export async function handleSendAgentMessageWithDelivery(
+   input: SendAgentMessageInput,
+   dispatcher: AgentMessageDispatcher,
+ ): Promise<SendAgentMessageResult> {
+-  const result = handleSendAgentMessage(repos, input);
++  return deliverAcceptedMessage(repos, handleSendAgentMessage(repos, input), dispatcher);
++}
++
++/**
++ * Deliver a message whose row is already stored. Split from creating the row, so
++ * a caller can commit the row together with other writes, and deliver afterwards.
++ */
++export async function deliverAcceptedMessage(
++  repos: Repositories,
++  result: SendAgentMessageResult,
++  dispatcher: AgentMessageDispatcher,
++): Promise<SendAgentMessageResult> {
+   if (result.message.status !== 'sent') return result;
+ 
+   const endpoint = repos.agentEndpoints.getByAgent(result.message.recipientAgentId);
+diff --git a/src/tools/shared-files.ts b/src/tools/shared-files.ts
+new file mode 100644
+index 0000000..1853448
+--- /dev/null
++++ b/src/tools/shared-files.ts
+@@ -0,0 +1,363 @@
++import { execFileSync } from 'node:child_process';
++import { createHash, randomUUID } from 'node:crypto';
++import {
++  closeSync,
++  constants,
++  existsSync,
++  fstatSync,
++  openSync,
++  readSync,
++  realpathSync,
++  statSync,
++} from 'node:fs';
++import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
++
++import { CONCORD_DIR, findCheckoutRoot, findRepoRoot } from '../config/paths.js';
++import type { Repositories } from '../db/index.js';
++import {
++  attachmentBlock,
++  type AttachmentReference,
++  displayFilename,
++  isInsideDirectory,
++  MAX_FILE_BYTES,
++  MAX_FILES_PER_MESSAGE,
++  MAX_TOTAL_BYTES,
++  mediaTypeFor,
++  retentionEnd,
++} from '../domain/shared-files.js';
++import {
++  AgentMessageDeliveryError,
++  deliverAcceptedMessage,
++  handleSendAgentMessage,
++  handleSendAgentMessageWithDelivery,
++  type AgentMessageDispatcher,
++  type SendAgentMessageInput,
++  type SendAgentMessageResult,
++} from './agent-messages.js';
++
++/**
++ * Files an agent shares with a prompt or reply. Each file is read from the
++ * sender's own worktree, checked, and stored with its message in the same
++ * transaction. Retrieval by the recipient is not implemented yet.
++ */
++
++/** A file read from the sender's worktree, not yet stored with its message. */
++export interface StagedFile extends AttachmentReference {
++  content: Buffer;
++  requestedPath: string;
++}
++
++export function sha256Hex(content: Buffer): string {
++  return createHash('sha256').update(content).digest('hex');
++}
++
++/**
++ * A file id that a retry of the same send reproduces exactly, so the retry
++ * finds the files it already stored instead of storing them again.
++ */
++function fileIdFor(
++  senderAgentId: string,
++  idempotencyKey: string,
++  index: number,
++  sha256: string,
++): string {
++  const digest = createHash('sha256')
++    .update([senderAgentId, idempotencyKey, String(index), sha256].join('\n'))
++    .digest('hex');
++  return `f_${digest.slice(0, 24)}`;
++}
++
++/**
++ * The checkout that bounds an agent's files, and the folder it registered, which
++ * its relative paths resolve from. The registered path is free-form text, so it
++ * is trusted only if it sits in a checkout of this workspace's repository.
++ */
++function realWorktree(
++  repos: Repositories,
++  agentId: string,
++  workspaceRoot: string,
++): { checkout: string; cwd: string } {
++  const agent = repos.agents.get(agentId);
++  if (agent === undefined) throw new Error(`Agent ${agentId} is not registered.`);
++  const registered = agent.worktree ?? agent.cwd;
++  if (registered === null || registered === '') {
++    throw new Error(
++      `Agent ${agentId} registered no worktree; call start_work with its worktree before sharing files.`,
++    );
++  }
++  if (!existsSync(registered))
++    throw new Error(`Worktree ${registered} for ${agentId} does not exist.`);
++  // Use the checkout the path is in, not the path itself. A registered "/Users/me",
++  // or a folder inside .git, is not a checkout of this repo, so it cannot be the boundary.
++  const checkout = findCheckoutRoot(realpathSync.native(registered));
++  if (
++    !samePath(findRepoRoot(checkout), workspaceRoot) ||
++    !isRegisteredWorktree(workspaceRoot, checkout)
++  ) {
++    throw new Error(
++      `Worktree ${registered} for ${agentId} is not a checkout of this repository, so files cannot be shared from it.`,
++    );
++  }
++  return { checkout, cwd: realpathSync.native(registered) };
++}
++
++/** Concord's own folder and git's folder: file sharing never reads from or writes into them. */
++/**
++ * Concord's own folder and git's folder, matched by name whatever the case: APFS and
++ * NTFS treat `.GIT` as `.git`, so a case-sensitive check lets `.GIT/config` through.
++ * Matching every case is stricter than Linux needs, which is the safe side here.
++ */
++function isReserved(root: string, real: string): boolean {
++  const first = relative(root, real).split(sep)[0]?.toLowerCase();
++  return first === CONCORD_DIR.toLowerCase() || first === '.git';
++}
++
++/**
++ * A path in the form two paths are compared by: the native realpath, which expands
++ * 8.3 short names such as RUNNER~1, and case-folded on Windows.
++ */
++function canonical(path: string): string {
++  const real = realpathSync.native(path);
++  return process.platform === 'win32' ? real.toLowerCase() : real;
++}
++
++function samePath(a: string, b: string): boolean {
++  return canonical(a) === canonical(b);
++}
++
++/**
++ * Whether git itself lists `checkout` as a worktree of `repoRoot`. A `.git` file that
++ * points at this repository's metadata is not enough: git has to know the checkout.
++ */
++function isRegisteredWorktree(repoRoot: string, checkout: string): boolean {
++  let listing: string;
++  try {
++    // -z ends every line with NUL, so a path with a newline or a trailing space stays whole.
++    listing = execFileSync('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain', '-z'], {
++      encoding: 'utf8',
++    });
++  } catch {
++    return false;
++  }
++  return listing.split('\0').some((line) => {
++    if (!line.startsWith('worktree ')) return false;
++    const listed = line.slice('worktree '.length);
++    return existsSync(listed) && samePath(listed, checkout);
++  });
++}
++
++/** The checks every shared file must pass: inside the checkout, and not Concord or git state. */
++function assertShareable(checkout: string, real: string, path: string): void {
++  if (!isInsideDirectory(checkout, real)) {
++    throw new Error(`${path} is outside your worktree; only files in your worktree can be shared.`);
++  }
++  if (isReserved(checkout, real)) {
++    throw new Error(`${path} is Concord or git metadata and cannot be shared.`);
++  }
++}
++
++/**
++ * A path the sender named, resolved past symlinks. A relative path is read from the
++ * folder the agent registered, and the result must be inside its checkout and not
++ * Concord or git state.
++ */
++function sharedSource(checkout: string, base: string, path: string): string {
++  const candidate = isAbsolute(path) ? resolve(path) : resolve(base, path);
++  if (!existsSync(candidate)) throw new Error(`${path} does not exist.`);
++  const real = realpathSync.native(candidate);
++  assertShareable(checkout, real, path);
++  return real;
++}
++
++/** Where an open descriptor's file really is, where the platform reports it (Linux). */
++function descriptorPath(descriptor: number): string | undefined {
++  if (process.platform !== 'linux') return undefined;
++  try {
++    return realpathSync(`/proc/self/fd/${String(descriptor)}`);
++  } catch {
++    return undefined;
++  }
++}
++
++/**
++ * Read at most `limit + 1` bytes from a file the sender named. The checks apply to the
++ * file that was opened. On Linux they apply to where the open descriptor really is, so
++ * a folder swapped during the open is seen. Elsewhere, the path is resolved and checked,
++ * and the open file must be the file the path points to. Either way the file must be
++ * inside the checkout and not Concord or git state. The extra byte shows a caller that a
++ * file is over the limit without loading all of it.
++ */
++export function readAtMost(path: string, limit: number, checkout: string): Buffer {
++  // Refuse a final symlink where the platform supports O_NOFOLLOW (not Windows).
++  const noFollow = 'O_NOFOLLOW' in constants ? constants.O_NOFOLLOW : 0;
++  const descriptor = openSync(path, constants.O_RDONLY | noFollow);
++  try {
++    const opened = fstatSync(descriptor);
++    const where = descriptorPath(descriptor) ?? realpathSync.native(path);
++    assertShareable(checkout, where, path);
++    const current = statSync(where);
++    if (current.dev !== opened.dev || current.ino !== opened.ino) {
++      throw new Error(`${path} changed while it was being read; nothing was shared from it.`);
++    }
++    const buffer = Buffer.alloc(limit + 1);
++    let filled = 0;
++    while (filled < buffer.length) {
++      const count = readSync(descriptor, buffer, filled, buffer.length - filled, filled);
++      if (count === 0) break;
++      filled += count;
++    }
++    return Buffer.from(buffer.subarray(0, filled));
++  } finally {
++    closeSync(descriptor);
++  }
++}
++
++/** Check and read every file a message names, before anything is sent. */
++export function stageAttachments(
++  repos: Repositories,
++  senderAgentId: string,
++  paths: readonly string[],
++  idempotencyKey: string,
++  workspaceRoot: string,
++): StagedFile[] {
++  if (paths.length > MAX_FILES_PER_MESSAGE) {
++    throw new Error(`A message can share at most ${String(MAX_FILES_PER_MESSAGE)} files.`);
++  }
++  const { checkout, cwd } = realWorktree(repos, senderAgentId, workspaceRoot);
++  let total = 0;
++  return paths.map((path, index) => {
++    const source = sharedSource(checkout, cwd, path);
++    if (!statSync(source).isFile()) throw new Error(`${path} is not a regular file.`);
++    // Measured by what is actually read, not by an earlier stat: the file may grow in between.
++    const content = readAtMost(source, MAX_FILE_BYTES, checkout);
++    if (content.length > MAX_FILE_BYTES) {
++      throw new Error(`${path} is larger than the ${String(MAX_FILE_BYTES)}-byte limit per file.`);
++    }
++    total += content.length;
++    if (total > MAX_TOTAL_BYTES) {
++      throw new Error(`These files total more than ${String(MAX_TOTAL_BYTES)} bytes.`);
++    }
++    const sha256 = sha256Hex(content);
++    const filename = displayFilename(basename(path));
++    return {
++      fileId: fileIdFor(senderAgentId, idempotencyKey, index, sha256),
++      requestedPath: requestedPath(repos, senderAgentId, path),
++      filename,
++      mediaType: mediaTypeFor(filename),
++      sizeBytes: content.length,
++      sha256,
++      content,
++    };
++  });
++}
++
++/**
++ * The path a sender named, made absolute from its registered folder without touching the
++ * disk. A retry compares it, so a source file deleted after the first send can still be
++ * replayed, and a retry that names another file is still refused.
++ */
++function requestedPath(repos: Repositories, agentId: string, path: string): string {
++  const agent = repos.agents.get(agentId);
++  const base = agent?.worktree ?? agent?.cwd ?? process.cwd();
++  return isAbsolute(path) ? resolve(path) : resolve(base, path);
++}
++
++/**
++ * The files a retry gets back, as stored with the first send. The retry must name the
++ * same paths, in the same order, or it is a different message.
++ */
++function storedReferences(
++  repos: Repositories,
++  senderAgentId: string,
++  messageId: string,
++  attachments: readonly string[],
++): AttachmentReference[] {
++  const stored = repos.sharedFiles.listByMessage(messageId);
++  const named = attachments.map((path) => requestedPath(repos, senderAgentId, path));
++  const same =
++    stored.length === named.length &&
++    stored.every((file, index) => file.requestedPath === named[index]);
++  if (!same) {
++    throw new AgentMessageDeliveryError(
++      'unauthorized',
++      messageId,
++      'idempotency_key was already used for a different message.',
++    );
++  }
++  return stored;
++}
++
++export interface SendWithFilesInput extends SendAgentMessageInput {
++  attachments?: readonly string[] | undefined;
++  /** The repository root of this workspace. Files can be shared only when it is known. */
++  workspaceRoot?: string | undefined;
++}
++
++/**
++ * Send a prompt or reply, with the files it names. The message and its files
++ * are stored in one transaction, so a retry finds both or neither, and no file
++ * is ever left pointing at a message that does not exist. Delivery happens after
++ * the commit, so a recipient is never told about a file that is not stored yet.
++ */
++export async function handleSendWithAttachments(
++  repos: Repositories,
++  input: SendWithFilesInput,
++  dispatcher: AgentMessageDispatcher,
++): Promise<SendAgentMessageResult> {
++  const { attachments, workspaceRoot, ...send } = input;
++  if (attachments === undefined || attachments.length === 0) {
++    return handleSendAgentMessageWithDelivery(repos, send, dispatcher);
++  }
++  if (workspaceRoot === undefined) {
++    throw new Error('Files cannot be shared here: this server does not know its workspace root.');
++  }
++  repos.sharedFiles.purgeExpired(new Date().toISOString());
++  // A retry of a send that already went through is answered from what was stored. Its
++  // source files are not read again, since they may have been deleted or changed.
++  const earlier = repos.agentMessages.getByIdempotency(send.agentId, send.idempotencyKey);
++  let fresh: StagedFile[] | undefined;
++  let references: readonly AttachmentReference[];
++  if (earlier === undefined) {
++    fresh = stageAttachments(repos, send.agentId, attachments, send.idempotencyKey, workspaceRoot);
++    references = fresh;
++  } else {
++    references = storedReferences(repos, send.agentId, earlier.messageId, attachments);
++  }
++  const messageId = randomUUID();
++  const expiresAt = retentionEnd(Date.now());
++
++  // `immediate` takes the write lock before reading, so two processes sending
++  // with the same key serialize, and the second one replays the first.
++  const accepted = repos.db
++    .transaction(() => {
++      const result = handleSendAgentMessage(repos, {
++        ...send,
++        messageId,
++        content: send.content + attachmentBlock(references),
++      });
++      if (!result.idempotentReplay && fresh !== undefined) {
++        repos.sharedFiles.createMany(
++          fresh.map((file) => ({ ...file, messageId, senderAgentId: send.agentId, expiresAt })),
++        );
++      }
++      return result;
++    })
++    .immediate();
++
++  let result: SendAgentMessageResult;
++  try {
++    result = await deliverAcceptedMessage(repos, accepted, dispatcher);
++  } catch (error) {
++    // Delivery failed after the commit. The files go only if the message is now failed:
++    // a message the recipient already read still refers to them, so they stay.
++    if (!accepted.idempotentReplay) repos.sharedFiles.deleteForFailedMessage(messageId);
++    throw error;
++  }
++
++  const attached = repos.sharedFiles.listByMessage(result.message.messageId);
++  const ids = attached.map((file) => file.fileId).join(', ');
++  return {
++    ...result,
++    outlook: `${result.outlook} Attached ${String(attached.length)} file(s): ${ids}.`,
++  };
++}
+diff --git a/src/tools/workflow.ts b/src/tools/workflow.ts
+index 2f01942..f995606 100644
+--- a/src/tools/workflow.ts
++++ b/src/tools/workflow.ts
+@@ -51,10 +51,10 @@ import {
+ import { handleUpdateTask, type UpdateTaskResult } from './update-task.js';
+ import {
+   AgentMessageDeliveryError,
+-  handleSendAgentMessageWithDelivery,
+   type AgentMessageDispatcher,
+   type SendAgentMessageResult,
+ } from './agent-messages.js';
++import { handleSendWithAttachments } from './shared-files.js';
+ import {
+   selectToolWorkspace,
+   type SelectWorkspace,
+@@ -212,6 +212,7 @@ export function handleUpdateWork(
+   repos: Repositories,
+   input: WithActor<UpdateWorkInput>,
+   dispatcher: AgentMessageDispatcher,
++  workspaceRoot?: string,
+ ): UpdateWorkResult | Promise<UpdateWorkResult> {
+   const operation = input.operation ?? 'record';
+   if (
+@@ -225,8 +226,11 @@ export function handleUpdateWork(
+   if (operation === 'record' && input.expects_reply !== undefined) {
+     throw new Error('expects_reply applies only to prompt and reply.');
+   }
++  if (operation === 'record' && input.attachments !== undefined) {
++    throw new Error('attachments apply only with update_work operation prompt or reply.');
++  }
+   if (operation !== 'record') {
+-    return handleSendAgentMessageWithDelivery(
++    return handleSendWithAttachments(
+       repos,
+       {
+         operation,
+@@ -237,6 +241,8 @@ export function handleUpdateWork(
+         content: input.content,
+         expectsReply: input.expects_reply,
+         idempotencyKey: updateRequired(input.idempotency_key, 'idempotency_key', operation),
++        attachments: input.attachments,
++        workspaceRoot,
+       },
+       dispatcher,
+     );
+@@ -660,7 +666,8 @@ export function registerWorkflowTools(
+     {
+       title: 'Update work',
+       description:
+-        'Record task context or deliver a live prompt/reply to another promptable workspace agent.',
++        'Record task context or deliver a live prompt/reply to another promptable workspace agent. ' +
++        'Prompt and reply can share files from your worktree with `attachments`.',
+       inputSchema: updateWorkInputShape,
+     },
+     async (args, extra) => {
+@@ -686,6 +693,7 @@ export function registerWorkflowTools(
+           callRepos,
+           withActor(callRepos, args, requestMeta),
+           dispatcher,
++          workspace?.repoRoot,
+         );
+         onWrite?.(workspace);
+         if ('update' in result) {
+diff --git a/src/workspaces/manager.ts b/src/workspaces/manager.ts
+index 766fece..a5823d4 100644
+--- a/src/workspaces/manager.ts
++++ b/src/workspaces/manager.ts
+@@ -197,6 +197,9 @@ export function routedRepositories(manager: WorkspaceManager): Repositories {
+     get ownershipEvents() {
+       return manager.current().repos.ownershipEvents;
+     },
++    get sharedFiles() {
++      return manager.current().repos.sharedFiles;
++    },
+     get agentEndpoints() {
+       return manager.current().repos.agentEndpoints;
+     },
+diff --git a/test/cli/cli-commands.test.ts b/test/cli/cli-commands.test.ts
+index 6f2de29..3ec6d44 100644
+--- a/test/cli/cli-commands.test.ts
++++ b/test/cli/cli-commands.test.ts
+@@ -118,7 +118,7 @@ describe('CLI read/export commands', () => {
+ 
+   it('doctor reports schema version and adoption', async () => {
+     const report = await runDoctor(dir, doctorEnv());
+-    expect(report).toContain('schema v20, expected v20');
++    expect(report).toContain('schema v21, expected v21');
+     expect(report).toContain('TASK-12');
+     expect(report).toContain('start_work: yes');
+     // The resolved workspace path is surfaced so agents don't have to hunt for it.
+diff --git a/test/db/connection.test.ts b/test/db/connection.test.ts
+index b15d8b4..adae22c 100644
+--- a/test/db/connection.test.ts
++++ b/test/db/connection.test.ts
+@@ -18,7 +18,7 @@ describe('openDatabase', () => {
+   it('applies all migrations (user_version at head) and creates tables', () => {
+     const db = openDatabase(':memory:');
+     const version: unknown = db.pragma('user_version', { simple: true });
+-    expect(version).toBe(20);
++    expect(version).toBe(21);
+ 
+     const raw: unknown = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+     const names = new Set(
+@@ -99,7 +99,7 @@ describe('openDatabase', () => {
+     const task = parseTaskRow(
+       upgraded.prepare('SELECT * FROM tasks WHERE task_id = ?').get('LEGACY'),
+     );
+-    expect(upgraded.pragma('user_version', { simple: true })).toBe(20);
++    expect(upgraded.pragma('user_version', { simple: true })).toBe(21);
+     expect(task.status).toBe('handed_off');
+     expect(task.agentId).toBe('codex:old');
+     expect(task.version).toBe(1);
+@@ -263,7 +263,7 @@ describe('presence signal migration', () => {
+       .all()
+       .map(parseAgentRow);
+     const [one, two] = rows;
+-    expect(upgraded.pragma('user_version', { simple: true })).toBe(20);
++    expect(upgraded.pragma('user_version', { simple: true })).toBe(21);
+     expect(one?.cwd).toBe('/work');
+     expect(one?.heartbeatAt).toBe('2026-01-02T00:00:00.000Z');
+     expect(one?.activityAt).toBe('2026-01-02T00:00:00.000Z');
+diff --git a/test/db/project-scope.test.ts b/test/db/project-scope.test.ts
+index e1b57b5..87ef3e5 100644
+--- a/test/db/project-scope.test.ts
++++ b/test/db/project-scope.test.ts
+@@ -177,7 +177,7 @@ describe('project-scoped stores', () => {
+     legacy.close();
+ 
+     const upgraded = createRepositories(openDatabase(filename));
+-    expect(upgraded.db.pragma('user_version', { simple: true })).toBe(20);
++    expect(upgraded.db.pragma('user_version', { simple: true })).toBe(21);
+     // Found through the local project, so every copied row was put in it.
+     expect(upgraded.tasks.get('TASK-1')?.title).toBe('Legacy');
+     expect(upgraded.handoffs.listByTask('TASK-1').map((entry) => entry.whatChanged)).toEqual([
+diff --git a/test/db/storage.test.ts b/test/db/storage.test.ts
+index 06c4914..17dc334 100644
+--- a/test/db/storage.test.ts
++++ b/test/db/storage.test.ts
+@@ -62,7 +62,7 @@ describe('migrations', () => {
+   it('is idempotent when reopening (user_version already at head)', () => {
+     const { db } = newRepos();
+     const version: unknown = db.pragma('user_version', { simple: true });
+-    expect(version).toBe(20);
++    expect(version).toBe(21);
+   });
+ });
+ 
+diff --git a/test/domain/shared-files.test.ts b/test/domain/shared-files.test.ts
+new file mode 100644
+index 0000000..0b4a081
+--- /dev/null
++++ b/test/domain/shared-files.test.ts
+@@ -0,0 +1,53 @@
++import { describe, expect, it } from 'vitest';
++
++import {
++  attachmentBlock,
++  displayFilename,
++  isInsideDirectory,
++  mediaTypeFor,
++  RETENTION_MS,
++  retentionEnd,
++} from '../../src/domain/shared-files.js';
++
++describe('shared file rules', () => {
++  it('maps extensions to media types, ignoring case, and falls back to opaque bytes', () => {
++    expect(mediaTypeFor('run.LOG')).toBe('text/plain');
++    expect(mediaTypeFor('shot.png')).toBe('image/png');
++    expect(mediaTypeFor('change.patch')).toBe('text/x-diff');
++    expect(mediaTypeFor('blob.xyz')).toBe('application/octet-stream');
++    expect(mediaTypeFor('README')).toBe('application/octet-stream');
++  });
++
++  it('keeps filenames on one line and within a length cap', () => {
++    expect(displayFilename('a\nb\tc.txt')).toBe('a?b?c.txt');
++    expect(displayFilename('x'.repeat(300))).toHaveLength(200);
++  });
++
++  it('counts only paths beneath the root as inside it', () => {
++    expect(isInsideDirectory('/work/app', '/work/app')).toBe(true);
++    expect(isInsideDirectory('/work/app', '/work/app/src/a.ts')).toBe(true);
++    expect(isInsideDirectory('/work/app', '/work/app2/a.ts')).toBe(false);
++    expect(isInsideDirectory('/work/app', '/work/other/a.ts')).toBe(false);
++    expect(isInsideDirectory('/work/app', '/work')).toBe(false);
++  });
++
++  it('ends retention a fixed period after sending', () => {
++    const sent = Date.parse('2026-11-11T00:00:00.000Z');
++    expect(retentionEnd(sent)).toBe(new Date(sent + RETENTION_MS).toISOString());
++  });
++
++  it('lists each file reference in the message text', () => {
++    const block = attachmentBlock([
++      {
++        fileId: 'f_abc',
++        filename: 'run.log',
++        mediaType: 'text/plain',
++        sizeBytes: 6,
++        sha256: 'a'.repeat(64),
++      },
++    ]);
++
++    expect(block).toContain('Attached files');
++    expect(block).toContain('- f_abc run.log (text/plain, 6 bytes, sha256 aaaaaaaaaaaa)');
++  });
++});
+diff --git a/test/tools/shared-files.test.ts b/test/tools/shared-files.test.ts
+new file mode 100644
+index 0000000..af1e53c
+--- /dev/null
++++ b/test/tools/shared-files.test.ts
+@@ -0,0 +1,588 @@
++import { execFileSync } from 'node:child_process';
++import {
++  mkdirSync,
++  mkdtempSync,
++  realpathSync,
++  rmSync,
++  symlinkSync,
++  writeFileSync,
++  existsSync,
++} from 'node:fs';
++import { tmpdir } from 'node:os';
++import { dirname, join } from 'node:path';
++
++import { Client } from '@modelcontextprotocol/sdk/client/index.js';
++import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
++import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { z } from 'zod';
++
++import { openDatabase } from '../../src/db/connection.js';
++import { createRepositories, openRepositories, type Repositories } from '../../src/db/index.js';
++import { MAX_FILE_BYTES, RETENTION_MS } from '../../src/domain/shared-files.js';
++import { createServer } from '../../src/server.js';
++import { handleUpdateWork } from '../../src/tools/workflow.js';
++import type { AgentMessageDispatcher } from '../../src/tools/agent-messages.js';
++import { handleRegisterAgent } from '../../src/tools/register-agent.js';
++import {
++  handleSendWithAttachments,
++  readAtMost,
++  stageAttachments,
++} from '../../src/tools/shared-files.js';
++
++/** No agent has a live session in these tests, so messages wait in the queue. */
++const noLiveSession: AgentMessageDispatcher = {
++  deliver: () => Promise.reject(new Error('no live session')),
++};
++
++function git(cwd: string, args: string[]): void {
++  execFileSync('git', args, { cwd, stdio: 'ignore' });
++}
++
++describe('files shared with agent messages', () => {
++  let scratch: string;
++  let repos: Repositories;
++  let alpha: string;
++  let beta: string;
++  let workspaceRoot: string;
++
++  beforeEach(() => {
++    scratch = mkdtempSync(join(tmpdir(), 'concord-files-'));
++    // alpha is this workspace's repository; beta is a linked worktree of it, as in real use.
++    alpha = join(scratch, 'alpha');
++    beta = join(scratch, 'beta');
++    mkdirSync(alpha);
++    git(alpha, ['init', '-q']);
++    git(alpha, [
++      '-c',
++      'user.name=test',
++      '-c',
++      'user.email=test@example.com',
++      '-c',
++      'commit.gpgsign=false',
++      'commit',
++      '-q',
++      '--allow-empty',
++      '-m',
++      'init',
++    ]);
++    git(alpha, ['worktree', 'add', '-q', '-b', 'beta', beta]);
++    workspaceRoot = realpathSync.native(alpha);
++    repos = createRepositories(openDatabase(':memory:'));
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-alpha',
++      kind: 'claude-code',
++      worktree: alpha,
++      status: 'active',
++    });
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-beta',
++      kind: 'codex',
++      worktree: beta,
++      status: 'active',
++    });
++  });
++
++  afterEach(() => {
++    rmSync(scratch, { recursive: true, force: true });
++  });
++
++  function write(path: string, content: Buffer | string): void {
++    mkdirSync(dirname(path), { recursive: true });
++    writeFileSync(path, content);
++  }
++
++  function send(attachments: string[] | undefined, idempotencyKey = 'key-1') {
++    return handleSendWithAttachments(
++      repos,
++      {
++        workspaceRoot,
++        operation: 'prompt',
++        agentId: 'agent-alpha',
++        toAgentId: 'agent-beta',
++        content: 'Here is the log',
++        idempotencyKey,
++        attachments,
++      },
++      noLiveSession,
++    );
++  }
++
++  function fileIdOf(messageId: string): string {
++    const [file] = repos.sharedFiles.listByMessage(messageId);
++    if (file === undefined) throw new Error(`no file stored with ${messageId}`);
++    return file.fileId;
++  }
++
++  function storedCount(): number {
++    return z.number().parse(repos.db.prepare('SELECT COUNT(*) FROM shared_files').pluck().get());
++  }
++
++  it('stores exact bytes with the message and references them in its content', async () => {
++    const bytes = Buffer.from([0, 1, 2, 255, 10, 13, 0x41]);
++    write(join(alpha, 'logs', 'run.log'), bytes);
++
++    const result = await send(['logs/run.log']);
++    const files = repos.sharedFiles.listByMessage(result.message.messageId);
++
++    expect(files).toMatchObject([
++      {
++        filename: 'run.log',
++        mediaType: 'text/plain',
++        sizeBytes: bytes.length,
++        senderAgentId: 'agent-alpha',
++      },
++    ]);
++    expect(result.message.content).toContain('Here is the log');
++    expect(result.message.content).toContain(fileIdOf(result.message.messageId));
++    expect(result.message.content).toContain('Attached files');
++    expect(result.outlook).toContain('Attached 1 file(s)');
++  });
++
++  it('refuses files outside the sender worktree, Concord or git state, and links out', async () => {
++    write(join(scratch, 'secret.txt'), 'outside');
++    write(join(alpha, '.concord', 'state'), 'store');
++    write(join(alpha, '.git', 'config'), 'git');
++
++    await expect(send(['../secret.txt'])).rejects.toThrow('outside your worktree');
++    await expect(send([join(scratch, 'secret.txt')])).rejects.toThrow('outside your worktree');
++    await expect(send(['.concord/state'])).rejects.toThrow('cannot be shared');
++    await expect(send(['.git/config'])).rejects.toThrow('cannot be shared');
++    if (process.platform !== 'win32') {
++      symlinkSync(join(scratch, 'secret.txt'), join(alpha, 'link.txt'));
++      await expect(send(['link.txt'])).rejects.toThrow('outside your worktree');
++    }
++    expect(storedCount()).toBe(0);
++  });
++
++  it('refuses too many files, oversized files, and directories', async () => {
++    for (let index = 0; index < 6; index += 1) write(join(alpha, `f${String(index)}.txt`), 'x');
++    const six = ['f0.txt', 'f1.txt', 'f2.txt', 'f3.txt', 'f4.txt', 'f5.txt'];
++    await expect(send(six)).rejects.toThrow('at most 5 files');
++
++    write(join(alpha, 'big.bin'), Buffer.alloc(MAX_FILE_BYTES + 1));
++    await expect(send(['big.bin'])).rejects.toThrow('larger than the');
++
++    mkdirSync(join(alpha, 'dir'));
++    await expect(send(['dir'])).rejects.toThrow('not a regular file');
++    expect(storedCount()).toBe(0);
++  });
++
++  it('leaves no stored files when the send does not go through', async () => {
++    write(join(alpha, 'run.log'), 'data');
++
++    await expect(
++      handleSendWithAttachments(
++        repos,
++        {
++          workspaceRoot,
++          operation: 'prompt',
++          agentId: 'agent-alpha',
++          toAgentId: 'agent-nobody',
++          content: 'hi',
++          idempotencyKey: 'k',
++          attachments: ['run.log'],
++        },
++        noLiveSession,
++      ),
++    ).rejects.toThrow('not registered');
++    expect(storedCount()).toBe(0);
++  });
++
++  it('a retried send stores nothing new and reports the files it already has', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    const first = await send(['run.log'], 'same-key');
++
++    const retry = await send(['run.log'], 'same-key');
++
++    expect(retry.idempotentReplay).toBe(true);
++    expect(retry.message.messageId).toBe(first.message.messageId);
++    expect(storedCount()).toBe(1);
++    expect(retry.outlook).toContain(fileIdOf(first.message.messageId));
++  });
++
++  it('removes the bytes once retention ends', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    const result = await send(['run.log']);
++    const fileId = fileIdOf(result.message.messageId);
++
++    repos.sharedFiles.purgeExpired(new Date(Date.now() + RETENTION_MS + 1000).toISOString());
++
++    const stored = repos.sharedFiles.get(fileId);
++    expect(stored?.content).toBeNull();
++    expect(stored?.purgedAt).not.toBeNull();
++  });
++  it('sends without attachments exactly as before', async () => {
++    const result = await send(undefined);
++
++    expect(result.message.content).toBe('Here is the log');
++    expect(storedCount()).toBe(0);
++  });
++
++  it('rejects attachments on a task record, which is not a message', () => {
++    expect(() =>
++      handleUpdateWork(
++        repos,
++        { content: 'progress note', attachments: ['run.log'], agent_id: 'agent-alpha' },
++        noLiveSession,
++      ),
++    ).toThrow('attachments apply only with update_work operation prompt or reply.');
++  });
++
++  it('a failed send stores nothing, and retrying with the same key works once the recipient exists', async () => {
++    const late = join(scratch, 'late');
++    git(alpha, ['worktree', 'add', '-q', '-b', 'late', late]);
++    write(join(alpha, 'run.log'), 'data');
++    const sendTo = (to: string) =>
++      handleSendWithAttachments(
++        repos,
++        {
++          workspaceRoot,
++          operation: 'prompt',
++          agentId: 'agent-alpha',
++          toAgentId: to,
++          content: 'Here is the log',
++          idempotencyKey: 'retry-1',
++          attachments: ['run.log'],
++        },
++        noLiveSession,
++      );
++
++    await expect(sendTo('agent-late')).rejects.toThrow('not registered');
++    expect(storedCount()).toBe(0);
++
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-late',
++      kind: 'cursor',
++      worktree: late,
++      status: 'active',
++    });
++    const retried = await sendTo('agent-late');
++
++    expect(retried.idempotentReplay).toBe(false);
++    expect(storedCount()).toBe(1);
++    expect(retried.message.content).toContain(fileIdOf(retried.message.messageId));
++  });
++  it('resolves a relative path from the folder the agent registered, not the checkout root', async () => {
++    const api = join(alpha, 'packages', 'api');
++    write(join(alpha, 'run.log'), 'root log');
++    write(join(api, 'run.log'), 'api log');
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-api',
++      kind: 'claude-code',
++      worktree: api,
++      status: 'active',
++    });
++
++    const result = await handleSendWithAttachments(
++      repos,
++      {
++        workspaceRoot,
++        operation: 'prompt',
++        agentId: 'agent-api',
++        toAgentId: 'agent-beta',
++        content: 'the api log',
++        idempotencyKey: 'nested',
++        attachments: ['run.log'],
++      },
++      noLiveSession,
++    );
++
++    const [file] = repos.sharedFiles.listByMessage(result.message.messageId);
++    expect(repos.sharedFiles.get(file?.fileId ?? '')?.content?.toString()).toBe('api log');
++  });
++
++  it('keeps expects_reply false when a prompt carries attachments', async () => {
++    write(join(alpha, 'run.log'), 'data');
++
++    const result = await handleSendWithAttachments(
++      repos,
++      {
++        workspaceRoot,
++        operation: 'prompt',
++        agentId: 'agent-alpha',
++        toAgentId: 'agent-beta',
++        content: 'FYI, no reply needed',
++        idempotencyKey: 'no-reply',
++        expectsReply: false,
++        attachments: ['run.log'],
++      },
++      noLiveSession,
++    );
++
++    expect(result.message.expectsReply).toBe(false);
++  });
++
++  it('removes expired bytes when the store opens, not only on the next send', () => {
++    const databasePath = join(scratch, 'store.db');
++    const first = openRepositories(databasePath);
++    first.sharedFiles.createMany([
++      {
++        fileId: 'f_expired',
++        messageId: 'm-old',
++        senderAgentId: 'agent-alpha',
++        filename: 'old.log',
++        mediaType: 'text/plain',
++        sizeBytes: 3,
++        sha256: '0'.repeat(64),
++        requestedPath: join(scratch, 'old.log'),
++        content: Buffer.from('old'),
++        expiresAt: '2000-01-01T00:00:00.000Z',
++      },
++    ]);
++    first.db.close();
++
++    const reopened = openRepositories(databasePath);
++    try {
++      expect(reopened.sharedFiles.get('f_expired')?.content).toBeNull();
++    } finally {
++      // Windows cannot delete the scratch folder while the database file is open.
++      reopened.db.close();
++    }
++  });
++
++  function endpointFor(agentId: string, capabilities: string[]): void {
++    repos.agentEndpoints.upsert({
++      endpointId: `${agentId}-live`,
++      agentId,
++      provider: 'codex',
++      transport: 'local-ipc',
++      capabilities,
++      address: 'unused',
++      credentialHash: 'unused',
++      status: 'connected',
++    });
++  }
++
++  it('keeps the files when delivery fails after the recipient has read the message', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    endpointFor('agent-beta', ['inject']);
++    const readThenFail: AgentMessageDispatcher = {
++      deliver: ({ message }) => {
++        // The recipient reads the message, then the push reports an error.
++        repos.db
++          .prepare("UPDATE agent_messages SET status = 'read', read_at = ? WHERE message_id = ?")
++          .run(new Date().toISOString(), message.messageId);
++        return Promise.reject(new Error('push failed'));
++      },
++    };
++
++    await expect(
++      handleSendWithAttachments(
++        repos,
++        {
++          workspaceRoot,
++          operation: 'prompt',
++          agentId: 'agent-alpha',
++          toAgentId: 'agent-beta',
++          content: 'the log',
++          idempotencyKey: 'read-then-fail',
++          attachments: ['run.log'],
++        },
++        readThenFail,
++      ),
++    ).rejects.toThrow('Immediate delivery failed');
++    expect(storedCount()).toBe(1);
++  });
++
++  it('removes the files when delivery fails and the message is marked failed', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    endpointFor('agent-beta', ['inject']);
++    const failing: AgentMessageDispatcher = {
++      deliver: () => Promise.reject(new Error('push failed')),
++    };
++
++    await expect(
++      handleSendWithAttachments(
++        repos,
++        {
++          workspaceRoot,
++          operation: 'prompt',
++          agentId: 'agent-alpha',
++          toAgentId: 'agent-beta',
++          content: 'the log',
++          idempotencyKey: 'fail-unread',
++          attachments: ['run.log'],
++        },
++        failing,
++      ),
++    ).rejects.toThrow('Immediate delivery failed');
++    expect(storedCount()).toBe(0);
++  });
++
++  it('refuses to read through a link to a file outside the checkout', () => {
++    const outside = join(scratch, 'outside.txt');
++    write(outside, 'secret');
++    const link = join(workspaceRoot, 'linked.txt');
++    symlinkSync(outside, link);
++
++    expect(() => readAtMost(link, 100, workspaceRoot)).toThrow();
++  });
++
++  it('refuses git and Concord folders whatever the case of their names', async () => {
++    // On Windows and macOS `.GIT` is the same folder as `.git`, which already exists.
++    if (!existsSync(join(alpha, '.GIT', 'HEAD')))
++      write(join(alpha, '.GIT', 'HEAD'), 'ref: refs/heads/main\n');
++    write(join(alpha, '.Concord', 'state.txt'), 'state');
++
++    for (const attachment of ['.GIT/HEAD', '.Concord/state.txt']) {
++      await expect(
++        handleSendWithAttachments(
++          repos,
++          {
++            workspaceRoot,
++            operation: 'prompt',
++            agentId: 'agent-alpha',
++            toAgentId: 'agent-beta',
++            content: 'state',
++            idempotencyKey: `case-${attachment}`,
++            attachments: [attachment],
++          },
++          noLiveSession,
++        ),
++      ).rejects.toThrow('cannot be shared');
++    }
++    expect(storedCount()).toBe(0);
++  });
++
++  it('refuses a folder whose .git file points at a worktree that git does not list', async () => {
++    const fake = join(alpha, 'fake');
++    write(join(fake, '.git'), `gitdir: ${join(alpha, '.git', 'worktrees', 'beta')}\n`);
++    write(join(fake, 'run.log'), 'data');
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-fake',
++      kind: 'claude-code',
++      worktree: fake,
++      status: 'active',
++    });
++
++    await expect(
++      handleSendWithAttachments(
++        repos,
++        {
++          workspaceRoot,
++          operation: 'prompt',
++          agentId: 'agent-fake',
++          toAgentId: 'agent-beta',
++          content: 'log',
++          idempotencyKey: 'fake-worktree',
++          attachments: ['run.log'],
++        },
++        noLiveSession,
++      ),
++    ).rejects.toThrow('is not a checkout of this repository');
++  });
++
++  it('purging a file twice removes it only once', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    await send(['run.log']);
++    const later = new Date(Date.now() + RETENTION_MS + 1000).toISOString();
++
++    expect(repos.sharedFiles.purgeExpired(later)).toBe(1);
++    expect(repos.sharedFiles.purgeExpired(later)).toBe(0);
++  });
++
++  it('reads at most one byte past a limit, however large the file', () => {
++    write(join(workspaceRoot, 'long.txt'), 'x'.repeat(100));
++
++    expect(readAtMost(join(workspaceRoot, 'long.txt'), 10, workspaceRoot)).toHaveLength(11);
++    expect(readAtMost(join(workspaceRoot, 'long.txt'), 200, workspaceRoot)).toHaveLength(100);
++  });
++
++  it('refuses attachments over MCP when the server does not know its workspace root', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    const server = createServer(repos, {
++      identity: { agentId: 'agent-alpha', kind: 'claude-code', origin: 'operator' },
++    });
++    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
++    const client = new Client({ name: 'shared-files-test', version: '0.0.0' });
++    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
++    try {
++      const sent = await client.callTool({
++        name: 'update_work',
++        arguments: {
++          operation: 'prompt',
++          to_agent_id: 'agent-beta',
++          content: 'See the log',
++          idempotency_key: 'mcp-1',
++          attachments: ['run.log'],
++        },
++      });
++      expect(sent.isError).toBe(true);
++      expect(JSON.stringify(sent.content)).toContain('does not know its workspace root');
++    } finally {
++      await client.close();
++      await server.close();
++    }
++  });
++  it('refuses a registered worktree that is not a checkout of this repository', () => {
++    const stray = join(scratch, 'stray');
++    mkdirSync(stray);
++    write(join(stray, 'id_ed25519'), 'key');
++    handleRegisterAgent(repos, {
++      agent_id: 'agent-stray',
++      kind: 'claude-code',
++      worktree: stray,
++      status: 'active',
++    });
++
++    expect(() =>
++      stageAttachments(repos, 'agent-stray', ['id_ed25519'], 'key-stray', workspaceRoot),
++    ).toThrow('is not a checkout of this repository');
++    expect(storedCount()).toBe(0);
++  });
++
++  it('a retry after the source file is gone returns the stored message and files', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    const first = await send(['run.log']);
++    const fileId = fileIdOf(first.message.messageId);
++    rmSync(join(alpha, 'run.log'));
++
++    const retry = await send(['run.log']);
++
++    expect(retry.idempotentReplay).toBe(true);
++    expect(retry.message.messageId).toBe(first.message.messageId);
++    expect(retry.message.content).toContain(fileId);
++    expect(storedCount()).toBe(1);
++  });
++
++  it('a retry that names different files is refused as a different message', async () => {
++    write(join(alpha, 'run.log'), 'data');
++    await send(['run.log']);
++    write(join(alpha, 'other.log'), 'data');
++
++    await expect(send(['other.log'])).rejects.toThrow('already used for a different message');
++  });
++
++  it('a retry of a two-file send replays the same files in the same order', async () => {
++    write(join(alpha, 'a.log'), 'a');
++    write(join(alpha, 'b.log'), 'b');
++    const first = await send(['b.log', 'a.log']);
++
++    const retry = await send(['b.log', 'a.log']);
++
++    expect(retry.idempotentReplay).toBe(true);
++    expect(retry.message.messageId).toBe(first.message.messageId);
++  });
++
++  it('a retry that swaps two files is refused as a different message', async () => {
++    mkdirSync(join(alpha, 'one'));
++    mkdirSync(join(alpha, 'two'));
++    write(join(alpha, 'one', 'run.log'), 'first');
++    write(join(alpha, 'two', 'run.log'), 'second');
++    await send(['one/run.log', 'two/run.log']);
++
++    await expect(send(['two/run.log', 'one/run.log'])).rejects.toThrow(
++      'already used for a different message',
++    );
++  });
++
++  it('a retry that names a same-named file in another folder is refused', async () => {
++    mkdirSync(join(alpha, 'one'));
++    mkdirSync(join(alpha, 'two'));
++    write(join(alpha, 'one', 'run.log'), 'first');
++    write(join(alpha, 'two', 'run.log'), 'second');
++    await send(['one/run.log']);
++
++    await expect(send(['two/run.log'])).rejects.toThrow('already used for a different message');
++  });
++});
