@@ -10,8 +10,9 @@ import { withWorkspaceText, workspaceStructured } from './workspace-routing.js';
 function messageText(
   messages: readonly AgentMessageRecord[],
   viewerAgentId: string | undefined,
+  requestedId?: string,
 ): string {
-  const preview = historyPreview(messages);
+  const preview = historyPreview(messages, requestedId);
   const omitted = messages.length - preview.length;
   const notice = omitted
     ? `\n(${String(omitted)} earlier message${omitted === 1 ? '' : 's'} omitted)`
@@ -122,7 +123,7 @@ export function inspectWorkResponse(
           type: 'text' as const,
           text: withWorkspaceText(
             `${String(result.thread.length)} message(s) in thread.` +
-              messageText(result.thread, result.viewerAgentId),
+              messageText(result.thread, result.viewerAgentId, result.requestedId),
             workspace,
           ),
         },

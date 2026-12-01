@@ -37,13 +37,19 @@ function participates(message: AgentMessageRecord, viewer: string): boolean {
 
 const INSPECT_MESSAGE_LIMIT = 10;
 
-export function historyPreview<T extends AgentMessageRecord>(messages: readonly T[]): readonly T[] {
+export function historyPreview<T extends AgentMessageRecord>(
+  messages: readonly T[],
+  requestedId?: string,
+): readonly T[] {
   if (messages.length <= INSPECT_MESSAGE_LIMIT) return messages;
-  return [...messages]
+  const recent = [...messages]
     .sort(
       (a, b) => a.createdAt.localeCompare(b.createdAt) || a.messageId.localeCompare(b.messageId),
     )
     .slice(-INSPECT_MESSAGE_LIMIT);
+  if (requestedId === undefined || recent.some((m) => m.messageId === requestedId)) return recent;
+  const requested = messages.find((m) => m.messageId === requestedId);
+  return requested ? [requested, ...recent.slice(1)] : recent;
 }
 
 function isLiveMessage(message: AgentMessageRecord): boolean {
@@ -59,9 +65,10 @@ function readOnInspect(
   repos: Repositories,
   viewer: Viewer,
   messages: readonly AgentMessageRecord[],
+  requestedId?: string,
 ): AgentMessageRecord[] {
   if (!viewer.verified) return [...messages];
-  const received = historyPreview(messages)
+  const received = historyPreview(messages, requestedId)
     .filter((message) => message.recipientAgentId === viewer.agentId && isUnread(message))
     .map((message) => message.messageId);
   if (received.length === 0) return [...messages];
@@ -179,6 +186,7 @@ export function inspectAgentInbox(
 }
 
 export interface ThreadView {
+  requestedId: string;
   thread: MessageView[];
   events: AgentMessageEventRecord[];
 }
@@ -201,9 +209,10 @@ export function inspectThread(
     .listThread(messageId)
     .filter((message) => participates(message, viewer.agentId));
   if (!visible.some((message) => message.messageId === messageId)) throw notFound;
-  const shown = readOnInspect(repos, viewer, visible);
+  const shown = readOnInspect(repos, viewer, visible, messageId);
   const ids = new Set(shown.map((message) => message.messageId));
   return {
+    requestedId: messageId,
     thread: shown.map(view),
     events: [...ids].flatMap((id) => repos.agentMessages.listEvents(id)),
   };

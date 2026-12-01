@@ -52,14 +52,24 @@ describe('inspect_work text for clients that only display content', () => {
     // An older nested reply comes last in the thread's breadth-first traversal.
     link.run(ids[1], ids[2]);
     if (!ids[0]) throw new Error('Missing thread root');
-    const selector = scope === 'task' ? { task_id: 'parser' } : { message_id: ids[0] };
+    const hit = inspectWorkResponse(
+      handleInspectWork(repos, { query: 'body-0.' }, 'reader'),
+      undefined,
+    );
+    const target = /open with inspect_work message_id=([^)]*)\)/u.exec(
+      hit.content[0]?.text ?? '',
+    )?.[1];
+    expect(target).toBe(ids[0]);
+    const selector = scope === 'task' ? { task_id: 'parser' } : { message_id: target };
     const response = inspectWorkResponse(handleInspectWork(repos, selector, 'reader'), undefined);
     const text = response.content.map((block) => block.text).join('\n');
     expect(text).toContain('(2 earlier messages omitted)');
-    expect(renderedMessageIds(text)).toEqual(ids.slice(2));
-    for (const id of ids.slice(0, 2)) {
+    const expected = scope === 'task' ? ids.slice(2) : [ids[0], ...ids.slice(3)];
+    expect(renderedMessageIds(text)).toEqual(expected);
+    if (scope === 'thread') expect(text).toContain('body-0.');
+    for (const id of ids) {
       expect(JSON.stringify(response.structuredContent)).toContain(id);
-      expect(repos.agentMessages.get(id)?.status).toBe('sent');
+      expect(repos.agentMessages.get(id)?.status).toBe(expected.includes(id) ? 'read' : 'sent');
     }
   });
 
