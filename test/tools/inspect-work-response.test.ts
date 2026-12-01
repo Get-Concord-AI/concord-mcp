@@ -39,6 +39,47 @@ describe('inspect_work text for clients that only display content', () => {
     repos.db.close();
   });
 
+  it.each(['task', 'thread'] as const)('caps %s text without consuming hidden history', (scope) => {
+    vi.useFakeTimers({ now: new Date('2026-04-01T00:00:00Z') });
+    const ids = Array.from({ length: 12 }, (_, index) => {
+      vi.advanceTimersByTime(1);
+      return send('reader', `body-${String(index)}.`);
+    });
+    const link = repos.db.prepare(
+      'UPDATE agent_messages SET reply_to_message_id = ? WHERE message_id = ?',
+    );
+    for (const id of ids.slice(1)) link.run(ids[0], id);
+    // An older nested reply comes last in the thread's breadth-first traversal.
+    link.run(ids[1], ids[2]);
+    if (!ids[0]) throw new Error('Missing thread root');
+    const selector = scope === 'task' ? { task_id: 'parser' } : { message_id: ids[0] };
+    const response = inspectWorkResponse(handleInspectWork(repos, selector, 'reader'), undefined);
+    const text = response.content.map((block) => block.text).join('\n');
+    expect(text).toContain('(2 earlier messages omitted)');
+    expect(renderedMessageIds(text)).toEqual(ids.slice(2));
+    for (const id of ids.slice(0, 2)) {
+      expect(JSON.stringify(response.structuredContent)).toContain(id);
+      expect(repos.agentMessages.get(id)?.status).toBe('sent');
+    }
+  });
+
+  it('validates cursor syntax before checking inbox visibility', () => {
+    const id = send('reader', body);
+    for (const viewer of ['reader', 'other']) {
+      expect(() =>
+        handleInspectWork(repos, { agent_id: 'reader', inbox_before: 'broken' }, viewer),
+      ).toThrow('Use the inbox_before cursor');
+    }
+    for (const boundary of [id, 'unknown']) {
+      const result = handleInspectWork(
+        repos,
+        { agent_id: 'reader', inbox_before: `live:${boundary}` },
+        'other',
+      );
+      expect(result).toMatchObject({ communication: { private: true } });
+    }
+  });
+
   it.each(['inbox', 'thread', 'task'] as const)(
     'returns the full message and reply ID in %s text',
     (scope) => {

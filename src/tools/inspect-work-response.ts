@@ -2,7 +2,7 @@ import type { AgentMessageRecord } from '../db/index.js';
 import { renderPeerMessage } from '../domain/pull-inbox.js';
 import { ticksFor } from '../domain/receipts.js';
 import type { WorkspaceIdentity } from '../workspaces/manager.js';
-import { outboxReceiptLines } from './inspect-messages.js';
+import { historyPreview, outboxReceiptLines } from './inspect-messages.js';
 import type { InspectWorkResult } from './inspect-work.js';
 import { searchText } from './search-work.js';
 import { withWorkspaceText, workspaceStructured } from './workspace-routing.js';
@@ -11,17 +11,25 @@ function messageText(
   messages: readonly AgentMessageRecord[],
   viewerAgentId: string | undefined,
 ): string {
-  return messages
-    .map((message) => {
-      const terminalStatus =
-        message.status === 'replied' || message.status === 'failed' ? message.status : undefined;
-      const block =
-        message.senderAgentId === viewerAgentId
-          ? `[concord to ${message.recipientAgentId} id=${message.messageId} ${ticksFor(message.status)}]\n${message.content}`
-          : renderPeerMessage(message, terminalStatus);
-      return `\n\n${block}`;
-    })
-    .join('');
+  const preview = historyPreview(messages);
+  const omitted = messages.length - preview.length;
+  const notice = omitted
+    ? `\n(${String(omitted)} earlier message${omitted === 1 ? '' : 's'} omitted)`
+    : '';
+  return (
+    notice +
+    preview
+      .map((message) => {
+        const terminalStatus =
+          message.status === 'replied' || message.status === 'failed' ? message.status : undefined;
+        const block =
+          message.senderAgentId === viewerAgentId
+            ? `[concord to ${message.recipientAgentId} id=${message.messageId} ${ticksFor(message.status)}]\n${message.content}`
+            : renderPeerMessage(message, terminalStatus);
+        return `\n\n${block}`;
+      })
+      .join('')
+  );
 }
 
 /**

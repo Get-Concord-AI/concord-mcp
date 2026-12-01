@@ -37,6 +37,15 @@ function participates(message: AgentMessageRecord, viewer: string): boolean {
 
 const INSPECT_MESSAGE_LIMIT = 10;
 
+export function historyPreview<T extends AgentMessageRecord>(messages: readonly T[]): readonly T[] {
+  if (messages.length <= INSPECT_MESSAGE_LIMIT) return messages;
+  return [...messages]
+    .sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.messageId.localeCompare(b.messageId),
+    )
+    .slice(-INSPECT_MESSAGE_LIMIT);
+}
+
 function isLiveMessage(message: AgentMessageRecord): boolean {
   return message.status !== 'replied' && message.status !== 'failed';
 }
@@ -52,7 +61,7 @@ function readOnInspect(
   messages: readonly AgentMessageRecord[],
 ): AgentMessageRecord[] {
   if (!viewer.verified) return [...messages];
-  const received = messages
+  const received = historyPreview(messages)
     .filter((message) => message.recipientAgentId === viewer.agentId && isUnread(message))
     .map((message) => message.messageId);
   if (received.length === 0) return [...messages];
@@ -87,9 +96,7 @@ export interface AgentInboxInspection {
   nextInboxBefore: string | null;
 }
 
-function inboxPage(inbox: AgentMessageRecord[], before: string | undefined) {
-  const cursor = before === undefined ? undefined : /^(unread|live):(.+)$/su.exec(before);
-  if (cursor === null) throw new Error('Use the inbox_before cursor returned by inspect_work.');
+function inboxPage(inbox: AgentMessageRecord[], cursor: RegExpExecArray | undefined) {
   // The inbox is ordered by (created_at, message_id). Locate the boundary in
   // full history so it still works if the boundary message expired or was answered.
   const boundary =
@@ -117,6 +124,8 @@ export function inspectAgentInbox(
   viewer: Viewer,
   before?: string,
 ): AgentInboxInspection {
+  const cursor = before === undefined ? undefined : /^(unread|live):(.+)$/su.exec(before);
+  if (cursor === null) throw new Error('Use the inbox_before cursor returned by inspect_work.');
   const { inbox, outbox, ...presence } = inspectAgentCommunication(repos, agentId);
   if (viewer.agentId !== agentId) {
     return {
@@ -146,7 +155,7 @@ export function inspectAgentInbox(
     };
   }
 
-  const page = inboxPage(inbox, before);
+  const page = inboxPage(inbox, cursor);
   if (!viewer.verified || !page.messages.some(isUnread)) {
     return render({ ...presence, inbox, outbox }, page);
   }
@@ -155,7 +164,7 @@ export function inspectAgentInbox(
   return repos.db
     .transaction(() => {
       const latest = inspectAgentCommunication(repos, agentId);
-      const selected = inboxPage(latest.inbox, before);
+      const selected = inboxPage(latest.inbox, cursor);
       const unread = selected.messages.filter(isUnread);
       if (unread.length === 0) return render(latest, selected);
       repos.agentMessages.markReadByInspect(
