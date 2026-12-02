@@ -253,9 +253,16 @@ function workIdentity(
       kind === undefined ? {} : { kind },
     );
   }
-  for (const claimed of [flagged, suppliedAgentId(json)]) {
+  // Each source gets the remedy that applies to it, so the refusal names the
+  // flag or the JSON field the caller actually has to drop.
+  for (const [claimed, remedy] of [
+    [flagged, 'Omit --agent to act as this session.'],
+    [suppliedAgentId(json), 'Remove "agent_id" from the JSON to act as this session.'],
+  ] as const) {
     if (claimed !== undefined && claimed !== visible.agentId) {
-      throw new Error(`This session is agent ${visible.agentId}; it cannot act as ${claimed}.`);
+      throw new Error(
+        `This session is agent ${visible.agentId}; it cannot act as ${claimed}. ${remedy}`,
+      );
     }
   }
   return kind === undefined ? visible : { ...visible, kind };
