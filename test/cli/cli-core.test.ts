@@ -84,6 +84,22 @@ describe('runSetup', () => {
     );
   });
 
+  it('lets an explicitly selected nested repository initialize its own store', async () => {
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'concord-parent-')));
+    const nested = join(parent, 'app');
+    const env: NodeJS.ProcessEnv = { CODEX_HOME: mkdtempSync(join(tmpdir(), 'concord-codex-')) };
+    mkdirSync(join(parent, '.concord'));
+    writeFileSync(join(parent, '.concord', 'concord.db'), 'parent store');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+
+    configureCliWorkspace({ repo: 'app' }, parent, env);
+    await runSetup(parent, { env, mcp: false });
+
+    expect(env['CONCORD_REPO_ROOT']).toBe(nested);
+    expect(existsSync(join(nested, '.concord', 'concord.db'))).toBe(true);
+    expect(readFileSync(join(parent, '.concord', 'concord.db'), 'utf8')).toBe('parent store');
+  });
+
   it('leaves the repository gitignore and a customized Concord gitignore untouched', async () => {
     const dir = repoDir();
     const gitignorePath = join(dir, '.gitignore');
