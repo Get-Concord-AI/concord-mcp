@@ -16,7 +16,12 @@ import {
 import type { TelemetryRecorder } from '../../telemetry/events.js';
 import { resolveInboxOwner } from '../agent-identity.js';
 import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
-import { currentSession, drainInbox, readHookPayload, recordDeliveredMessages } from './inbox.js';
+import {
+  currentSession,
+  drainInbox,
+  readHookPayload,
+  recordDeliveredMessages,
+} from './inbox-delivery.js';
 
 /** What a session should be shown before it blocks on its user. */
 export interface BeforeUserWait {
