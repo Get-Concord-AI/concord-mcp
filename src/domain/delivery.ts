@@ -45,17 +45,6 @@ export function endpointPromptable(
   );
 }
 
-/**
- * Which states an agent can be reached in.
- *
- * `busy` — a turn is running, so a tool-result hook will be hit.
- * `idle`  — sitting at the prompt with nothing scheduled; only a background
- *           watcher or an external push gets in.
- *
- * Codex hooks are `busy` only: an idle Codex session runs no hook and does not
- * see a queued message until its next turn. Telling the sender that is the
- * difference between "queued" and "silently ignored for an hour".
- */
 /** What a given client can do. Unknown clients get the conservative answer. */
 export function capabilityFor(provider: string): EndpointCapability {
   return defaultCapabilityFor(provider);

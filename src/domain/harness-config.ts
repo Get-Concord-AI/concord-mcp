@@ -28,6 +28,18 @@ export type HarnessName = (typeof harnessNames)[number];
 export const transports = ['pull', 'local-ipc', 'app-server'] as const;
 export type Transport = (typeof transports)[number];
 
+/**
+ * Which states an agent can be reached in.
+ *
+ * `busy` — a turn is running, so a tool-result hook will be hit.
+ * `idle`  — sitting at the prompt with nothing scheduled; only a background
+ *           watcher or an external push gets in.
+ *
+ * Hooks alone reach `busy` only: an idle Codex session, for one, runs no hook
+ * and does not see a queued message until its next turn unless its managed
+ * controller is running. Telling the sender that is the difference between
+ * "queued" and "silently ignored for an hour".
+ */
 export const reaches = ['busy', 'idle'] as const;
 export type Reach = (typeof reaches)[number];
 
