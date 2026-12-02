@@ -30,14 +30,7 @@ import {
   REWAKE_EXIT_CODE,
   standDownWhenSuperseded,
 } from './inbox-rewake.js';
-export {
-  currentSession,
-  drainInbox,
-  heartbeatReceiver,
-  readHookPayload,
-  recordDeliveredMessages,
-  registerPullEndpoint,
-} from './inbox-delivery.js';
+export { drainInbox, heartbeatReceiver, registerPullEndpoint } from './inbox-delivery.js';
 import {
   currentSession,
   drainInbox,

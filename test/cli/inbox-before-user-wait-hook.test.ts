@@ -41,7 +41,6 @@ describe('the pre-question hook never fails', () => {
   });
 
   afterEach(() => {
-    // Put back stdin's own isTTY, if it had one, rather than removing it.
     if (stdinIsTty === undefined) Reflect.deleteProperty(process.stdin, 'isTTY');
     else Object.defineProperty(process.stdin, 'isTTY', stdinIsTty);
     vi.restoreAllMocks();
