@@ -54,9 +54,9 @@ function deniedRecently(deniedAt: string, now: Date): boolean {
  * `USER_WAIT_DENY_WINDOW_MS` of a deny is let through untouched, so a message
  * the transcript does not show as read yet, or a peer that keeps sending, can
  * never keep the user from being asked. The allowance is spent by that
- * question, and dropped if none comes in time. Anything still waiting reaches the model after the answer, as it
- * would without this hook. Another session of the same agent, or a fresh one,
- * never spends that allowance.
+ * question, and dropped if none comes in time. Anything still waiting reaches
+ * the model after the answer, as it would without this hook. Another session
+ * of the same agent, or a fresh one, never spends that allowance.
  *
  * Runs as one immediate transaction: the monitor, in another process, cannot
  * claim a message between listing what it holds and claiming what is queued,
@@ -92,6 +92,7 @@ export function drainBeforeUserWait(
   });
   return drain.immediate();
 }
+
 export interface BeforeUserWaitHookOptions {
   /** `--agent`: the inbox to drain; defaults to the session's own identity. */
   agent: string | undefined;

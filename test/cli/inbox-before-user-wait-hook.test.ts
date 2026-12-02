@@ -16,8 +16,10 @@ describe('the pre-question hook never fails', () => {
   let repoRoot: string;
   let stdout: string[];
   let stderr: string[];
+  let stdinIsTty: PropertyDescriptor | undefined;
 
   beforeEach(() => {
+    stdinIsTty = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
     // A home of its own, so the machine is never linked to the developer's Cloud.
     vi.stubEnv('HOME', mkdtempSync(join(tmpdir(), 'concord-hook-home-')));
     repoRoot = mkdtempSync(join(tmpdir(), 'concord-hook-repo-'));
@@ -39,7 +41,9 @@ describe('the pre-question hook never fails', () => {
   });
 
   afterEach(() => {
-    Reflect.deleteProperty(process.stdin, 'isTTY');
+    // Put back stdin's own isTTY, if it had one, rather than removing it.
+    if (stdinIsTty === undefined) Reflect.deleteProperty(process.stdin, 'isTTY');
+    else Object.defineProperty(process.stdin, 'isTTY', stdinIsTty);
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     process.exitCode = undefined;
