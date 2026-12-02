@@ -359,7 +359,8 @@ describe('concord work', () => {
       { CLAUDE_CODE_SESSION_ID: 'sess-123' },
     );
     expect(failed(denied)).toBe(
-      `This session is agent ${sessionAgent}; it cannot act as mallory:9.`,
+      `This session is agent ${sessionAgent}; it cannot act as mallory:9. ` +
+        `Omit --agent to act as this session.`,
     );
 
     const started = parsed(
@@ -395,7 +396,8 @@ describe('concord work', () => {
       { CLAUDE_CODE_SESSION_ID: 'sess-123' },
     );
     expect(failed(denied)).toBe(
-      `This session is agent ${sessionAgent}; it cannot act as mallory:9.`,
+      `This session is agent ${sessionAgent}; it cannot act as mallory:9. ` +
+        `Omit --agent to act as this session.`,
     );
   });
 
@@ -411,7 +413,8 @@ describe('concord work', () => {
       { CLAUDE_CODE_SESSION_ID: 'sess-123' },
     );
     expect(failed(denied)).toBe(
-      `This session is agent ${sessionAgent}; it cannot act as codex:victim.`,
+      `This session is agent ${sessionAgent}; it cannot act as codex:victim. ` +
+        `Remove "agent_id" from the JSON to act as this session.`,
     );
     expect(parsed(await run('inspect', {}), presenceSchema).presence).toEqual([]);
   });
@@ -433,7 +436,8 @@ describe('concord work', () => {
       { CLAUDE_CODE_SESSION_ID: 'sess-123' },
     );
     expect(failed(denied)).toBe(
-      `This session is agent ${sessionAgent}; it cannot act as codex:victim.`,
+      `This session is agent ${sessionAgent}; it cannot act as codex:victim. ` +
+        `Remove "agent_id" from the JSON to act as this session.`,
     );
 
     const own = writeInput(
