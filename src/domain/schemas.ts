@@ -97,7 +97,6 @@ export const reportedOutcomeSchema = z
       value.rework_ms !== undefined,
     { message: 'reported_outcome must contain at least one measured result' },
   );
-export type ReportedOutcome = z.infer<typeof reportedOutcomeSchema>;
 
 export const startWorkInputShape = {
   task_id: taskIdField,
