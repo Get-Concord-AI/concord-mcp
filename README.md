@@ -202,6 +202,7 @@ path.
 | GitHub Copilot CLI                 | [Setup and delivery](./docs/github-copilot-cli.md) |
 | Kiro                               | [Setup and delivery](./docs/kiro.md)               |
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
+| OpenHands Agent Server             | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | Project-level setup via `concord setup`            |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
@@ -256,9 +257,9 @@ client sessions once. A prompt uses `update_work` with `operation: "prompt"`, th
 target `to_agent_id`, content, and an `idempotency_key`; a reply uses
 `operation: "reply"` and `reply_to_message_id`. A receipt-bearing adapter steers
 a busy turn or starts an idle turn. Hook-only integrations leave a durable pull
-message and state that limitation in the result. Delivery fails immediately
-when the named agent has no reachable endpoint; Concord does not silently
-reroute it.
+message and state that limitation in the result. Messages to registered agents
+without a reachable endpoint remain queued for the agent's next inbox read;
+messages to unregistered agents are rejected. Concord does not silently reroute.
 
 `concord adapters status` reports each harness separately, including its
 monitor/controller kind, verified reachability, required action, and version
