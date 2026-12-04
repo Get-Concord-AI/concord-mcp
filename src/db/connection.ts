@@ -10,6 +10,8 @@ import { migrations } from './schema.js';
 export type ConcordDatabase = Database.Database;
 
 const userVersionSchema = z.number().int().nonnegative();
+const BUSY_TIMEOUT_MS = 5_000;
+const BUSY_RETRY_MS = 10;
 
 /**
  * Open (creating if needed) the Concord SQLite database at `filename`, enable
@@ -21,17 +23,54 @@ export function openDatabase(filename: string): ConcordDatabase {
     mkdirSync(dirname(filename), { recursive: true });
   }
   const db = new Database(filename);
-  db.pragma('journal_mode = WAL');
-  // Concord routinely has several short-lived hook and monitor processes
-  // sharing one workspace database. Wait for brief writers instead of making
-  // a live inbox watcher exit on the first SQLITE_BUSY response.
-  db.pragma('busy_timeout = 5000');
+  // Several hooks and monitors open this file at once. Wait for brief writers
+  // before any statement that can contend, including the journal-mode switch.
+  db.pragma(`busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
+  enableWal(db);
   // Enforcement stays off while migrating: rebuilding a referenced table is
   // only possible without it, and SQLite ignores the pragma inside a transaction.
   db.pragma('foreign_keys = OFF');
-  runMigrations(db);
-  db.pragma('foreign_keys = ON');
+  try {
+    runMigrations(db);
+  } finally {
+    // Restore enforcement on every path. A handle that escaped this function
+    // with foreign keys off would silently accept orphan rows.
+    db.pragma('foreign_keys = ON');
+  }
   return db;
+}
+
+/**
+ * Switch the file to WAL, waiting out a concurrent switch. `PRAGMA
+ * journal_mode` needs an exclusive lock and, unlike ordinary statements, does
+ * not consult the busy handler: a second opener fails immediately instead of
+ * waiting. Retry until the mode is WAL, which the other opener has committed by
+ * then.
+ */
+function enableWal(db: ConcordDatabase): void {
+  const deadline = Date.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL');
+      return;
+    } catch (error) {
+      if (!isBusy(error) || Date.now() >= deadline) {
+        throw error;
+      }
+      sleep(BUSY_RETRY_MS);
+    }
+  }
+}
+
+function isBusy(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code: unknown = Reflect.get(error, 'code');
+  return typeof code === 'string' && code.startsWith('SQLITE_BUSY');
+}
+
+/** Block briefly: bootstrap has no event loop to yield to, and no timer to await. */
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 const foreignKeyViolationsSchema = z.array(z.unknown());
@@ -55,14 +94,21 @@ function runMigrations(db: ConcordDatabase): void {
     if (migration === undefined) {
       continue;
     }
+    // `.immediate()` takes the write lock up front, and the version is re-read
+    // once we hold it: another process may have applied this migration while we
+    // waited for the lock, and replaying its DDL fails with "table ... already
+    // exists" or a data copy against an already-migrated table.
     db.transaction(() => {
+      if (readUserVersion(db) >= index + 1) {
+        return;
+      }
       db.exec(migration);
       const violations = foreignKeyViolationsSchema.parse(db.pragma('foreign_key_check'));
       if (violations.length > 0) {
         throw new Error(`Migration ${String(index + 1)} left foreign-key violations.`);
       }
       db.pragma(`user_version = ${String(index + 1)}`);
-    })();
+    }).immediate();
   }
 }
 
