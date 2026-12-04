@@ -100,8 +100,14 @@ export async function askQuestion(
   streams: PromptStreams = { input: process.stdin, output: process.stdout },
 ): Promise<string | undefined> {
   const prompt = createInterface(streams);
+  const controller = new AbortController();
+
+  prompt.once('close', () => {
+    controller.abort();
+  });
+
   try {
-    return await prompt.question(question);
+    return await prompt.question(question, { signal: controller.signal });
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'AbortError') throw error;
     streams.output.write('\n');
