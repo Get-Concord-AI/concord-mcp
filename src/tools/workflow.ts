@@ -122,11 +122,27 @@ function startWork(repos: Repositories, input: WithActor<StartWorkInput>): Start
           `Task ${existing.taskId} is assigned to ${existing.assignedAgentId ?? 'another agent'}.`,
         );
       }
-      handleAcceptTask(repos, {
+      const accepted = handleAcceptTask(repos, {
         task_id: existing.taskId,
         agent_id: agentId,
         expected_version: existing.version,
       });
+      // An expired assignment on unowned work only returns it to proposed,
+      // so take ownership the same way as for any other proposed task.
+      if (accepted.task.status === 'proposed') {
+        const reassigned = handleAssignTask(repos, {
+          task_id: existing.taskId,
+          to_agent_id: agentId,
+          agent_id: agentId,
+          expected_version: accepted.task.version,
+          reason: 'Accepted proposed work through start_work',
+        });
+        handleAcceptTask(repos, {
+          task_id: existing.taskId,
+          agent_id: agentId,
+          expected_version: reassigned.task.version,
+        });
+      }
       resumedBy = 'assignment';
     } else if (existing.status === 'handoff_offered') {
       if (existing.assignedAgentId !== agentId) {
