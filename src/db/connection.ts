@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { z } from 'zod';
 
 import { migrations } from './schema.js';
+import { isSqliteBusy } from './sqlite-errors.js';
 
 /** An open better-sqlite3 database instance. */
 export type ConcordDatabase = Database.Database;
@@ -54,18 +55,12 @@ function enableWal(db: ConcordDatabase): void {
       db.pragma('journal_mode = WAL');
       return;
     } catch (error) {
-      if (!isBusy(error) || Date.now() >= deadline) {
+      if (!isSqliteBusy(error) || Date.now() >= deadline) {
         throw error;
       }
       sleep(BUSY_RETRY_MS);
     }
   }
-}
-
-function isBusy(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code: unknown = Reflect.get(error, 'code');
-  return typeof code === 'string' && code.startsWith('SQLITE_BUSY');
 }
 
 /** Block briefly: bootstrap has no event loop to yield to, and no timer to await. */
@@ -82,12 +77,7 @@ const foreignKeyViolationsSchema = z.array(z.unknown());
 function runMigrations(db: ConcordDatabase): void {
   const applied = readUserVersion(db);
   if (applied > migrations.length) {
-    // A newer Concord upgraded this store; this build would misread its rows.
-    throw new Error(
-      `This Concord database was upgraded by a newer Concord (schema ${String(applied)}; ` +
-        `this build knows ${String(migrations.length)}). Upgrade concord, then restart ` +
-        'any agent sessions started before the upgrade.',
-    );
+    throw newerStoreError(applied);
   }
   for (let index = applied; index < migrations.length; index += 1) {
     const migration = migrations[index];
@@ -99,7 +89,13 @@ function runMigrations(db: ConcordDatabase): void {
     // waited for the lock, and replaying its DDL fails with "table ... already
     // exists" or a data copy against an already-migrated table.
     db.transaction(() => {
-      if (readUserVersion(db) >= index + 1) {
+      const current = readUserVersion(db);
+      // A newer Concord may have upgraded this store while we waited for the
+      // lock. Refuse it instead of returning a schema this build cannot read.
+      if (current > migrations.length) {
+        throw newerStoreError(current);
+      }
+      if (current >= index + 1) {
         return;
       }
       db.exec(migration);
@@ -115,4 +111,13 @@ function runMigrations(db: ConcordDatabase): void {
 function readUserVersion(db: ConcordDatabase): number {
   const raw: unknown = db.pragma('user_version', { simple: true });
   return userVersionSchema.parse(raw);
+}
+
+/** A store a newer Concord upgraded: this build would misread its rows. */
+function newerStoreError(applied: number): Error {
+  return new Error(
+    `This Concord database was upgraded by a newer Concord (schema ${String(applied)}; ` +
+      `this build knows ${String(migrations.length)}). Upgrade concord, then restart ` +
+      'any agent sessions started before the upgrade.',
+  );
 }
