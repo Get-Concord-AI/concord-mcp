@@ -35,4 +35,10 @@ describe('askQuestion', () => {
     expect(await askQuestion('Go? ', streams)).toBeUndefined();
     expect(streams.printed().endsWith('\n')).toBe(true);
   });
+  it('returns no answer on subsequent questions after input EOF', async () => {
+    const streams = terminal('\u0004');
+
+    expect(await askQuestion('First question? ', streams)).toBeUndefined();
+    expect(await askQuestion('Second question? ', streams)).toBeUndefined();
+  });
 });

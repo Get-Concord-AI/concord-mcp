@@ -2,6 +2,7 @@ import type { Command } from '@commander-js/extra-typings';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import type { Readable } from 'node:stream';
 
 import { installAntigravityHooks } from '../../install/antigravity-hooks.js';
 import { installClaudeHook } from '../../install/claude-hooks.js';
@@ -87,7 +88,7 @@ export interface GlobalChoiceDependencies {
 
 /** The terminal a setup question is asked on. */
 export interface PromptStreams {
-  input: NodeJS.ReadableStream;
+  input: NodeJS.ReadableStream & Pick<Readable, 'readableEnded'>;
   output: NodeJS.WritableStream;
 }
 
@@ -99,6 +100,10 @@ export async function askQuestion(
   question: string,
   streams: PromptStreams = { input: process.stdin, output: process.stdout },
 ): Promise<string | undefined> {
+  if (streams.input.readableEnded) {
+    return undefined;
+  }
+
   const prompt = createInterface(streams);
   const controller = new AbortController();
 
