@@ -208,8 +208,12 @@ describe('doctor on a linked machine', () => {
   });
 
   it('is what `concord doctor` runs on a linked machine', async () => {
-    const result = await runDoctorCommand(repo, env, { isEphemeral: () => false });
+    const result = await runDoctorCommand(repo, env, {
+      isEphemeral: () => false,
+      fetch: cloud().fetch,
+    });
     expect(result.output).toContain('Concord Cloud');
+    expect(result.output).toContain('API: reachable, v1, compatible');
     expect(existsSync(join(repo, '.concord'))).toBe(false);
   });
 });
