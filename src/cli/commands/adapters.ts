@@ -1,4 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnCommand, stopCommand } from '../../install/spawn-command.js';
 
@@ -34,6 +35,7 @@ import {
 import { launchGemini } from './gemini-adapter.js';
 import { cloudAccess } from './cloud-inbox.js';
 import { reportMissingHarnessCli } from './missing-harness-cli.js';
+import { configureOpenHandsRequest } from '../../install/openhands-config.js';
 
 async function hostCodex(agentId: string, threadId: string): Promise<void> {
   const context = await import('../context.js').then((module) => module.openContext(process.cwd()));
@@ -248,6 +250,14 @@ export function registerAdaptersCommand(program: Command): void {
         repoRoot: repoRoot(),
       });
       process.stdout.write(`${JSON.stringify(result)}\n`);
+    });
+  adapters
+    .command('openhands')
+    .description('Add Concord to an OpenHands conversation request (JSON on stdin and stdout)')
+    .action(() => {
+      if (process.stdin.isTTY) throw new Error('Pipe an OpenHands conversation request to stdin.');
+      const request = configureOpenHandsRequest(readFileSync(0, 'utf8'));
+      process.stdout.write(`${JSON.stringify(request)}\n`);
     });
   adapters
     .command('codex')
