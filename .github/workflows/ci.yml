@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['22.x', '24.x']
+        # 22.12.x is the lowest version package.json supports.
+        node: ['22.12.x', '22.x', '24.x']
     steps:
       - uses: actions/checkout@v7
 

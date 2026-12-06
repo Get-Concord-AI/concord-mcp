@@ -94,14 +94,23 @@ export interface PromptStreams {
 /**
  * Ask one question. Ctrl+D is no answer (undefined) rather than an unhandled
  * rejection, so each caller decides what an unanswered question means.
+ * Node 22.15+ rejects the question with an AbortError when the prompt closes;
+ * earlier versions leave it pending forever, so the close event also ends it.
  */
 export async function askQuestion(
   question: string,
   streams: PromptStreams = { input: process.stdin, output: process.stdout },
 ): Promise<string | undefined> {
   const prompt = createInterface(streams);
+  const closed = new Promise<undefined>((resolve) => {
+    prompt.once('close', () => {
+      resolve(undefined);
+    });
+  });
   try {
-    return await prompt.question(question);
+    const answer = await Promise.race([prompt.question(question), closed]);
+    if (answer === undefined) streams.output.write('\n');
+    return answer;
   } catch (error) {
     if (!(error instanceof Error) || error.name !== 'AbortError') throw error;
     streams.output.write('\n');
