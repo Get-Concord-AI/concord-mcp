@@ -252,6 +252,7 @@ export function handleAntigravityPreInvocation(
   repos: Repositories,
   rawJson: string,
   workspace: string = process.cwd(),
+  ancestors?: readonly AncestorProcess[],
 ): { output: string } {
   const sessionId = hookSessionId(rawJson);
   if (sessionId === undefined) {
@@ -264,6 +265,7 @@ export function handleAntigravityPreInvocation(
   };
   const agentId = identity.agentId;
   ensureAgentRegistered(repos, identity, workspace);
+  recordClientBinding(repos, identity, ancestors);
 
   const messages = observeThenDrain(repos, agentId, rawJson, sessionId);
   const watching = receiverActive(repos.agentEndpoints.getByAgent(agentId));
