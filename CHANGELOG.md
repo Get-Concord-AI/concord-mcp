@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- [Pi](./docs/pi.md) sessions can use the five Concord workflow tools with a
+  stable identity across resumes and a new identity on fork. Interactive and
+  RPC sessions receive peer messages while busy or idle.
+
 ## [0.27.0] - 2026-12-06
 
 ### Added

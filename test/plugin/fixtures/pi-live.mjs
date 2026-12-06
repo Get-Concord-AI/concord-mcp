@@ -31,6 +31,8 @@ writeFileSync(
   const id = process.env.CONCORD_PI_SESSION_ID;
   process.on('disconnect', () => {
     console.log('[concord from old] late ' + id);
+    // Simulate a watcher stuck after the IPC channel closes. The fallback bounds a failing test.
+    if (id === 'stuck') setTimeout(() => {}, 6000);
   });
   process.on('exit', () => appendFileSync('stopped', id + '\\n'));
   console.log('watcher diagnostic');
@@ -94,3 +96,14 @@ assert.deepEqual(
     options: { deliverAs: 'steer', triggerTurn: true },
   })),
 );
+if (mode === 'rpc') {
+  await start('stuck');
+  await handlers.get('session_shutdown')();
+  // The child handle keeps this fixture alive until the watcher has actually exited.
+  process.once('beforeExit', () => {
+    assert.deepEqual(readFileSync(join(home, 'stopped'), 'utf8').trim().split('\n'), [
+      'first',
+      'next',
+    ]);
+  });
+}

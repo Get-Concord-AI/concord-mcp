@@ -18,10 +18,18 @@ export default function concord(pi) {
     const child = watcher;
     watcher = undefined;
     activeSession = undefined;
-    if (!child?.connected) return;
-    const closed = new Promise((done) => child.once('exit', done));
-    child.disconnect();
-    await closed;
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((done) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        done();
+      }, 2_000);
+      child.once('exit', () => {
+        clearTimeout(timer);
+        done();
+      });
+      if (child.connected) child.disconnect();
+    });
   }
   pi.on('session_start', async (_event, ctx) => {
     const sessionId = ctx.sessionManager.getSessionId();
