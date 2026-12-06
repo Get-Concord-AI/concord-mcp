@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 
 import { concordDir, databasePath } from '../config/paths.js';
 import { globalDatabasePath, readUserConfig, userConcordDir } from '../config/user-config.js';
@@ -100,9 +101,14 @@ export function resolveStore(
   env: NodeJS.ProcessEnv,
   originRemote: OriginRemote = gitOriginRemote,
 ): StoreLocation {
-  if (existsSync(databasePath(repoRoot)) || readUserConfig(env).globalMode !== true) {
+  if (existsSync(databasePath(repoRoot))) {
     return localStore(repoRoot);
   }
+  if (readUserConfig(env).globalMode !== true) {
+    assertCanCreateLocalStore(repoRoot);
+    return localStore(repoRoot);
+  }
+
   const project = globalProjectKey(repoRoot, originRemote);
   return {
     kind: 'global',
@@ -110,4 +116,37 @@ export function resolveStore(
     concordPath: join(userConcordDir(env), 'projects', artifactDirName(project)),
     project,
   };
+}
+
+/** Refuse implicit local-store creation when a parent workspace already owns a store. */
+export function assertCanCreateLocalStore(repoRoot: string): void {
+  if (existsSync(databasePath(repoRoot))) return;
+  const parentStoreRoot = findParentStoreRoot(repoRoot);
+  if (parentStoreRoot === undefined) return;
+  throw new Error(
+    `Found an existing Concord store at ${parentStoreRoot}, but this checkout resolves to ${repoRoot}. ` +
+      `Refusing to create a second store. Select the existing workspace explicitly with ` +
+      `concord -C ${JSON.stringify(parentStoreRoot)} or set CONCORD_REPO_ROOT.`,
+  );
+}
+
+/**
+ * Find a parent store above the checkout, stopping before the user's home and
+ * filesystem root so a home-level store cannot capture every nested repository.
+ */
+export function findParentStoreRoot(
+  repoRoot: string,
+  homeDirectory: string = homedir(),
+): string | undefined {
+  const home = existsSync(homeDirectory) ? realpathSync(homeDirectory) : resolve(homeDirectory);
+  let dir = dirname(repoRoot);
+  for (;;) {
+    if (dirname(dir) === dir) return undefined;
+    if (dir === home) return undefined;
+    if (existsSync(databasePath(dir))) return dir;
+    if (existsSync(join(dir, '.git'))) return undefined;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
 }

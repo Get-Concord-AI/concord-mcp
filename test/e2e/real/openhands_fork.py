@@ -10,20 +10,32 @@ import tempfile
 import unittest
 from contextlib import ExitStack, chdir
 from pathlib import Path
+from unittest.mock import patch
 
-from concord_openhands import ConcordToolSet
-from openhands.sdk import LLM, Agent, Conversation, Tool
+import concord_openhands
+from openhands.sdk import Agent, Conversation
+from openhands.sdk.tool.registry import is_tool_usable
 
 
 class OpenHandsForkTest(unittest.TestCase):
+    def test_catalog_checks_the_concord_runtime(self):
+        self.assertTrue(is_tool_usable("concord"))
+        with patch.dict(os.environ, {"PATH": ""}):
+            self.assertFalse(is_tool_usable("concord"))
+        with patch.object(concord_openhands.MCPToolExecutor, "_mask_observation", None):
+            self.assertFalse(is_tool_usable("concord"))
+
     def test_fork_owns_its_claim_and_receives_literal_messages(self):
         with tempfile.TemporaryDirectory() as tmpdir, chdir(tmpdir), ExitStack() as sessions:
             workspace = Path("project")
             workspace.mkdir()
             workdir = str(workspace.resolve())
-            agent = Agent(
-                llm=LLM(model="gpt-4o-mini"), tools=[Tool(name=ConcordToolSet.name)]
+            request = {"agent": {"llm": {"model": "gpt-4o-mini"}}}
+            configured = subprocess.check_output(
+                ["concord", "adapters", "openhands"],
+                input=json.dumps(request), text=True,
             )
+            agent = Agent.model_validate(json.loads(configured)["agent"])
             parent = Conversation(agent=agent, workspace=str(workspace))
             sessions.callback(parent.close)
             parent.send_message("Initialize the tools.")

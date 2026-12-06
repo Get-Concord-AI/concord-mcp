@@ -6,6 +6,63 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-06
+
+### Added
+
+- In a repository linked to Concord Cloud, a tool call that names
+  `workspace_id` is now routed to the cloud project that workspace belongs
+  to, with its file paths made relative to the checkout the id names —
+  including a linked worktree. This lets a globally registered `concord-mcp`
+  (Cline has no per-project MCP config) reach the project its hooks
+  registered rather than wherever the client launched the server. Calls
+  without `workspace_id` keep the startup project, ids that are not Concord
+  workspace ids are ignored, `CONCORD_ALLOWED_ROOTS` applies to routed
+  roots exactly as it does locally, and a named checkout that no longer
+  exists returns an error instead of silently rerouting. Those allowlist
+  roots are resolved when the server starts, as they are in local mode, so
+  a stale or missing `CONCORD_ALLOWED_ROOTS` entry now fails startup rather
+  than being ignored.
+- `concord adapters openhands` adds Concord to an inline OpenHands
+  conversation request: it reads the JSON request on stdin and writes it back
+  with the Concord tool and workflow instructions. The request's model, working
+  directory, other tools and instructions are kept, and running it twice gives
+  the same result. The OpenHands tool catalog now reports whether Concord is
+  usable on the Agent Server (#456).
+- Agents can record the agent that launched them (`parent_agent_id`, storage
+  only for now) (#393).
+- A Qwen Code guide ([docs/qwen-code.md](./docs/qwen-code.md)) (#442).
+
+### Fixed
+
+- `start_work` on unowned work whose assignment lease ran out now takes
+  ownership. Before, it answered `resumed_by: "assignment"` but left the task
+  proposed with no owner (#430).
+- Several Concord processes opening a fresh store at once no longer crash:
+  each migration is applied exactly once, and the switch to WAL mode waits
+  out a concurrent opener (#454).
+- Concord no longer silently creates a second store in a repository nested
+  inside a workspace that already has one. It points to the existing store
+  instead. `concord setup` still creates the nested store when you ask it to,
+  and a store in your home directory no longer captures every repository
+  below it (#424).
+- `inspect_work` text responses now include the message bodies a text-only
+  client needs to reply, previewing the latest ten messages in a thread
+  (#408).
+- Codex: setup keeps exactly one Concord hooks block in `config.toml` even
+  when its marker comments drift, uninstall removes them all, and rewriting
+  `[mcp_servers.concord]` keeps the comments below it (#395).
+- `concord setup` prompts treat Ctrl+D or closed stdin as no answer instead
+  of hanging (#452).
+- Refusing to act as another agent now names the remedy: omit `--agent`, or
+  remove `agent_id` from the JSON (#446).
+- Copilot CLI and OpenCode: a relay push the harness refuses stays pending
+  and is retried by the sweep instead of being marked delivered (#427).
+- OpenHands: setup reports an SDK without response masking before the first
+  tool call (#425).
+- Devin uninstall no longer leaves a trailing `//` comment unterminated
+  (#421).
+
 ## [0.26.0] - 2026-11-27
 
 ### Added
@@ -1067,7 +1124,8 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.23.0...v0.24.0

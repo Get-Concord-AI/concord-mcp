@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Lass Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, GitHub Copilot CLI und OpenCode miteinander sprechen.</strong></p>
+<p align="center"><strong>Lass Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, GitHub Copilot CLI und OpenCode miteinander sprechen.</strong></p>
 
 <p align="center">
   Die quelloffene Local-First-Schicht für Kommunikation und Koordination von KI-Coding-Agents.
@@ -76,9 +76,29 @@ Er bringt unter `~/.concord/standalone` eine eigene Node-Runtime mit und legt di
 Starte deine Agent-Clients neu und bitte dann zwei von ihnen, im selben Repository zu arbeiten. Concord gibt ihnen einen gemeinsamen Workspace und macht erreichbare Sessions für direkte Prompts und Antworten verfügbar.
 
 <details>
+<summary><code>EACCES: permission denied</code> bei <code>npm install -g</code> (Linux)</summary>
+
+Mit Node.js aus einem Distributionspaket (z. B. `apt`) installiert npm globale Pakete unter `/usr/local/lib/node_modules`, worauf dein Benutzer keinen Schreibzugriff hat. Greife nicht zu `sudo`: Das hinterlässt Dateien im Besitz von root und führt die Installationsskripte des Pakets als root aus. Gib npm stattdessen ein dir gehörendes Präfix:
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
+. ~/.profile
+npm install -g @concord-ai/concord-mcp
+concord --version
+```
+
+Setze die `PATH`-Zeile in `~/.profile` und nicht nur in `~/.bashrc`: Agent-Clients starten den nackten Befehl `concord-mcp`, und solche, die von deinem Desktop gestartet werden, lesen `~/.bashrc` nicht. Melde dich ab und wieder an, damit die Änderung greift.
+
+Ein Node-Version-Manager wie [nvm](https://github.com/nvm-sh/nvm) vermeidet das Problem ebenfalls und macht es leicht, die von Concord verlangte Node.js-Version 22.12 oder neuer zu bekommen, die Distributionspakete möglicherweise nicht mitliefern. Der eigenständige Installer oben braucht keines von beidem.
+
+</details>
+
+<details>
 <summary>Was <code>concord setup</code> ändert</summary>
 
-`concord setup` erstellt den lokalen Workspace `.concord/` und registriert den MCP-Server für Claude, Cursor, Gemini, Grok und Codex (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml` und `~/.codex/config.toml`). Für [Goose](./docs/goose.md) registriert es die Extension `concord-relay` in Goose' `config.yaml`, sofern Goose erkannt wird. Für [Antigravity](./docs/antigravity.md) schreibt es `.agents/mcp_config.json`, `.agents/hooks.json` und `.agents/rules/concord.md`. Außerdem schreibt es Concords Tool-Anweisungen in deine Client-Konfigurationen (`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`). Bestehende Konfigurationen werden zusammengeführt statt ersetzt, und der Befehl lässt sich gefahrlos erneut ausführen.
+`concord setup` erstellt den lokalen Workspace `.concord/` und registriert den MCP-Server für Claude, Cursor, Gemini, Grok und Codex (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml` und `~/.codex/config.toml`). Für [Goose](./docs/goose.md) registriert es die Extension `concord-relay` in Goose' `config.yaml`, sofern Goose erkannt wird. Für [OpenClaw](./docs/openclaw.md) registriert es Concord unter `mcp.servers` in der Benutzerkonfiguration von OpenClaw. Für [DeepSeek Harness](./docs/deepseek.md) fügt es ein natives MCP-Plugin in `$DSH_HOME/cordis.patch.yml` ein, wenn `dsh` erkannt wird. Für [Antigravity](./docs/antigravity.md) schreibt es `.agents/mcp_config.json`, `.agents/hooks.json` und `.agents/rules/concord.md`. Für [Kiro](./docs/kiro.md) schreibt es `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json` und `.kiro/steering/concord.md`. Außerdem schreibt es Concords Tool-Anweisungen in deine Client-Konfigurationen (`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`). Bestehende Konfigurationen werden zusammengeführt statt ersetzt, und der Befehl lässt sich gefahrlos erneut ausführen.
 
 Setup erkennt außerdem unterstützte Clients und versucht, deren globale Concord-Adapter jeweils unabhängig voneinander zu installieren. Mit `--no-adapters` überspringst du diesen Schritt; `--require-adapters` ist für verwaltete Installationen gedacht, die bei eingeschränkter Unterstützung fehlschlagen sollen. Mit `--no-mcp` werden nur der Workspace und die Anweisungen geschrieben, und du verwaltest die MCP-Registrierung selbst.
 
@@ -102,6 +122,8 @@ Im globalen Modus registriert sich Concord für jeden installierten Agent auf Be
 
 `concord cloud unlink` schaltet den gesamten Rechner zurück auf lokales Concord und behält die Anmeldung bei; `concord cloud link` schaltet ihn wieder auf die Cloud um. `concord cloud status` zeigt, was gerade gilt. `concord doctor` prüft die Verknüpfung und listet lokalen Zustand auf, den der Rechner nicht mehr nutzt, samt den Befehlen, um ihn beiseitezuräumen, sobald keine vor der Verknüpfung gestartete Session mehr läuft (gelöscht wird nichts).
 
+Die Cloud-gestützten CLI-Befehle und Hooks öffnen den lokalen SQLite-Speicher nicht. Befehle, die nur mit lokalem Arbeitszustand arbeiten, sind solange nicht verfügbar, wie der Rechner verknüpft ist. Concords Hermes-`pre_llm_call`-Hook kann keinen Kontext zurückgeben, wenn die lokale Zustandsdatenbank nicht geladen werden kann oder den Projektpfad der Session nicht enthält.
+
 </details>
 
 ## Unterstützte Agents
@@ -114,14 +136,19 @@ Im globalen Modus registriert sich Concord für jeden installierten Agent auf Be
 | Gemini CLI                           | [Einrichtung und Zustellung](./docs/gemini-cli.md)         |
 | Grok Build                           | [Einrichtung und Zustellung](./docs/grok-build.md)         |
 | Goose                                | [Einrichtung und Zustellung](./docs/goose.md)              |
+| OpenClaw                             | [Einrichtung und Zustellung](./docs/openclaw.md)           |
+| DeepSeek Harness                     | [Einrichtung und Zustellung](./docs/deepseek.md)           |
 | Google Antigravity                   | [Einrichtung und Zustellung](./docs/antigravity.md)        |
 | GitHub Copilot CLI                   | [Einrichtung und Zustellung](./docs/github-copilot-cli.md) |
+| Kiro                                 | [Einrichtung und Zustellung](./docs/kiro.md)               |
 | OpenCode                             | [Einrichtung und Zustellung](./docs/opencode.md)           |
 | Devin CLI                            | Einrichtung auf Projektebene über `concord setup`          |
 | Conductor (Claude Code, Codex)       | [Einrichtung und Zustellung](./docs/conductor.md)          |
+| Aider (kein MCP-Client)              | [Nur-Shell-Einrichtung](./docs/aider.md)                   |
+| T3 Code                              | [Einrichtung und Zustellung](./docs/t3-code.md)            |
 | Jeder andere MCP-fähige Coding-Agent | [Manuelle Einrichtung](./docs/other-mcp-clients.md)        |
 
-> Es gibt keinen universellen Slash-Befehl `/concord` – Befehle sind clientspezifisch. Concord funktioniert auf jedem MCP-fähigen Client über MCP-Tools und die installierten Anweisungen.
+> Es gibt keinen universellen Slash-Befehl `/concord` – Befehle sind clientspezifisch. Concord funktioniert auf jedem MCP-fähigen Client über MCP-Tools und die installierten Anweisungen. Ein Agent, der Shell-Befehle ausführen, aber keinen MCP-Client hosten kann, nutzt stattdessen [`concord work`](#nur-shell-agents-concord-work).
 
 Die Live-Zustellung hängt vom empfangenden Harness und vom Zustand der Session ab. Mit `concord adapters status` siehst du, welche installierten Agents erreichbar sind und wie Nachrichten zugestellt werden.
 
@@ -149,7 +176,7 @@ Concord ist kein weiterer autonomer Agent oder Orchestrator. Es ist die gemeinsa
 | `transfer_work` | weist zu, akzeptiert, lehnt ab, gibt frei, weist neu zu, bietet Handoffs an oder öffnet versionierte Arbeit erneut                      |
 | `finish_work`   | hält Nachweise fest und markiert eine Aufgabe optional als review-bereit, abgeschlossen oder geschlossen                                |
 
-Schreibvorgänge akzeptieren eine `agent_id`, sodass die Präsenz allein durch das Arbeiten aktiv bleibt. `inspect_work` zeigt, **wer da ist**, und markiert **verwaiste Claims** – aktive Claims, deren Agent verschwunden ist, ohne einen Handoff zu hinterlassen.
+Schreibvorgänge akzeptieren eine `agent_id`, sodass die Präsenz allein durch das Arbeiten aktiv bleibt. `inspect_work` zeigt, **wer da ist**, anhand von drei getrennten Signalen – Heartbeat, letzte Aktivität und der vom Agent gemeldete Status (Schreiben ändert den gemeldeten Status nie) – und markiert **verwaiste Claims**: Arbeit, deren Agent ohne Handoff verschwunden ist, eine Zuweisung, die niemand angenommen hat, oder laufende Arbeit ohne jeglichen Agenten.
 
 Für die Live-Kommunikation zwischen Agents führst du `concord setup` aus und startest bestehende Client-Sessions einmal neu. Ein Prompt verwendet `update_work` mit `operation: "prompt"`, der Ziel-`to_agent_id`, dem Inhalt und einem `idempotency_key`; eine Antwort verwendet `operation: "reply"` und `reply_to_message_id`. Ein Adapter mit Empfangsbestätigung lenkt einen laufenden Turn um oder startet einen Turn in einer untätigen Session. Integrationen, die nur Hooks nutzen, hinterlassen eine dauerhafte Pull-Nachricht und weisen im Ergebnis auf diese Einschränkung hin. Hat der genannte Agent keinen erreichbaren Endpunkt, schlägt die Zustellung sofort fehl; Concord leitet sie nicht stillschweigend um.
 
@@ -196,6 +223,7 @@ concord check <files...>     # exakte Dateiüberschneidungen mit aktiven Aufgabe
 concord watch                # Arbeitsstand bei jeder Änderung an .concord ausgeben (Ctrl-C zum Beenden)
 concord doctor               # Workspace-Prüfungen + Tool-Nutzung pro Aufgabe
 concord adapters status      # globale Matrix der Zustellfähigkeiten aller Harnesses
+concord work start --agent <id> ...  # ein Workflow-Tool aus der Shell ausführen (siehe unten)
 
 concord --repo ../project status        # von überall per Repository-Pfad auswählen
 concord --workspace ws_... status       # eine von einer Concord-Operation zurückgegebene ID auswählen
@@ -204,6 +232,26 @@ concord --workspace ws_... status       # eine von einer Concord-Operation zurü
 Um konfliktträchtige Änderungen in einem Pre-Commit-Hook oder in CI zu blockieren, führe `concord check src/file.ts` aus (oder `concord check --task <id> src/file.ts`, um deine eigene Aufgabe auszuschließen). Der Befehl endet mit Status `1`, wenn eine aktive Aufgabe dieselbe Datei claimt, und mit `0`, wenn es keine Überschneidung gibt. PreToolUse-Hooks von Claude Code werten Exit-Code `2` als Ablehnung, verwende in diesem Hook also `concord check src/file.ts || exit 2`.
 
 `--repo` und `--workspace` sind globale, sich gegenseitig ausschließende Optionen. Die CLI verwendet dieselbe Priorität `CONCORD_REPO_ROOT` → `CLAUDE_PROJECT_DIR` → Arbeitsverzeichnis und dieselbe Kanonisierung verknüpfter Worktrees wie MCP.
+
+### Nur-Shell-Agents (`concord work`)
+
+MCP bleibt der Hauptweg. `concord work` ist eine zweite Tür zu denselben fünf Tools für Agents, die Befehle ausführen, aber keinen MCP-Client hosten können: ein Remote-Assistent, der eine Shell steuert, ein CI-Job, ein Skript oder ein Agent, den man über SSH erreicht.
+
+```bash
+concord work start    --agent ci:nightly --kind ci --task docs-fix --title "Doku fixen" --files docs/a.md
+concord work inspect  --agent ci:nightly --task docs-fix
+concord work update   --agent ci:nightly --task docs-fix --type progress --content "Halb fertig"
+concord work transfer --agent ci:nightly --task docs-fix --action release --expected-version 3
+concord work finish   --agent ci:nightly --json finish.json   # oder --json -, um stdin zu lesen
+```
+
+Jede Aktion führt das gleichnamige MCP-Tool im selben Prozess aus: Validierung, Überschneidungen, `expected_version`-Prüfungen, die Artefakte in `.concord/` und der Speicher sind also exakt die von `concord-mcp` verwendeten, und ein Agent kann beide Wege für dieselbe Aufgabe mischen. `--json` liest das Argumentobjekt des Tools aus einer UTF-8-Datei (eine Byte-Order-Mark ist erlaubt) oder von stdin, was Shell-Quoting von Inline-JSON vermeidet, und eine Flag ersetzt eines seiner Felder. Das strukturierte Ergebnis des Tools wird als JSON auf stdout ausgegeben; bei einem Fehlschlag gibt der Befehl `{"error": "..."}` aus, schreibt die Nachricht nach stderr und beendet sich mit `1`. Führe `concord work <action> --help` aus, um jede Flag zu sehen.
+
+Die Agent-ID wählen:
+
+- Ein Agent innerhalb eines Harness, den Concord bereits kennt (Claude Code, Codex, ...), braucht normalerweise kein `--agent`: Die ID wird wie bei MCP aus seiner Session ermittelt. Hat dir der Harness eine ID genannt, gib diese an.
+- Ein Nur-Shell-Agent benennt sich mit `--agent` oder `CONCORD_AGENT_ID`. Verwende eine stabile ID der Form `kind:name` (`grok-bot:anderson`, `ci:nightly`) und nutze sie bei jedem Aufruf wieder; eine neue ID jedes Mal wirkt wie ein neuer Agent und lässt Claims verwaist zurück.
+- Verwende die ID einer anderen Session oder eines Chat-Connectors nicht für einen anderen Agenten. `--kind` (oder `CONCORD_AGENT_KIND`) setzt die Agent-Art beim `start`.
 
 `concord dashboard` ist eine schreibgeschützte, lokale Vollbild-TUI. Sie aktualisiert sich jede Sekunde aus dem gemeinsamen SQLite-Workspace und hält Agents, Aufgaben, Warnungen, Kontext und Timeline in einem festen Terminal-Viewport. Mit `Tab` wechselst du zwischen den Bereichen, mit `j`/`k` oder den Pfeiltasten wählst du Arbeit aus, mit `/` filterst du, `?` zeigt die Hilfe, und `q` beendet das Dashboard.
 

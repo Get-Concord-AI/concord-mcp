@@ -203,10 +203,12 @@ path.
 | Kiro                               | [Setup and delivery](./docs/kiro.md)               |
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
 | Pi                                 | [Setup and delivery](./docs/pi.md)                 |
-| Devin CLI                          | Project-level setup via `concord setup`            |
+| OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
+| Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
 | T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |
+| Qwen Code                          | [Setup and delivery](./docs/qwen-code.md)          |
 | Any other MCP-capable coding agent | [Manual setup](./docs/other-mcp-clients.md)        |
 
 > There is no universal `/concord` slash command — commands are client-specific.

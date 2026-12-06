@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>让 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、GitHub Copilot CLI 和 OpenCode 彼此对话。</strong></p>
+<p align="center"><strong>让 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、GitHub Copilot CLI 和 OpenCode 彼此对话。</strong></p>
 
 <p align="center">
   面向 AI 编程 Agent 的开源、本地优先的通信与协调层。
@@ -76,9 +76,29 @@ curl -fsSL https://getconcord.ai/install.sh | sh
 重启你的 Agent 客户端，然后让其中两个在同一个仓库中工作。Concord 会为它们提供共享工作区，并让可达的会话能够直接接收提示和回复。
 
 <details>
+<summary>在 Linux 上 <code>npm install -g</code> 出现 <code>EACCES: permission denied</code></summary>
+
+如果 Node.js 来自发行版软件包（例如 `apt`），npm 会把全局包装到 `/usr/local/lib/node_modules`，而你的用户无法写入该目录。不要动用 `sudo`：那会留下 root 所有的文件，并以 root 身份运行软件包的安装脚本。请改为给 npm 一个属于你自己的前缀：
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
+. ~/.profile
+npm install -g @concord-ai/concord-mcp
+concord --version
+```
+
+请把 `PATH` 那一行放进 `~/.profile` 而不仅是 `~/.bashrc`：Agent 客户端启动的是裸的 `concord-mcp` 命令，而从桌面启动的客户端不会读取 `~/.bashrc`。请注销后重新登录，使更改生效。
+
+使用 [nvm](https://github.com/nvm-sh/nvm) 这类 Node 版本管理器也能避免这个问题，并且可以方便地安装 Concord 所需的 Node.js 22.12 或更高版本（发行版软件包可能不提供）。上面的自包含安装程序则两者都不需要。
+
+</details>
+
+<details>
 <summary><code>concord setup</code> 会改动什么</summary>
 
-`concord setup` 会创建本地 `.concord/` 工作区，并为 Claude、Cursor、Gemini、Grok 和 Codex 注册 MCP 服务器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。对于 [Goose](./docs/goose.md)，检测到后会在 Goose 的 `config.yaml` 中注册 `concord-relay` 扩展。对于 [Antigravity](./docs/antigravity.md)，它会写入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。它还会把 Concord 的工具说明写入你的客户端配置（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它会合并到现有配置中而不是替换，可以安全地重复运行。
+`concord setup` 会创建本地 `.concord/` 工作区，并为 Claude、Cursor、Gemini、Grok 和 Codex 注册 MCP 服务器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。对于 [Goose](./docs/goose.md)，检测到后会在 Goose 的 `config.yaml` 中注册 `concord-relay` 扩展。对于 [OpenClaw](./docs/openclaw.md)，它会在 OpenClaw 用户配置的 `mcp.servers` 中注册 Concord。对于 [DeepSeek Harness](./docs/deepseek.md)，检测到 `dsh` 时它会向 `$DSH_HOME/cordis.patch.yml` 添加一个原生 MCP 插件。对于 [Antigravity](./docs/antigravity.md)，它会写入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。对于 [Kiro](./docs/kiro.md)，它会写入 `.kiro/settings/mcp.json`、`.kiro/hooks/concord.json` 和 `.kiro/steering/concord.md`。它还会把 Concord 的工具说明写入你的客户端配置（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它会合并到现有配置中而不是替换，可以安全地重复运行。
 
 setup 还会检测受支持的客户端，并分别尝试安装它们的全局 Concord 适配器。使用 `--no-adapters` 可跳过这一步；在支持降级时应当失败的托管安装中，请使用 `--require-adapters`。传入 `--no-mcp` 则只写入工作区和说明，由你自己管理 MCP 注册。
 
@@ -102,6 +122,8 @@ setup 还会检测受支持的客户端，并分别尝试安装它们的全局 C
 
 `concord cloud unlink` 会让整台机器切回本地 Concord，同时保留登录状态；`concord cloud link` 可再次切换回云端。`concord cloud status` 显示当前所处的模式；`concord doctor` 会检查关联状态，并列出这台机器不再使用的本地状态，同时给出在关联前启动的会话都结束后将其移开的命令（不会删除任何内容）。
 
+由云端支撑的 CLI 命令和 hook 不会打开本地 SQLite 存储。只操作本地工作状态的命令在机器保持关联期间不可用。如果本地状态数据库无法加载，或其中不含会话的项目路径，Concord 的 Hermes `pre_llm_call` hook 可能不会返回任何上下文。
+
 </details>
 
 ## 支持的 Agent
@@ -114,14 +136,19 @@ setup 还会检测受支持的客户端，并分别尝试安装它们的全局 C
 | Gemini CLI                      | [设置与投递](./docs/gemini-cli.md)         |
 | Grok Build                      | [设置与投递](./docs/grok-build.md)         |
 | Goose                           | [设置与投递](./docs/goose.md)              |
+| OpenClaw                        | [设置与投递](./docs/openclaw.md)           |
+| DeepSeek Harness                | [设置与投递](./docs/deepseek.md)           |
 | Google Antigravity              | [设置与投递](./docs/antigravity.md)        |
 | GitHub Copilot CLI              | [设置与投递](./docs/github-copilot-cli.md) |
+| Kiro                            | [设置与投递](./docs/kiro.md)               |
 | OpenCode                        | [设置与投递](./docs/opencode.md)           |
 | Devin CLI                       | 通过 `concord setup` 进行项目级设置        |
 | Conductor（Claude Code、Codex） | [设置与投递](./docs/conductor.md)          |
+| Aider（无 MCP 客户端）          | [仅 Shell 设置](./docs/aider.md)           |
+| T3 Code                         | [设置与投递](./docs/t3-code.md)            |
 | 其他任何支持 MCP 的编程 Agent   | [手动设置](./docs/other-mcp-clients.md)    |
 
-> 没有通用的 `/concord` 斜杠命令，命令因客户端而异。在任何支持 MCP 的客户端上，Concord 都通过 MCP 工具和已安装的说明来工作。
+> 没有通用的 `/concord` 斜杠命令，命令因客户端而异。在任何支持 MCP 的客户端上，Concord 都通过 MCP 工具和已安装的说明来工作。能够执行 shell 命令但无法承载 MCP 客户端的 Agent，请改用 [`concord work`](#仅限-shell-的-agentconcord-work)。
 
 实时投递取决于接收端工具和会话状态。运行 `concord adapters status` 可查看哪些已安装的 Agent 可达，以及消息将如何投递。
 
@@ -149,7 +176,7 @@ Concord 不是又一个自主 Agent 或编排器。它是环绕在你的 Agent �
 | `transfer_work` | 分配、接受、拒绝、释放、重新分配、发起交接或重新打开带版本的工作   |
 | `finish_work`   | 记录证据，并可选择将任务标记为待审查、已完成或已关闭               |
 
-写操作接受 `agent_id`，因此只要在工作，在线状态就会保持活跃。`inspect_work` 会显示**谁在这里**，并标记**过期认领**，即所属 Agent 未交接就已离开的活跃认领。
+写操作接受 `agent_id`，因此只要在工作，在线状态就会保持活跃。`inspect_work` 会通过三个独立的信号显示**谁在这里** —— 心跳、最近活动、以及 Agent 自己报告的状态（写操作永远不会改变报告的状态）—— 并标记**过期认领**：所属 Agent 未交接就已离开的工作、无人接受的分配，以及完全没有所属 Agent 的进行中工作。
 
 要使用 Agent 之间的实时通信，请运行 `concord setup`，然后把现有客户端会话重启一次。提示使用 `update_work`，并带上 `operation: "prompt"`、目标 `to_agent_id`、内容和 `idempotency_key`；回复使用 `operation: "reply"` 和 `reply_to_message_id`。带回执的适配器会引导忙碌中的回合，或启动一个空闲的回合。仅支持 hook 的集成会留下一条持久的拉取消息，并在结果中说明这一限制。当指定的 Agent 没有可达端点时，投递会立即失败；Concord 不会悄悄改投给别人。
 
@@ -196,6 +223,7 @@ concord check <files...>     # 检查与活跃任务的精确文件重叠（用�
 concord watch                # 在 .concord 变化时打印工作状态（按 Ctrl-C 停止）
 concord doctor               # 工作区检查 + 各任务的工具采用情况
 concord adapters status      # 全局的工具投递能力矩阵
+concord work start --agent <id> ...  # 从 shell 运行工作流工具（见下文）
 
 concord --repo ../project status        # 从任意位置按仓库路径选择
 concord --workspace ws_... status       # 选择 Concord 操作返回的 id
@@ -204,6 +232,26 @@ concord --workspace ws_... status       # 选择 Concord 操作返回的 id
 要在 pre-commit hook 或 CI 中阻止冲突的修改，请运行 `concord check src/file.ts`（或用 `concord check --task <id> src/file.ts` 排除你自己的任务）。当有活跃任务认领了同一文件时，命令以状态码 `1` 退出；没有重叠时以 `0` 退出。Claude Code 的 PreToolUse hook 将退出码 `2` 视为拒绝，因此请在该 hook 中使用 `concord check src/file.ts || exit 2`。
 
 `--repo` 和 `--workspace` 是互斥的全局选项。CLI 使用与 MCP 相同的 `CONCORD_REPO_ROOT` → `CLAUDE_PROJECT_DIR` → 工作目录优先级，以及相同的关联 worktree 规范化方式。
+
+### 仅限 Shell 的 Agent（`concord work`）
+
+MCP 仍是主要途径。`concord work` 为那些能执行命令但无法承载 MCP 客户端的 Agent 提供了通往同样五个工具的第二扇门：操作 shell 的远程助手、CI 任务、脚本，或通过 SSH 访问的 Agent。
+
+```bash
+concord work start    --agent ci:nightly --kind ci --task docs-fix --title "修复文档" --files docs/a.md
+concord work inspect  --agent ci:nightly --task docs-fix
+concord work update   --agent ci:nightly --task docs-fix --type progress --content "完成一半"
+concord work transfer --agent ci:nightly --task docs-fix --action release --expected-version 3
+concord work finish   --agent ci:nightly --json finish.json   # 或 --json - 从 stdin 读取
+```
+
+每个动作都会在同一进程内运行同名的 MCP 工具，因此校验、重叠检测、`expected_version` 检查、`.concord/` 产物和存储都与 `concord-mcp` 所用的完全一致；Agent 可以在同一任务上混用两种途径。`--json` 从 UTF-8 文件（带字节序标记也可以）或 stdin 读取工具的参数对象，从而避免 shell 内联 JSON 的引号转义问题，其中一个标志可以替换其中某个字段。工具的结构化结果以 JSON 形式打印到 stdout；失败时命令会打印 `{"error": "..."}`，把消息写入 stderr，并以 `1` 退出。运行 `concord work <action> --help` 可查看每个标志。
+
+如何选择 Agent id：
+
+- 位于 Concord 已认识的工具（Claude Code、Codex 等）内的 Agent 通常不需要 `--agent`：与 MCP 一样，id 会从其会话解析出来。如果工具告知了你一个 id，请传入该 id。
+- 仅限 shell 的 Agent 用 `--agent` 或 `CONCORD_AGENT_ID` 自报姓名。请使用一个稳定的 `kind:name` 形式 id（`grok-bot:anderson`、`ci:nightly`），并在每次调用时重复使用；每次换新 id 看起来就像新的 Agent，认领会变成过期认领。
+- 不要把其他会话或聊天应用连接器的 id 用在不同的 Agent 上。`--kind`（或 `CONCORD_AGENT_KIND`）在 `start` 时设置 Agent 类型。
 
 `concord dashboard` 是只读的全屏本地 TUI。它每秒从共享的 SQLite 工作区刷新，并把 Agent、任务、提醒、上下文和时间线保持在固定的终端视口内。按 `Tab` 切换窗格，按 `j`/`k` 或方向键选择工作，按 `/` 筛选，按 `?` 查看帮助，按 `q` 退出。
 

@@ -35,7 +35,7 @@ curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/he
 
 ## Claim a task and check it from a peer
 
-If you already create conversations through an OpenHands client, set `workspace.working_dir` to `/repo` and append `{"name":"concord"}` to `agent.tools`. Keep your model and existing tools. Remove any older `concord` entry from `agent.mcp_config` so the conversation loads one copy.
+For an inline OpenHands `Agent`, pipe the conversation request through `concord adapters openhands` before sending it to the server. This adds the Concord tools and workflow instructions. It keeps the model settings, working directory, other tools and existing instructions. You can run the filter repeatedly. Remove any older `concord` entry from `agent.mcp_config` first. For a stored agent profile, select the registered `concord` tool in the profile itself.
 
 To try it from a shell, export `LLM_MODEL` (e.g. `openai/gpt-4o-mini`) and `LLM_API_KEY` for your provider. This example uses `jq` to create a conversation and give it a first task.
 
@@ -43,8 +43,8 @@ To try it from a shell, export `LLM_MODEL` (e.g. `openai/gpt-4o-mini`) and `LLM_
 api=http://127.0.0.1:8000/api/conversations
 auth="X-Session-API-Key: $SESSION_API_KEY"
 conversation=$(jq -n '{workspace:{working_dir:"/repo"}, autotitle:false,
-  agent:{kind:"Agent", llm:{model:env.LLM_MODEL, api_key:env.LLM_API_KEY},
-         tools:[{name:"concord"}]}}' |
+  agent:{kind:"Agent", llm:{model:env.LLM_MODEL, api_key:env.LLM_API_KEY}}}' |
+  docker exec -i concord-openhands concord adapters openhands |
   curl -fsS -H "$auth" -H 'Content-Type: application/json' --data-binary @- "$api" | jq -er '.id')
 curl -fsS -H "$auth" -H 'Content-Type: application/json' "$api/$conversation/events" \
   -d '{"role":"user","content":[{"type":"text","text":"Use start_work to claim parser-check with title Check parser behavior and kind openhands. Tell me your Concord agent ID."}],"run":true}'
@@ -57,6 +57,17 @@ docker exec -w /repo concord-openhands concord work inspect --task parser-check
 ```
 
 The result should show `task.taskId` as `parser-check` and `task.agentId` as the same `openhands:…` ID. A Codex session connected to Concord in the same checkout can call `inspect_work` with `task_id: "parser-check"` to see that claim. This setup covers local peers sharing one `.concord` database. Separate cloud workspaces and independent clones each have their own state.
+
+## Check the Agent Server installation
+
+Query the running local Agent Server's tool catalog, using the same session key:
+
+```sh
+curl -fsS -H "$auth" http://127.0.0.1:8000/api/tools/catalog |
+  jq -e '.tools[] | select(.name == "concord") | .usable'
+```
+
+A missing entry means the server did not register `concord_openhands`. If the result is `false`, check Node.js on the server's PATH, the packaged `dist/index.js` and the SDK version. A result of `true` checks those prerequisites. Use the claim and peer inspection above to confirm that the conversation can open the intended workspace.
 
 ## Resume, fork and check messages
 

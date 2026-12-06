@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -817,6 +817,39 @@ describe('transcripts written a moment late', () => {
     expect(status(repos, messageId)).toBe('read');
   });
 
+  it('still credits the read when the model entry lands after the old retry budget (#437)', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    registerAgent(repos, 'alpha');
+    registerAgent(repos, 'beta');
+    registerPullEndpoint(repos, 'beta', 'copilot-cli');
+    const messageId = send(repos, 'very late log', 'k1');
+    drainInbox(repos, 'beta', 'copilot-cli', undefined, {
+      session: sessionKey(SESSION),
+      via: 'hook',
+    });
+    const path = transcript([{ type: 'hook.end', output: `[concord from alpha id=${messageId}]` }]);
+    // The model's entry lands on the fifth pause: past the four retries the
+    // scan used to allow, inside the eight it allows now (#437). The injected
+    // pause makes this deterministic - no wall clock, no process spawn.
+    const entry = JSON.stringify({ type: 'assistant.message', content: 'ok' });
+    let pauses = 0;
+    observeHookEvent(
+      repos,
+      'beta',
+      hook({ hook_event_name: 'Stop', transcript_path: path }),
+      undefined,
+      {
+        pause: () => {
+          pauses += 1;
+          if (pauses === 5) appendFileSync(path, `${entry}\n`);
+        },
+      },
+    );
+
+    expect(status(repos, messageId)).toBe('read');
+    expect(pauses).toBe(5);
+  });
+
   it('does not wait when nothing in the log is still waiting on the model', () => {
     const repos = createRepositories(openDatabase(':memory:'));
     registerAgent(repos, 'alpha');
@@ -829,9 +862,19 @@ describe('transcripts written a moment late', () => {
     });
     const path = transcript([{ type: 'assistant.message', content: 'unrelated' }]);
 
-    const started = Date.now();
-    observeHookEvent(repos, 'beta', hook({ hook_event_name: 'Stop', transcript_path: path }));
-    expect(Date.now() - started).toBeLessThan(200);
+    let pauses = 0;
+    observeHookEvent(
+      repos,
+      'beta',
+      hook({ hook_event_name: 'Stop', transcript_path: path }),
+      undefined,
+      {
+        pause: () => {
+          pauses += 1;
+        },
+      },
+    );
+    expect(pauses).toBe(0);
   });
 });
 
