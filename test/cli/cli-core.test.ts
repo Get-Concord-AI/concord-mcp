@@ -84,6 +84,22 @@ describe('runSetup', () => {
     );
   });
 
+  it('lets an explicitly selected nested repository initialize its own store', async () => {
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'concord-parent-')));
+    const nested = join(parent, 'app');
+    const env: NodeJS.ProcessEnv = { CODEX_HOME: mkdtempSync(join(tmpdir(), 'concord-codex-')) };
+    mkdirSync(join(parent, '.concord'));
+    writeFileSync(join(parent, '.concord', 'concord.db'), 'parent store');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+
+    configureCliWorkspace({ repo: 'app' }, parent, env);
+    await runSetup(parent, { env, mcp: false });
+
+    expect(env['CONCORD_REPO_ROOT']).toBe(nested);
+    expect(existsSync(join(nested, '.concord', 'concord.db'))).toBe(true);
+    expect(readFileSync(join(parent, '.concord', 'concord.db'), 'utf8')).toBe('parent store');
+  });
+
   it('leaves the repository gitignore and a customized Concord gitignore untouched', async () => {
     const dir = repoDir();
     const gitignorePath = join(dir, '.gitignore');
@@ -423,6 +439,29 @@ describe('CLI workspace selection', () => {
       repoRoot: selected,
     });
     expect(openContext(elsewhere, env).repoRoot).toBe(selected);
+  });
+
+  it('keeps an explicitly selected store root inside an outer git repository', () => {
+    const outer = repoDir();
+    const selected = join(outer, 'workspace');
+    mkdirSync(join(selected, '.concord'), { recursive: true });
+    openDatabase(join(selected, '.concord', 'concord.db')).close();
+    const nested = join(selected, 'app');
+    mkdirSync(join(nested, '.git'), { recursive: true });
+    const env: NodeJS.ProcessEnv = {};
+
+    const identity = configureCliWorkspace({ repo: selected }, nested, env);
+    expect(identity?.repoRoot).toBe(realpathSync(selected));
+    expect(env['CONCORD_REPO_ROOT']).toBe(realpathSync(selected));
+
+    const context = openContext(nested, env);
+    try {
+      expect(context.repoRoot).toBe(realpathSync(selected));
+      expect(context.store.databasePath).toBe(join(selected, '.concord', 'concord.db'));
+      expect(existsSync(join(nested, '.concord'))).toBe(false);
+    } finally {
+      context.repos.db.close();
+    }
   });
 
   it('selects the MCP workspace id through --workspace', () => {
