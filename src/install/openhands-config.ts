@@ -2,17 +2,23 @@ import { z } from 'zod';
 
 import { upsertBlock } from './block.js';
 import { CONCORD_SERVER_INSTRUCTIONS } from './instructions.js';
+import { jsonObjectSchema, jsonValueSchema } from './json-value.js';
 
 // Only an inline SDK Agent has an explicit tool list we can extend without
 // replacing the default tools of a stored profile or agent_settings.
-const conversationRequest = z.looseObject({
-  agent: z.looseObject({
+const inlineAgent = z
+  .object({
     kind: z.literal('Agent').optional(),
-    tools: z.array(z.looseObject({ name: z.string() })).optional(),
-    mcp_config: z.record(z.string(), z.unknown()).optional(),
-    agent_context: z.looseObject({ system_message_suffix: z.string().nullish() }).nullish(),
-  }),
-});
+    tools: z.array(z.object({ name: z.string() }).catchall(jsonValueSchema)).optional(),
+    mcp_config: jsonObjectSchema.optional(),
+    agent_context: z
+      .object({ system_message_suffix: z.string().nullish() })
+      .catchall(jsonValueSchema)
+      .nullish(),
+  })
+  .catchall(jsonValueSchema);
+
+const conversationRequest = z.object({ agent: inlineAgent }).catchall(jsonValueSchema);
 
 export function configureOpenHandsRequest(input: string): z.output<typeof conversationRequest> {
   let value: unknown;

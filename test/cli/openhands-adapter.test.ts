@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import type { JsonObject } from '../../src/install/json-value.js';
 import { configureOpenHandsRequest } from '../../src/install/openhands-config.js';
 
 describe('OpenHands conversation setup', () => {
@@ -9,11 +10,13 @@ describe('OpenHands conversation setup', () => {
       agent: {
         llm: { model: 'custom', api_key: 'example-only' },
         tools: [{ name: 'other', params: { option: 3 } }],
-        mcp_config: { other: { command: 'other-server' } },
+        mcp_config: { other: { command: 'other-server', args: ['--port', '9000'] } },
         agent_context: { system_message_suffix: 'Keep my instructions.', load_memory: true },
       },
     };
     const result = configureOpenHandsRequest(JSON.stringify(request));
+    expectTypeOf(result).toExtend<JsonObject>();
+    expectTypeOf(result.agent.mcp_config).toExtend<JsonObject | undefined>();
     expect(result).toMatchObject({
       ...request,
       agent: {
