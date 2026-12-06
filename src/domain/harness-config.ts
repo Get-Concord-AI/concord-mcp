@@ -22,6 +22,7 @@ export const harnessNames = [
   'qwen',
   'kiro',
   'deepseek',
+  'pi',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -372,6 +373,24 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'DeepSeek Harness has a native MCP registration. Use a unique CONCORD_AGENT_ID per host and register/drain its durable inbox; idle wake-up is not verified.',
     unsupportedDetail: 'DeepSeek Harness MCP configuration was verified with 0.2.2-rc.1.',
+  },
+  pi: {
+    name: 'pi',
+    executable: 'pi',
+    minimumVersion: [1, 5, 2],
+    defaultCapability: busyPull,
+    monitorCapability: idleInject,
+    monitor: {
+      kind: 'native-monitor',
+      lifecycle: 'persistent',
+      completion: 'native',
+      background: true,
+      verified: true,
+    },
+    installedCapabilities: ['pull', 'inject', 'steer', 'busy', 'idle'],
+    installedDetail:
+      'Pi extension installed. In interactive and RPC sessions the inbox monitor can steer a busy turn or start an idle turn.',
+    unsupportedDetail: 'Concord requires Pi 1.5.2 or newer with built-in MCP enabled.',
   },
 };
 

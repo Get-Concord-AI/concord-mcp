@@ -1,0 +1,10 @@
+{
+  "name": "concord-relay-pi",
+  "private": true,
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./index.js"
+    ]
+  }
+}

@@ -186,12 +186,16 @@ function foreignLinkNote(link: LinkCheck, detail: string): Pick<AdapterReport, '
   };
 }
 
-function statusClaude(env: NodeJS.ProcessEnv, links: LinkContext): AdapterReport {
-  const config = HARNESS_CONFIGS['claude-code'];
+function statusNativeExtension(
+  harness: 'claude-code' | 'pi',
+  env: NodeJS.ProcessEnv,
+  links: LinkContext,
+): AdapterReport {
+  const config = HARNESS_CONFIGS[harness];
   const executable = executablePath(config.executable, env);
-  const link = linkCheck('claude-code', env, links);
+  const link = linkCheck(harness, env, links);
   const broken = brokenLinkReport(
-    'claude-code',
+    harness,
     executable !== undefined,
     config.monitor.kind,
     link,
@@ -206,13 +210,26 @@ function statusClaude(env: NodeJS.ProcessEnv, links: LinkContext): AdapterReport
         detected: true,
         status: 'unsupported_version',
         monitor: config.monitor.kind,
-        capabilities: ['steer', 'busy'],
+        capabilities: harness === 'pi' ? [] : ['steer', 'busy'],
         detail: config.unsupportedDetail,
       };
     }
   }
+  if (harness === 'pi' && (link.health === 'missing' || link.health === 'occupied')) {
+    return {
+      harness,
+      detected: executable !== undefined,
+      status: executable === undefined ? 'not_detected' : 'action_required',
+      monitor: config.monitor.kind,
+      capabilities: [],
+      detail:
+        executable === undefined
+          ? 'Pi was not found on PATH.'
+          : `Pi needs the Concord extension at ${link.target}.`,
+    };
+  }
   return installedLinkReport(
-    'claude-code',
+    harness,
     executable !== undefined,
     config.monitor.kind,
     link,
@@ -623,7 +640,8 @@ export function statusAdapter(
   const links = { moduleUrl, isEphemeral };
   switch (harness) {
     case 'claude-code':
-      return statusClaude(env, links);
+    case 'pi':
+      return statusNativeExtension(harness, env, links);
     case 'codex':
       return statusCodex(env);
     case 'cursor':
@@ -726,6 +744,16 @@ export function installAdapter(
   const executable = executablePath(HARNESS_CONFIGS[harness].executable, env);
   if (executable === undefined) return;
   switch (harness) {
+    case 'pi': {
+      const version = versionTuple(run(executable, ['--version'], env).output);
+      if (version !== undefined && atLeast(version, HARNESS_CONFIGS.pi.minimumVersion)) {
+        const target = linkTarget(harness, env);
+        if (inspectLink(target, undefined).health === 'occupied')
+          throw new Error(`Refusing to replace non-Concord path: ${target}`);
+        requirePackagedLink(moduleUrl, harness, env, isEphemeral);
+      }
+      return;
+    }
     case 'claude-code':
     case 'gemini':
       requirePackagedLink(moduleUrl, harness, env, isEphemeral);
@@ -842,6 +870,7 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   removeOwnedLink(linkTarget('claude-code', env));
   removeOwnedLink(linkTarget('gemini', env));
   removeOwnedLink(linkTarget('cursor', env));
+  removeOwnedLink(linkTarget('pi', env));
   uninstallCursorHooks(env);
   const grok = executablePath('grok', env);
   if (grok !== undefined) run(grok, ['plugin', 'uninstall', 'concord-relay', '--confirm'], env);

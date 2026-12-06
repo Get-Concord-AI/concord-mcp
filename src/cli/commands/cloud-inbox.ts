@@ -210,6 +210,8 @@ export async function watchCloud(
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const name of signals) process.once(name, stopWatching);
+  if (process.connected) process.once('disconnect', stopWatching);
+  if (process.send !== undefined && !process.connected) stopWatching();
   signal?.addEventListener('abort', stopWatching, { once: true });
   if (signal?.aborted === true) stopWatching();
   let agent: CloudAgentRef | undefined;
@@ -233,6 +235,7 @@ export async function watchCloud(
   } finally {
     signal?.removeEventListener('abort', stopWatching);
     for (const name of signals) process.off(name, stopWatching);
+    process.off('disconnect', stopWatching);
     if (!replaced()) {
       updateAgentState(runtime, agentKey, { watchingUntil: undefined });
       if (agent !== undefined) await releaseReceiver(runtime, agent).catch(() => undefined);

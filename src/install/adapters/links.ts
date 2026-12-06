@@ -45,11 +45,12 @@ const LINKED_ADAPTERS = {
   'claude-code': ['plugin', 'concord-relay'],
   gemini: ['plugin', 'gemini', 'concord-relay'],
   cursor: ['plugin', 'cursor', 'concord-relay'],
+  pi: ['plugin', 'pi', 'concord-relay'],
 } as const satisfies Partial<Record<HarnessName, readonly string[]>>;
 
 export type LinkedHarness = keyof typeof LINKED_ADAPTERS;
 
-const LINKED_HARNESSES: readonly LinkedHarness[] = ['claude-code', 'gemini', 'cursor'];
+const LINKED_HARNESSES: readonly LinkedHarness[] = ['claude-code', 'gemini', 'cursor', 'pi'];
 
 const EPHEMERAL_ROOTS = ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
 
@@ -61,8 +62,17 @@ export function cursorTarget(env: NodeJS.ProcessEnv): string {
   return join(userHome(env), '.cursor', 'extensions', 'get-concord-ai.concord-relay');
 }
 
+export function piAgentDir(env: NodeJS.ProcessEnv): string {
+  const configured = env['PI_CODING_AGENT_DIR'];
+  if (!configured) return join(userHome(env), '.pi', 'agent');
+  if (configured === '~') return userHome(env);
+  if (/^~[/\\\\]/u.test(configured)) return join(userHome(env), configured.slice(2));
+  return resolve(configured);
+}
+
 export function linkTarget(harness: LinkedHarness, env: NodeJS.ProcessEnv): string {
   if (harness === 'claude-code') return claudeSkillsPluginPath(env);
+  if (harness === 'pi') return join(piAgentDir(env), 'extensions', 'concord-relay');
   return harness === 'gemini' ? geminiTarget(env) : cursorTarget(env);
 }
 

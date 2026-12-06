@@ -241,6 +241,7 @@ export async function watchInbox(
       if (finished) return;
       finished = true;
       if (timer !== undefined) clearTimeout(timer);
+      process.off('disconnect', stopWatching);
       process.off('SIGINT', stopWatching);
       process.off('SIGTERM', stopWatching);
       try {
@@ -286,7 +287,11 @@ export async function watchInbox(
     }
     process.once('SIGINT', stopWatching);
     process.once('SIGTERM', stopWatching);
-    poll();
+    if (process.send !== undefined && !process.connected) stopWatching();
+    else {
+      if (process.send !== undefined) process.once('disconnect', stopWatching);
+      poll();
+    }
   });
 }
 
