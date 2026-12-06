@@ -20,6 +20,7 @@ import { openContext } from '../../src/cli/context.js';
 import { configureCliWorkspace } from '../../src/cli/workspace-options.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { monitorCapabilityFor } from '../../src/domain/delivery.js';
+import { agentIdForSession } from '../../src/domain/identity.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { handleClaimWork } from '../../src/tools/claim-work.js';
 import { handleRegisterAgent } from '../../src/tools/register-agent.js';
@@ -325,6 +326,22 @@ describe('Antigravity hook handlers', () => {
   });
 
   describe('handleAntigravityPreInvocation', () => {
+    it('refreshes the client binding when a resumed conversation invokes the model', () => {
+      const beforePayload = JSON.stringify({ conversationId: 'conv-before-resume' });
+      const resumedPayload = JSON.stringify({ conversationId: 'conv-after-resume' });
+      const client = [{ pid: 621, name: 'antigravity' }];
+      handleAntigravitySessionStart(repos, beforePayload, process.cwd(), client);
+
+      const beforeId = agentIdForSession('antigravity', 'conv-before-resume');
+      const resumedId = agentIdForSession('antigravity', 'conv-after-resume');
+      expect(repos.sessionBindings.forClientPid(621)?.agentId).toBe(beforeId);
+
+      handleAntigravityPreInvocation(repos, resumedPayload, process.cwd(), client);
+
+      expect(repos.sessionBindings.forClientPid(621)?.agentId).toBe(resumedId);
+      expect(repos.sessionBindings.forClientPid(621)?.kind).toBe('antigravity');
+    });
+
     it('asks for the idle monitor on the first model call while none is watching', () => {
       const payload = JSON.stringify({ conversationId: 'conv-test-123', invocationNum: 0 });
       const start = handleAntigravitySessionStart(repos, payload);
