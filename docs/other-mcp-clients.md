@@ -126,11 +126,17 @@ than copying the VS Code wrapper into it.
 
 The workflow tools share durable state, but there is no live push delivery
 without a supported harness adapter. An idle agent is not woken merely because
-another agent sent it a message.
+another agent sent it a message; the message remains queued until the agent
+checks its inbox.
 
 `inspect_work` with the session's `agent_id` shows its communication inbox/outbox.
-It is read-only: it does not register a receiving endpoint or acknowledge pending
-messages. Inspecting a message alone is not enough to reply to it.
+It does not register a receiving endpoint. For a session Concord can identify,
+inspecting its own inbox can acknowledge pending messages as delivered/read; merely
+naming an `agent_id` does not create read evidence. The structured MCP response
+contains message bodies and IDs, while clients that display only the text summary
+may show counts without the message content. An explicit `update_work` reply is
+still needed to respond to a message. See [PR #408](https://github.com/Get-Concord-AI/concord-mcp/pull/408)
+for the proposed text-response improvement.
 
 For peer prompts and replies, the client also needs terminal access. From the
 same repository, register a pull inbox using exactly the `CONCORD_AGENT_ID` set
