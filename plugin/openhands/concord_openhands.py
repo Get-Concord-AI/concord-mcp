@@ -24,8 +24,8 @@ class ConcordToolSet(ToolDefinition):
     name = "concord"
     catalog_description = "Coordinate work with agents in the same repository."
 
-    @classmethod
-    def create(cls, conv_state: ConversationState) -> list[ToolDefinition]:
+    @staticmethod
+    def _server_command() -> tuple[str, Path]:
         if not callable(getattr(MCPToolExecutor, "_mask_observation", None)):
             raise RuntimeError(
                 "Concord requires an OpenHands SDK with MCPToolExecutor._mask_observation "
@@ -38,6 +38,22 @@ class ConcordToolSet(ToolDefinition):
         if not node:
             raise FileNotFoundError("Install Node.js on the OpenHands Agent Server.")
         entry = Path(__file__).resolve().parents[2] / "dist" / "index.js"
+        if not entry.is_file():
+            raise FileNotFoundError(f"The packaged Concord server is missing: {entry}")
+        return node, entry
+
+    @classmethod
+    def is_usable(cls) -> bool:
+        """Report package readiness in the local Agent Server's native tool catalog."""
+        try:
+            cls._server_command()
+        except (FileNotFoundError, RuntimeError):
+            return False
+        return True
+
+    @classmethod
+    def create(cls, conv_state: ConversationState) -> list[ToolDefinition]:
+        node, entry = cls._server_command()
         workspace = str(Path(conv_state.workspace.working_dir).resolve())
         server = MCPServer(
             command=node,
