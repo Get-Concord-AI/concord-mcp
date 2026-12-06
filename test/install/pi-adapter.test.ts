@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -100,6 +101,17 @@ describe('Pi session adapter', () => {
       });
     }
   });
+
+  it.each(['tui', 'rpc'])(
+    'forwards only the active %s watcher with the bundled runtime',
+    (mode) => {
+      const fixture = fileURLToPath(new URL('../plugin/fixtures/pi-live.mjs', import.meta.url));
+      execFileSync(process.execPath, [fixture, home, mode], {
+        env: { ...process.env, PATH: '' },
+        timeout: 10_000,
+      });
+    },
+  );
 
   it('binds only a tagged Pi server to the current Pi session', () => {
     const binding = { CONCORD_PI_SESSION_ID: 'session-a' };

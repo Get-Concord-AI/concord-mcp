@@ -1,10 +1,15 @@
 import { spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const dist = resolve(dirname(realpathSync(fileURLToPath(import.meta.url))), '../../../dist');
+
+// install.sh ships a matching Node alongside lib; the launcher does not put it on PATH.
+const node = existsSync(resolve(dist, '../standalone.json'))
+  ? resolve(dist, '../../node/bin/node')
+  : 'node';
 
 export default function concord(pi) {
   let watcher;
@@ -32,7 +37,7 @@ export default function concord(pi) {
       CONCORD_PI_SESSION_ID: sessionId,
     };
     pi.registerMcpServer('concord', {
-      command: 'node',
+      command: node,
       args: [resolve(dist, 'index.js')],
       cwd: ctx.cwd,
       env,
@@ -40,7 +45,7 @@ export default function concord(pi) {
     });
     if (ctx.mode !== 'tui' && ctx.mode !== 'rpc') return;
     const child = spawn(
-      'node',
+      node,
       [resolve(dist, 'cli/index.js'), 'inbox', 'watch', '--provider', 'pi'],
       {
         cwd: ctx.cwd,
