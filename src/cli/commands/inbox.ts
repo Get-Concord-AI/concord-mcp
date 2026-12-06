@@ -6,6 +6,7 @@ import type { Command } from '@commander-js/extra-typings';
 import { resolveRepoRoot, workspaceIdForRoot } from '../../config/paths.js';
 import { CONCORD_GLOBAL_INSTRUCTIONS } from '../../install/instructions.js';
 import type { ClaimOptions, Repositories } from '../../db/index.js';
+import { isSqliteBusy } from '../../db/sqlite-errors.js';
 import {
   capabilityFor,
   effectiveEndpointCapabilities,
@@ -203,11 +204,7 @@ export function currentSession(provider: string, hookPayload: string | undefined
   return raw === undefined ? null : sessionKey(raw);
 }
 
-export function isSqliteBusy(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code: unknown = Reflect.get(error, 'code');
-  return typeof code === 'string' && code.startsWith('SQLITE_BUSY');
-}
+export { isSqliteBusy };
 
 export interface WatchOptions {
   /** Hook payload naming the session, when the watcher runs as a hook. */
