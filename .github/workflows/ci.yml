@@ -35,7 +35,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # ESLint requires Node ^22.13.0, so the 22.12.x floor skips lint.
       - name: Lint
+        if: matrix.node != '22.12.x'
         run: pnpm lint
 
       - name: Format check
