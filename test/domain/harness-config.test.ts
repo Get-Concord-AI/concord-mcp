@@ -13,6 +13,11 @@ describe('harness configuration', () => {
     expect(configuredMonitorCapabilityFor('deepseek').reach).toEqual(['busy']);
     expect(HARNESS_CONFIGS.deepseek.monitor).toMatchObject({ background: false, verified: false });
   });
+  it('keeps Junie inbox delivery busy-only until a monitor is verified', () => {
+    expect(HARNESS_CONFIGS.junie.defaultCapability.reach).toEqual(['busy']);
+    expect(configuredMonitorCapabilityFor('junie').reach).toEqual(['busy']);
+    expect(HARNESS_CONFIGS.junie.monitor).toMatchObject({ background: false, verified: false });
+  });
   it('defines every supported harness in one catalog', () => {
     expect(Object.keys(HARNESS_CONFIGS)).toEqual(harnessNames);
   });

@@ -17,6 +17,7 @@ const JSON_TARGETS: readonly string[] = [
   join('.agents', 'mcp_config.json'),
   join('.github', 'mcp.json'),
   join('.kiro', 'settings', 'mcp.json'),
+  join('.junie', 'mcp', 'mcp.json'),
 ];
 /** The variable that names the client an MCP server runs in. */
 export const AGENT_KIND_ENV = 'CONCORD_AGENT_KIND';
@@ -43,6 +44,7 @@ const PINNED_KINDS: ReadonlyMap<string, string> = new Map([
   [join('.github', 'mcp.json'), 'copilot-cli'],
   [join('.qwen', 'settings.json'), 'qwen'],
   [join('.kiro', 'settings', 'mcp.json'), 'kiro'],
+  [join('.junie', 'mcp', 'mcp.json'), 'junie'],
 ]);
 const GEMINI_CONFIG_PATH = join('.gemini', 'settings.json');
 const GROK_CONFIG_PATH = join('.grok', 'config.toml');
@@ -386,8 +388,8 @@ function writeGeminiConfig(repoRoot: string): string {
 
 /**
  * Register Concord in every project-scoped client config under `repoRoot`:
- * Claude Code, Cursor, Antigravity, Copilot CLI, Kiro, Gemini CLI, and Grok
- * Build.
+ * Claude Code, Cursor, Antigravity, Copilot CLI, Kiro, Junie, Gemini CLI, and
+ * Grok Build.
  * Codex uses its user-scoped TOML installer because that harness does not
  * expose a project MCP file.
  */

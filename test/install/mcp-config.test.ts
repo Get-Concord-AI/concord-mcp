@@ -95,6 +95,7 @@ describe('installMcpConfigs', () => {
       join('.agents', 'mcp_config.json'),
       join('.github', 'mcp.json'),
       join('.kiro', 'settings', 'mcp.json'),
+      join('.junie', 'mcp', 'mcp.json'),
       join('.qwen', 'settings.json'),
       join('.gemini', 'settings.json'),
       join('.grok', 'config.toml'),
@@ -117,6 +118,7 @@ describe('installMcpConfigs', () => {
         .CONCORD_AGENT_KIND;
     expect(pinnedKind(join('.agents', 'mcp_config.json'))).toBe('antigravity');
     expect(pinnedKind(join('.github', 'mcp.json'))).toBe('copilot-cli');
+    expect(pinnedKind(join('.junie', 'mcp', 'mcp.json'))).toBe('junie');
     // Read by more than one harness, so each resolves its own session instead.
     expect(pinnedKind('.mcp.json')).toBeUndefined();
     const gemini = z
@@ -613,5 +615,30 @@ describe('Qwen Code registration', () => {
     expect(settings.theme).toBe('dark');
     expect(settings.mcpServers.other.command).toBe('other-server');
     expect(settings.mcpServers.concord.env.CONCORD_AGENT_KIND).toBe('qwen');
+  });
+});
+
+describe('Junie registration', () => {
+  it('keeps existing servers, pins the junie agent kind, and reruns unchanged', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-junie-'));
+    const configPath = join(root, '.junie', 'mcp', 'mcp.json');
+    mkdirSync(join(root, '.junie', 'mcp'), { recursive: true });
+    writeFileSync(configPath, '{"mcpServers":{"other":{"command":"other-server"}}}\n');
+
+    installMcpConfigs(root);
+    const first = readFileSync(configPath, 'utf8');
+    installMcpConfigs(root);
+    expect(readFileSync(configPath, 'utf8')).toBe(first);
+
+    const config = z
+      .object({
+        mcpServers: z.object({
+          other: z.object({ command: z.string() }),
+          concord: z.object({ env: z.object({ CONCORD_AGENT_KIND: z.string() }) }),
+        }),
+      })
+      .parse(JSON.parse(first));
+    expect(config.mcpServers.other.command).toBe('other-server');
+    expect(config.mcpServers.concord.env.CONCORD_AGENT_KIND).toBe('junie');
   });
 });

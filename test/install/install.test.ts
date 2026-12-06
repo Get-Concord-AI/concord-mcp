@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -48,6 +48,7 @@ describe('installConcord', () => {
       join('.github', 'copilot-instructions.md'),
       join('.agents', 'rules', 'concord.md'),
       join('.kiro', 'steering', 'concord.md'),
+      join('.junie', 'AGENTS.md'),
     ]);
     for (const relPath of written) {
       expect(existsSync(join(root, relPath))).toBe(true);
@@ -110,5 +111,23 @@ describe('installConcord', () => {
     expect(first).toContain('# Existing project rules');
     expect(first).toContain('start_work');
     expect(second).toBe(first);
+  });
+
+  it('carries existing Junie rules into .junie/AGENTS.md when creating it', () => {
+    // Junie stops reading the root AGENTS.md and .junie/playbook.md once
+    // .junie/AGENTS.md exists, so creating it must not hide those rules.
+    const root = mkdtempSync(join(tmpdir(), 'concord-install-'));
+    writeFileSync(join(root, 'AGENTS.md'), '# Root rules\nROOT-RULE\n');
+    mkdirSync(join(root, '.junie'), { recursive: true });
+    writeFileSync(join(root, '.junie', 'playbook.md'), '# Playbook\nPLAYBOOK-RULE\n');
+
+    installConcord(root);
+    const junie = readFileSync(join(root, '.junie', 'AGENTS.md'), 'utf8');
+    expect(junie).toContain('ROOT-RULE');
+    expect(junie).toContain('PLAYBOOK-RULE');
+    expect(junie).toContain('start_work');
+
+    installConcord(root);
+    expect(readFileSync(join(root, '.junie', 'AGENTS.md'), 'utf8')).toBe(junie);
   });
 });

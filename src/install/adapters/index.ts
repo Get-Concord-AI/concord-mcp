@@ -5,6 +5,7 @@ import { installOpenclawMcpConfig, uninstallOpenclawConfig } from '../openclaw-c
 import { installHermes, statusHermes } from './hermes.js';
 import { statusKiro } from './kiro.js';
 import { statusQwen } from './qwen.js';
+import { statusJunie } from './junie.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
 import {
@@ -658,6 +659,8 @@ export function statusAdapter(
       return statusKiro(kiroExecutablePath(env), repoRoot, env);
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
+    case 'junie':
+      return statusJunie(executablePath(HARNESS_CONFIGS.junie.executable, env), repoRoot, env);
   }
 }
 

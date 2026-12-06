@@ -135,6 +135,31 @@ describe('applyGlobalMode', () => {
     expect(remaining).not.toContain('concord hook kiro-');
   });
 
+  it('installs and removes Junie user MCP config and instructions', () => {
+    const env = machine(['junie']);
+    const on = applyGlobalMode(env, true);
+    expect(on.registrations).toEqual(['junie']);
+    expect(read(join(env.HOME, '.junie', 'mcp', 'mcp.json'))).toContain('concord-mcp');
+    expect(read(join(env.HOME, '.junie', 'mcp', 'mcp.json'))).toContain(
+      '"CONCORD_AGENT_KIND": "junie"',
+    );
+    expect(read(join(env.HOME, '.junie', 'AGENTS.md'))).toContain('start_work');
+    const off = applyGlobalMode(env, false, { registrations: on.registrations });
+    expect(off.registrations).toEqual([]);
+    expect(existsSync(join(env.HOME, '.junie', 'AGENTS.md'))).toBe(false);
+    expect(read(join(env.HOME, '.junie', 'mcp', 'mcp.json'))).not.toContain('concord-mcp');
+  });
+
+  it('installs Junie user files for the IDE plugin without the CLI on PATH', () => {
+    // The Junie IDE plugin keeps its config in ~/.junie and needs no CLI.
+    const env = machine([]);
+    mkdirSync(join(env.HOME, '.junie'), { recursive: true });
+    const on = applyGlobalMode(env, true);
+    expect(on.registrations).toContain('junie');
+    expect(read(join(env.HOME, '.junie', 'mcp', 'mcp.json'))).toContain('concord-mcp');
+    expect(read(join(env.HOME, '.junie', 'AGENTS.md'))).toContain('start_work');
+  });
+
   it('registers and instructs each installed harness, then removes only its own additions', () => {
     const env = machine();
     mkdirSync(join(env.HOME, '.claude'));

@@ -100,6 +100,11 @@ function isKiroDetected(env: NodeJS.ProcessEnv): boolean {
   return kiroExecutablePath(env) !== undefined || existsSync(kiroHome(env));
 }
 
+/** Junie's CLI or an existing `~/.junie` directory (the IDE plugin creates it). */
+function isJunieDetected(env: NodeJS.ProcessEnv): boolean {
+  return executablePath('junie', env) !== undefined || existsSync(join(userHome(env), '.junie'));
+}
+
 function instructionFile(
   executable: string,
   path: (env: NodeJS.ProcessEnv) => string,
@@ -132,6 +137,7 @@ const USER_FILES: readonly UserFile[] = [
   instructionFile('gemini', (env) => join(userHome(env), '.gemini', 'GEMINI.md')),
   instructionFile('goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
   instructionFile('dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
+  instructionFile('junie', (env) => join(userHome(env), '.junie', 'AGENTS.md'), undefined, isJunieDetected),
   instructionFile('copilot', (env) => join(copilotHome(env), 'copilot-instructions.md')),
   instructionFile(
     'agy',
@@ -204,6 +210,13 @@ const USER_FILES: readonly UserFile[] = [
     registration: { id: 'kiro', present: hasMcpServer },
     path: kiroUserMcpPath,
     install: (existing) => upsertMcpServer(existing, undefined, agentKindEnv('kiro')),
+    uninstall: removeMcpServer,
+  },
+  {
+    isDetected: isJunieDetected,
+    registration: { id: 'junie', present: hasMcpServer },
+    path: (env) => join(userHome(env), '.junie', 'mcp', 'mcp.json'),
+    install: (existing) => upsertMcpServer(existing, undefined, agentKindEnv('junie')),
     uninstall: removeMcpServer,
   },
 ];

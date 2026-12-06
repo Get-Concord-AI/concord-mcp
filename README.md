@@ -124,7 +124,9 @@ For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
 [Kiro](./docs/kiro.md), it writes `.kiro/settings/mcp.json`,
-`.kiro/hooks/concord.json`, and `.kiro/steering/concord.md`. It also writes
+`.kiro/hooks/concord.json`, and `.kiro/steering/concord.md`. For
+[Junie](./docs/junie.md), it writes `.junie/mcp/mcp.json` and
+`.junie/AGENTS.md`. It also writes
 Concord's tool instructions into your client configs (`CLAUDE.md`, `AGENTS.md`,
 `.codex/`, `.cursor/rules/`). It merges into existing config rather than replacing
 it and is safe to re-run.
@@ -208,6 +210,7 @@ path.
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
 | T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |
 | Qwen Code                          | [Setup and delivery](./docs/qwen-code.md)          |
+| JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |
 | Any other MCP-capable coding agent | [Manual setup](./docs/other-mcp-clients.md)        |
 
 > There is no universal `/concord` slash command — commands are client-specific.
