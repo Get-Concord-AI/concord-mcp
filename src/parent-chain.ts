@@ -18,6 +18,8 @@ const windowsProcessRow = z.object({
   Name: z.string(),
 });
 
+const WINDOWS_PROCESS_TABLE_TIMEOUT_MS = 2000;
+
 /**
  * The full Windows process table from a single powershell spawn — one WMI
  * roundtrip total. Walking per level used to spawn powershell once per
@@ -39,7 +41,7 @@ function windowsProcessTable():
       ],
       {
         encoding: 'utf8',
-        timeout: 10000,
+        timeout: WINDOWS_PROCESS_TABLE_TIMEOUT_MS,
         stdio: ['ignore', 'pipe', 'ignore'],
         maxBuffer: 8 * 1024 * 1024,
       },

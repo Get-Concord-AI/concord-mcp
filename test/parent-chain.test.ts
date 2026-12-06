@@ -53,6 +53,18 @@ describe('ancestorChain on win32', () => {
     ]);
   });
 
+  it('bounds the Windows table lookup below the installed hook timeout', () => {
+    onWindows(table(ROWS));
+
+    ancestorChain(4, 100);
+
+    expect(execFileSync).toHaveBeenCalledWith(
+      'powershell.exe',
+      expect.any(Array),
+      expect.objectContaining({ timeout: 2000 }),
+    );
+  });
+
   it('stops after the ancestor stopAfter names', () => {
     onWindows(table(ROWS));
 
