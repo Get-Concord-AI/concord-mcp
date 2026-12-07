@@ -386,12 +386,7 @@ function observeRead(
     if (remaining.length > 0) {
       read.push(
         ...repos.agentMessages
-          .markRead(
-            agentId,
-            session,
-            readFromTranscript(texts, remaining, scan),
-            'transcript',
-          )
+          .markRead(agentId, session, readFromTranscript(texts, remaining, scan), 'transcript')
           .map((message) => message.messageId),
       );
     }
