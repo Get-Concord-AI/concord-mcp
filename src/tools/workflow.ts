@@ -15,6 +15,15 @@ import {
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { liveSession } from './live-session.js';
+import {
+  callFieldsFromArgs,
+  callTask,
+  errorMessage,
+  eventsForTask,
+  recordFailedCall,
+  withRecordedEvents,
+  type CallTask,
+} from './recorded-events.js';
 import { recordTaskTransition, taskFlowId } from '../telemetry/task-transitions.js';
 import type { TelemetryRecorder } from '../telemetry/events.js';
 import type { WorkspaceContext } from '../workspaces/manager.js';
@@ -452,6 +461,42 @@ export function registerWorkflowTools(
     isError?: boolean;
   }
   const warnedInactiveReceivers = new Set<string>();
+  // Each call's failure trace is pinned to the workspace the call selects - the
+  // pinning update_work applies to its writes (the synchronous tools cannot
+  // drift: no await between their select and their writes). The active
+  // workspace may change while a call awaits, and a failure event must not
+  // follow it.
+  const withEventRecording = withRecordedEvents(
+    (fields) => {
+      const workspace = selectToolWorkspace(selectWorkspace, fields.workspaceId);
+      const callRepos = workspace?.repos ?? repos;
+      let task: CallTask | null;
+      try {
+        task = callTask(callRepos, fields);
+      } catch {
+        // The workspace is pinned and stays so even when the task lookup fails:
+        // degrading the id to the args must not move the event into whichever
+        // store happens to be active.
+        task = null;
+      }
+      return {
+        events: eventsForTask(callRepos, task),
+        taskId: task?.taskId ?? fields.taskId,
+        notify: () => {
+          onWrite?.(workspace);
+        },
+      };
+    },
+    // A workspace that cannot be resolved has no store of its own: record into
+    // the server's own events, where the handler's selection error is headed.
+    // Resolved at dispatch, because the active workspace moves between calls.
+    () => ({
+      events: repos.events,
+      notify: () => {
+        onWrite?.();
+      },
+    }),
+  );
   let updateNoticeShown = false;
   let adapterNoticeShown = false;
 
@@ -583,7 +628,7 @@ export function registerWorkflowTools(
         'when needed, claim the declared scope, and return actionable overlap warnings.',
       inputSchema: startWorkInputShape,
     },
-    (args, extra) => {
+    withEventRecording('start_work', (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const requestSession = sessionForRequest(repos, requestMeta);
@@ -637,7 +682,7 @@ export function registerWorkflowTools(
         repos,
         requestMeta,
       );
-    },
+    }),
   );
 
   server.registerTool(
@@ -656,12 +701,12 @@ export function registerWorkflowTools(
         openWorldHint: false,
       },
     },
-    (args, extra) => {
+    withEventRecording('inspect_work', (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleInspectWork(repos, args, sessionForRequest(repos, requestMeta)?.agentId);
       return withSessionAdvisories(inspectWorkResponse(result, workspace), repos, requestMeta);
-    },
+    }),
   );
 
   server.registerTool(
@@ -672,7 +717,7 @@ export function registerWorkflowTools(
         'Record task context or deliver a live prompt/reply to another promptable workspace agent.',
       inputSchema: updateWorkInputShape,
     },
-    async (args, extra) => {
+    withEventRecording('update_work', async (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       // Delivery awaits, and the client's folder may become the active workspace meanwhile:
@@ -681,15 +726,10 @@ export function registerWorkflowTools(
       const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
         withSessionAdvisories(result, callRepos, requestMeta);
       const telemetryWorkspaceRoot = workspace?.repoRoot;
-      const messageTaskId =
-        args.task_id ??
-        (args.operation === 'reply' && args.reply_to_message_id !== undefined
-          ? callRepos.agentMessages.get(args.reply_to_message_id)?.taskId
-          : undefined);
+      const messageTask = callTask(callRepos, callFieldsFromArgs(args));
+      const messageTaskId = messageTask?.taskId ?? null;
       const messageTaskFlowId =
-        messageTaskId === undefined || messageTaskId === null
-          ? null
-          : (taskFlowId(telemetry, messageTaskId) ?? null);
+        messageTaskId === null ? null : (taskFlowId(telemetry, messageTaskId) ?? null);
       try {
         const result = await handleUpdateWork(
           callRepos,
@@ -779,22 +819,8 @@ export function registerWorkflowTools(
           },
         });
       } catch (error) {
-        onWrite?.(workspace);
         if (error instanceof AgentMessageDeliveryError) {
-          telemetry?.recordEvent(
-            {
-              event_type: 'message_delivery',
-              task_flow_id: messageTaskFlowId,
-              message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
-              stage: 'send',
-              result: 'failed',
-              delivery_mode: null,
-              error_code: error.code,
-              latency_ms: null,
-            },
-            telemetryWorkspaceRoot,
-          );
-          return withCallAdvisories({
+          const response = {
             isError: true,
             content: [
               {
@@ -809,11 +835,56 @@ export function registerWorkflowTools(
               status: 'failed',
               error_code: error.code,
             },
-          });
+          } satisfies WorkflowToolResponse;
+          // The trail first: recording is the one step that must happen. This
+          // branch returns a failure instead of throwing, so the dispatch wrapper
+          // never sees it and records nothing here - one failure, one event. The
+          // notification rides the recording so the failure notifies exactly
+          // once, guarded so nothing here can replace the caller's real error.
+          try {
+            recordFailedCall(
+              {
+                events: eventsForTask(callRepos, messageTask),
+                taskId: messageTaskId,
+                notify: () => {
+                  onWrite?.(workspace);
+                },
+              },
+              'update_work',
+              messageTaskId,
+              errorMessage(error),
+            );
+          } catch {
+            // Resolving the task's own store can fail too - a locked database
+            // refuses even the statement preparation. The caller is still owed
+            // the delivery error it is about to receive, never an artifact of
+            // the recording.
+          }
+          try {
+            telemetry?.recordEvent(
+              {
+                event_type: 'message_delivery',
+                task_flow_id: messageTaskFlowId,
+                message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
+                stage: 'send',
+                result: 'failed',
+                delivery_mode: null,
+                error_code: error.code,
+                latency_ms: null,
+              },
+              telemetryWorkspaceRoot,
+            );
+            return withCallAdvisories(response);
+          } catch {
+            // Telemetry and advisories are decoration over the response already
+            // built: a failing read must not cost the caller the failure it is
+            // owed, nor the trail a second event.
+            return response;
+          }
         }
         throw error;
       }
-    },
+    }),
   );
 
   server.registerTool(
@@ -825,7 +896,7 @@ export function registerWorkflowTools(
         'offer an evidence-bearing handoff, or reopen terminal work.',
       inputSchema: transferWorkInputShape,
     },
-    (args, extra) => {
+    withEventRecording('transfer_work', (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
@@ -852,7 +923,7 @@ export function registerWorkflowTools(
         repos,
         requestMeta,
       );
-    },
+    }),
   );
 
   server.registerTool(
@@ -864,7 +935,7 @@ export function registerWorkflowTools(
         'review-ready, or close it with a complete/closed outcome.',
       inputSchema: finishWorkInputShape,
     },
-    (args, extra) => {
+    withEventRecording('finish_work', (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleFinishWork(repos, withActor(repos, args, requestMeta));
@@ -913,6 +984,6 @@ export function registerWorkflowTools(
         repos,
         requestMeta,
       );
-    },
+    }),
   );
 }

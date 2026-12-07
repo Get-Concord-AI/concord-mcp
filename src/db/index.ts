@@ -35,6 +35,7 @@ export { createTaskRepository } from './repositories/tasks.js';
 export type { NewHandoff, HandoffRepository } from './repositories/handoffs.js';
 export type { NewReview, ReviewRepository } from './repositories/reviews.js';
 export type { NewTaskUpdate, TaskUpdateRepository } from './repositories/task-updates.js';
+export { createEventRepository } from './repositories/events.js';
 export type { NewEvent, EventRepository } from './repositories/events.js';
 export type {
   NewOwnershipEvent,
