@@ -19,14 +19,7 @@ import { grokMonitorNudge } from '../../domain/grok-monitor.js';
 import { harnessConfigFor } from '../../domain/harness-config.js';
 import { hookSessionId, resolveSessionId } from '../../domain/identity.js';
 import { sessionKey } from '../../domain/receipts.js';
-import {
-  renderGeminiAfterAgent,
-  renderGeminiAfterTool,
-  renderHookPayload,
-  renderMonitorLines,
-  toDeliverable,
-  type DeliverableMessage,
-} from '../../domain/pull-inbox.js';
+import { toDeliverable, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import type { TelemetryRecorder } from '../../telemetry/events.js';
 import { resolveAgentId, resolveInboxOwner } from '../agent-identity.js';
@@ -35,6 +28,13 @@ import { resolveStore } from '../../workspaces/store.js';
 import { launchDetachedConcord } from '../detached-host.js';
 import { codexThreadHostable } from '../embedding-host.js';
 import { eventName, isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
+import {
+  DRAIN_FORMATS,
+  HOOK_FORMATS,
+  reportCloudFailure,
+  writeMessages,
+  writeMonitorNudge,
+} from './inbox-output.js';
 import {
   claimWaiter,
   defaultWaiterDir,
@@ -419,60 +419,6 @@ function recordDeliveredMessages(
       latency_ms: message.deliveryLatencyMs,
     });
   }
-}
-
-/** Drain formats a hook prints, as opposed to a monitor or a script. */
-const HOOK_FORMATS: readonly string[] = [
-  'post-tool-use',
-  'stop',
-  'pre-tool-use',
-  'gemini-after-tool',
-  'gemini-after-agent',
-];
-
-const DRAIN_FORMATS: readonly string[] = [
-  'json',
-  'monitor',
-  'gemini-after-tool',
-  'gemini-after-agent',
-  'post-tool-use',
-  'stop',
-  'pre-tool-use',
-];
-
-/** Writes drained messages in a hook's or a monitor's format. */
-function writeMessages(format: string, messages: readonly DeliverableMessage[]): void {
-  if (format === 'json') {
-    process.stdout.write(`${JSON.stringify(messages)}\n`);
-    return;
-  }
-  if (format === 'monitor') {
-    for (const line of renderMonitorLines(messages)) process.stdout.write(`${line}\n`);
-    return;
-  }
-  if (format === 'gemini-after-tool') {
-    process.stdout.write(renderGeminiAfterTool(messages));
-    return;
-  }
-  if (format === 'gemini-after-agent') {
-    process.stdout.write(renderGeminiAfterAgent(messages));
-    return;
-  }
-  if (format === 'post-tool-use' || format === 'stop' || format === 'pre-tool-use') {
-    process.stdout.write(renderHookPayload(format, messages));
-    return;
-  }
-  throw new Error(`Unknown --format: ${format}`);
-}
-
-/** Keeps a Grok turn open once so the agent starts the monitor its plugin cannot. */
-function writeMonitorNudge(reason: string): void {
-  process.stdout.write(JSON.stringify({ decision: 'block', reason }));
-}
-
-/** A cloud failure in a hook: said once on stderr, never failing the session's turn. */
-function reportCloudFailure(detail: string): void {
-  process.stderr.write(`Concord Cloud could not be reached: ${detail}\n`);
 }
 
 /**
