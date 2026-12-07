@@ -391,7 +391,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
-      'Concord MCP server and lifecycle hooks are registered with Junie (~/.junie/config.json). Idle wake-up is not verified, so messages reach it only when a turn runs.',
+      'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
   },
 };

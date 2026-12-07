@@ -6,8 +6,8 @@ Junie's `~/.junie/mcp/mcp.json` and installs lifecycle hooks in
 
 Junie CLI supports lifecycle hooks (`SessionStart`, `UserPromptSubmit`,
 `SessionEnd`) configured in `~/.junie/config.json`. Concord registers three
-hooks that automatically handle session identity, peer message delivery, and
-session cleanup — no manual polling is needed.
+hooks that automatically handle session registration, identity delivery, and
+peer message delivery — no manual polling is needed.
 
 Lifecycle hooks are a Junie Early Access feature. Concord verified this setup
 against Junie 26.11.0 and uses it as the minimum baseline; JetBrains does not
@@ -53,8 +53,9 @@ The hooks added are:
 
 - `SessionStart` → `concord hook junie-session-start` — registers session
   identity and presence before work begins
-- `UserPromptSubmit` → `concord hook junie-user-prompt-submit` — drains pending
-  peer messages before each user prompt
+- `UserPromptSubmit` → `concord hook junie-user-prompt-submit` — delivers the
+  identity briefing on the session's first prompt (see below) and drains
+  pending peer messages before each user prompt
 - `SessionEnd` → `concord hook junie-session-end` — fires when the session
   finishes (see the limitation below for what it can and cannot clean up)
 
@@ -125,7 +126,8 @@ The config looks like:
 
 1. Run `concord setup` to register the MCP server and lifecycle hooks.
 2. Start a Junie session — the `SessionStart` hook automatically registers your
-   session identity with Concord.
+   session identity with Concord, and your first prompt carries the identity
+   briefing to the model (see _How the identity reaches the model_).
 3. Before each user prompt, the `UserPromptSubmit` hook drains any pending peer
    messages from other agents.
 4. Use the five Concord workflow tools (`start_work`, `inspect_work`,
