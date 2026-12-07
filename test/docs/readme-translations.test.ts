@@ -41,14 +41,14 @@ function readmeShape(file: string): ReadmeShape {
 }
 
 const translations = readdirSync(repoRoot)
-  .filter((name) => /^README\.[A-Za-z-]+\.md$/.test(name))
+  .filter((name) => /^README\.[A-Za-z0-9-]+\.md$/.test(name))
   .sort();
 
 describe('README translations stay in sync with README.md', () => {
   const english = readmeShape('README.md');
 
   it('finds the translated READMEs', () => {
-    expect(translations.length).toBeGreaterThan(0);
+    expect(translations.length).toBeGreaterThanOrEqual(9);
   });
 
   describe.each(translations)('%s', (file) => {
