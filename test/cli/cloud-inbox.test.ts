@@ -196,8 +196,13 @@ describe('cloud inbox', () => {
     await vi.waitFor(() => {
       expect(deleteStarted).toBe(true);
     });
-    // The monitor's renewal lands while the fallback's DELETE is in flight.
-    updateAgentState(runtime, AGENT, { receiverOwner: 'monitor-token', watchingUntil });
+    // The monitor's renewal lands while the fallback's DELETE is in flight —
+    // lease and watching ownership alike now read as the replacement's.
+    updateAgentState(runtime, AGENT, {
+      receiverOwner: 'monitor-token',
+      watchingOwner: 'monitor-token',
+      watchingUntil,
+    });
     answerDelete(new Response(null, { status: 204 }));
     await watch;
 
@@ -206,6 +211,30 @@ describe('cloud inbox', () => {
     const state = readAgentState(runtime, AGENT);
     expect(state?.receiverOwner).toBe('monitor-token');
     expect(state?.watchingUntil).toBe(watchingUntil);
+  });
+
+  it('clears the watching state when a fallback took the lease but never the watching ownership', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    const runtime = runtimeWith(cloud.fetch);
+
+    await watchCloud(runtime, AGENT, 'claude-code', true, () => {
+      // A fallback waiter renewed the shared lease while this monitor was
+      // draining: receiverOwner changed hands, but the watching fields remain
+      // the monitor's. If the lease check gated watchingUntil, this teardown
+      // would leave it set and the next Stop would stand down into silence.
+      updateAgentState(runtime, AGENT, { receiverOwner: 'fallback-token' });
+    });
+
+    const state = readAgentState(runtime, AGENT);
+    expect(state?.receiverOwner).toBe('fallback-token');
+    expect(state?.watchingOwner).toBeUndefined();
+    expect(state?.watchingUntil).toBeUndefined();
+    expect(watching(runtime, AGENT)).toBe(false);
   });
 
   it('lets the lease expire rather than releasing it under a live monitor', async () => {

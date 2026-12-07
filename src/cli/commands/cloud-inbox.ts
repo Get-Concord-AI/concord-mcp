@@ -242,6 +242,7 @@ export async function watchCloud(
         await renewReceiver(runtime, agent, RECEIVER_TTL_SECONDS);
         if (monitor) {
           updateAgentState(runtime, agentKey, {
+            watchingOwner: receiverOwner,
             watchingUntil: Date.now() + RECEIVER_TTL_SECONDS * 1000,
           });
         }
@@ -277,7 +278,16 @@ export async function watchCloud(
       const after = readAgentState(runtime, agentKey);
       if (after?.receiverOwner === receiverOwner) {
         updateAgentState(runtime, agentKey, { receiverOwner: undefined });
-        if (monitor) updateAgentState(runtime, agentKey, { watchingUntil: undefined });
+      }
+      // The watching state is the monitor's own: a fallback sharing the lease
+      // never writes it, and the monitor clears it whenever it still owns it —
+      // even after the lease itself moved on — so a stale watchingUntil cannot
+      // make the next Stop stand down into a delivery gap.
+      if (monitor && after?.watchingOwner === receiverOwner) {
+        updateAgentState(runtime, agentKey, {
+          watchingOwner: undefined,
+          watchingUntil: undefined,
+        });
       }
     }
   }
