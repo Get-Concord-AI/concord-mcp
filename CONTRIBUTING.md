@@ -45,6 +45,15 @@ Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` before opening a PR
 4. Open a PR against `main`. CI must be green (lint, format, typecheck, test,
    build).
 
+## Translation sync
+
+`README.md` is the source of truth for the translated READMEs (`README.<lang>.md`).
+When you change its structure — a heading, a `<details>` block, a code fence, or a
+row in the supported-agents table — make the same change in every translation.
+The English text can be carried over as-is and refined by a native speaker later;
+what must stay identical is the structure. `pnpm test` fails with the name of the
+out-of-sync file if a translation drifts.
+
 ## Coding standards recap
 
 Full detail lives in [`CLAUDE.md`](./CLAUDE.md). The rules CI blocks on:

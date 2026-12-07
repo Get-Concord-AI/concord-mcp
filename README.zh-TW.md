@@ -142,10 +142,12 @@ setup 也會偵測受支援的用戶端，並分別嘗試安裝它們的全域 C
 | GitHub Copilot CLI                | [設定與傳遞](./docs/github-copilot-cli.md) |
 | Kiro                              | [設定與傳遞](./docs/kiro.md)               |
 | OpenCode                          | [設定與傳遞](./docs/opencode.md)           |
-| Devin CLI                         | 透過 `concord setup` 進行專案層級設定      |
+| OpenHands                         | [設定與傳遞](./docs/openhands.md)          |
+| Devin CLI                         | [設定與傳遞](./docs/devin-cli.md)          |
 | Conductor（Claude Code、Codex）   | [設定與傳遞](./docs/conductor.md)          |
 | Aider（無 MCP 用戶端）            | [僅 Shell 設定](./docs/aider.md)           |
 | T3 Code                           | [設定與傳遞](./docs/t3-code.md)            |
+| Qwen Code                         | [設定與傳遞](./docs/qwen-code.md)          |
 | 其他任何支援 MCP 的程式開發 Agent | [手動設定](./docs/other-mcp-clients.md)    |
 
 > 沒有通用的 `/concord` 斜線指令，指令因用戶端而異。在任何支援 MCP 的用戶端上，Concord 都透過 MCP 工具和已安裝的說明來運作。能夠執行 shell 指令但無法承載 MCP 用戶端的 Agent，請改用 [`concord work`](#僅限-shell-的-agentconcord-work)。

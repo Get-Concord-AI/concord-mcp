@@ -142,10 +142,12 @@ setup 还会检测受支持的客户端，并分别尝试安装它们的全局 C
 | GitHub Copilot CLI              | [设置与投递](./docs/github-copilot-cli.md) |
 | Kiro                            | [设置与投递](./docs/kiro.md)               |
 | OpenCode                        | [设置与投递](./docs/opencode.md)           |
-| Devin CLI                       | 通过 `concord setup` 进行项目级设置        |
+| OpenHands                       | [设置与投递](./docs/openhands.md)          |
+| Devin CLI                       | [设置与投递](./docs/devin-cli.md)          |
 | Conductor（Claude Code、Codex） | [设置与投递](./docs/conductor.md)          |
 | Aider（无 MCP 客户端）          | [仅 Shell 设置](./docs/aider.md)           |
 | T3 Code                         | [设置与投递](./docs/t3-code.md)            |
+| Qwen Code                       | [设置与投递](./docs/qwen-code.md)          |
 | 其他任何支持 MCP 的编程 Agent   | [手动设置](./docs/other-mcp-clients.md)    |
 
 > 没有通用的 `/concord` 斜杠命令，命令因客户端而异。在任何支持 MCP 的客户端上，Concord 都通过 MCP 工具和已安装的说明来工作。能够执行 shell 命令但无法承载 MCP 客户端的 Agent，请改用 [`concord work`](#仅限-shell-的-agentconcord-work)。

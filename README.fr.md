@@ -142,10 +142,12 @@ Les commandes de la CLI et les hooks pris en charge par le cloud n'ouvrent pas l
 | GitHub Copilot CLI                      | [Configuration et remise](./docs/github-copilot-cli.md) |
 | Kiro                                    | [Configuration et remise](./docs/kiro.md)               |
 | OpenCode                                | [Configuration et remise](./docs/opencode.md)           |
-| Devin CLI                               | Configuration au niveau du projet via `concord setup`   |
+| OpenHands                               | [Configuration et remise](./docs/openhands.md)          |
+| Devin CLI                               | [Configuration et remise](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)          | [Configuration et remise](./docs/conductor.md)          |
 | Aider (sans client MCP)                 | [Configuration par shell uniquement](./docs/aider.md)   |
 | T3 Code                                 | [Configuration et remise](./docs/t3-code.md)            |
+| Qwen Code                               | [Configuration et remise](./docs/qwen-code.md)          |
 | Tout autre agent de code compatible MCP | [Configuration manuelle](./docs/other-mcp-clients.md)   |
 
 > Il n'existe pas de commande slash `/concord` universelle : les commandes dépendent du client. Concord fonctionne via les outils MCP et les instructions installées sur tout client compatible MCP. Un agent capable d'exécuter des commandes shell mais incapable d'héberger un client MCP utilise plutôt [`concord work`](#agents-limités-au-shell-concord-work).

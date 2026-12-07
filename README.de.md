@@ -142,10 +142,12 @@ Die Cloud-gestützten CLI-Befehle und Hooks öffnen den lokalen SQLite-Speicher 
 | GitHub Copilot CLI                   | [Einrichtung und Zustellung](./docs/github-copilot-cli.md) |
 | Kiro                                 | [Einrichtung und Zustellung](./docs/kiro.md)               |
 | OpenCode                             | [Einrichtung und Zustellung](./docs/opencode.md)           |
-| Devin CLI                            | Einrichtung auf Projektebene über `concord setup`          |
+| OpenHands                            | [Einrichtung und Zustellung](./docs/openhands.md)          |
+| Devin CLI                            | [Einrichtung und Zustellung](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)       | [Einrichtung und Zustellung](./docs/conductor.md)          |
 | Aider (kein MCP-Client)              | [Nur-Shell-Einrichtung](./docs/aider.md)                   |
 | T3 Code                              | [Einrichtung und Zustellung](./docs/t3-code.md)            |
+| Qwen Code                            | [Einrichtung und Zustellung](./docs/qwen-code.md)          |
 | Jeder andere MCP-fähige Coding-Agent | [Manuelle Einrichtung](./docs/other-mcp-clients.md)        |
 
 > Es gibt keinen universellen Slash-Befehl `/concord` – Befehle sind clientspezifisch. Concord funktioniert auf jedem MCP-fähigen Client über MCP-Tools und die installierten Anweisungen. Ein Agent, der Shell-Befehle ausführen, aber keinen MCP-Client hosten kann, nutzt stattdessen [`concord work`](#nur-shell-agents-concord-work).

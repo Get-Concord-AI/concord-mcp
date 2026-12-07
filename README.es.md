@@ -128,25 +128,27 @@ Los comandos de la CLI y los hooks respaldados por la nube no abren el almacén 
 
 ## Agentes compatibles
 
-| Agente                                                   | Guía de integración                                        |
-| -------------------------------------------------------- | ---------------------------------------------------------- |
-| Claude Code                                              | [Configuración y entrega](./docs/claude-code.md)           |
-| Codex                                                    | [Configuración y entrega](./docs/codex.md)                 |
-| Cursor                                                   | [Configuración y entrega](./docs/cursor.md)                |
-| Gemini CLI                                               | [Configuración y entrega](./docs/gemini-cli.md)            |
-| Grok Build                                               | [Configuración y entrega](./docs/grok-build.md)            |
-| Goose                                                    | [Configuración y entrega](./docs/goose.md)                 |
-| OpenClaw                                                 | [Configuración y entrega](./docs/openclaw.md)              |
-| DeepSeek Harness                                         | [Configuración y entrega](./docs/deepseek.md)              |
-| Google Antigravity                                       | [Configuración y entrega](./docs/antigravity.md)           |
-| GitHub Copilot CLI                                       | [Configuración y entrega](./docs/github-copilot-cli.md)    |
-| Kiro                                                     | [Configuración y entrega](./docs/kiro.md)                  |
-| OpenCode                                                 | [Configuración y entrega](./docs/opencode.md)              |
-| Devin CLI                                                | Configuración a nivel de proyecto mediante `concord setup` |
-| Conductor (Claude Code, Codex)                           | [Configuración y entrega](./docs/conductor.md)             |
-| Aider (sin cliente MCP)                                  | [Configuración solo con shell](./docs/aider.md)            |
-| T3 Code                                                  | [Configuración y entrega](./docs/t3-code.md)               |
-| Cualquier otro agente de programación compatible con MCP | [Configuración manual](./docs/other-mcp-clients.md)        |
+| Agente                                                   | Guía de integración                                     |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| Claude Code                                              | [Configuración y entrega](./docs/claude-code.md)        |
+| Codex                                                    | [Configuración y entrega](./docs/codex.md)              |
+| Cursor                                                   | [Configuración y entrega](./docs/cursor.md)             |
+| Gemini CLI                                               | [Configuración y entrega](./docs/gemini-cli.md)         |
+| Grok Build                                               | [Configuración y entrega](./docs/grok-build.md)         |
+| Goose                                                    | [Configuración y entrega](./docs/goose.md)              |
+| OpenClaw                                                 | [Configuración y entrega](./docs/openclaw.md)           |
+| DeepSeek Harness                                         | [Configuración y entrega](./docs/deepseek.md)           |
+| Google Antigravity                                       | [Configuración y entrega](./docs/antigravity.md)        |
+| GitHub Copilot CLI                                       | [Configuración y entrega](./docs/github-copilot-cli.md) |
+| Kiro                                                     | [Configuración y entrega](./docs/kiro.md)               |
+| OpenCode                                                 | [Configuración y entrega](./docs/opencode.md)           |
+| OpenHands                                                | [Configuración y entrega](./docs/openhands.md)          |
+| Devin CLI                                                | [Configuración y entrega](./docs/devin-cli.md)          |
+| Conductor (Claude Code, Codex)                           | [Configuración y entrega](./docs/conductor.md)          |
+| Aider (sin cliente MCP)                                  | [Configuración solo con shell](./docs/aider.md)         |
+| T3 Code                                                  | [Configuración y entrega](./docs/t3-code.md)            |
+| Qwen Code                                                | [Configuración y entrega](./docs/qwen-code.md)          |
+| Cualquier otro agente de programación compatible con MCP | [Configuración manual](./docs/other-mcp-clients.md)     |
 
 > No existe un comando de barra `/concord` universal: los comandos dependen de cada cliente. Concord funciona mediante herramientas MCP junto con las instrucciones instaladas en cualquier cliente compatible con MCP. Un agente capaz de ejecutar comandos de shell pero que no puede alojar un cliente MCP usa en su lugar [`concord work`](#agentes-solo-con-shell-concord-work).
 
