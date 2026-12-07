@@ -117,6 +117,17 @@ describe('files shared with agent messages', () => {
     return z.number().parse(repos.db.prepare('SELECT COUNT(*) FROM shared_files').pluck().get());
   }
 
+  function bytesStored(): number {
+    return z
+      .number()
+      .parse(
+        repos.db
+          .prepare('SELECT COUNT(*) FROM shared_files WHERE content IS NOT NULL')
+          .pluck()
+          .get(),
+      );
+  }
+
   it('stores exact bytes with the message and references them in its content', async () => {
     const bytes = Buffer.from([0, 1, 2, 255, 10, 13, 0x41]);
     write(join(alpha, 'logs', 'run.log'), bytes);
@@ -384,7 +395,7 @@ describe('files shared with agent messages', () => {
     expect(storedCount()).toBe(1);
   });
 
-  it('removes the files when delivery fails and the message is marked failed', async () => {
+  it('drops the bytes when delivery fails, but keeps the references', async () => {
     write(join(alpha, 'run.log'), 'data');
     endpointFor('agent-beta', ['inject']);
     const failing: AgentMessageDispatcher = {
@@ -406,7 +417,54 @@ describe('files shared with agent messages', () => {
         failing,
       ),
     ).rejects.toThrow('Immediate delivery failed');
-    expect(storedCount()).toBe(0);
+    expect(storedCount()).toBe(1);
+    expect(bytesStored()).toBe(0);
+  });
+
+  it('answers a retry after failed delivery with the saved failure, not a different message', async () => {
+    write(join(alpha, 'run.log'), 'data');
+    endpointFor('agent-beta', ['inject']);
+    const failing: AgentMessageDispatcher = {
+      deliver: () => Promise.reject(new Error('push failed')),
+    };
+    const attempt = () =>
+      handleSendWithAttachments(
+        repos,
+        {
+          workspaceRoot,
+          operation: 'prompt',
+          agentId: 'agent-alpha',
+          toAgentId: 'agent-beta',
+          content: 'the log',
+          idempotencyKey: 'failed-retry',
+          attachments: ['run.log'],
+        },
+        failing,
+      );
+
+    await expect(attempt()).rejects.toThrow('Immediate delivery failed');
+    const retry = await attempt().then(
+      () => 'resolved',
+      (error: unknown) => String(error),
+    );
+    expect(retry).not.toBe('resolved');
+    expect(retry).not.toContain('already used');
+  });
+
+  it('replays a retry of a message stored with an older header', async () => {
+    write(join(alpha, 'run.log'), 'data');
+    const first = await send(['run.log'], 'older-header');
+    const older = first.message.content.replace(
+      /^Attached files \(.*\):$/m,
+      'Attached files (listed for reference; retrieval is not available yet):',
+    );
+    repos.db
+      .prepare('UPDATE agent_messages SET content = ? WHERE message_id = ?')
+      .run(older, first.message.messageId);
+
+    const retry = await send(['run.log'], 'older-header');
+    expect(retry.idempotentReplay).toBe(true);
+    expect(retry.message.messageId).toBe(first.message.messageId);
   });
 
   it('refuses to read through a link to a file outside the checkout', () => {

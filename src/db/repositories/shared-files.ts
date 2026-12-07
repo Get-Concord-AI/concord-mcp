@@ -41,7 +41,8 @@ export interface SharedFileRepository {
   /** Store files with their message. Replays of a file already stored are ignored. */
   createMany(files: readonly NewSharedFile[]): void;
   /** Remove a message's files, used when the send that they belonged to did not go through. */
-  deleteForFailedMessage(messageId: string): void;
+  /** Remove the bytes of a failed message's files. Their references stay, so a retry gets the saved failure. */
+  purgeForFailedMessage(messageId: string): void;
   listByMessage(messageId: string): SharedFileRecord[];
   get(fileId: string): StoredSharedFile | undefined;
   /** Remove the bytes of files whose retention has ended; returns how many were removed. */
@@ -102,8 +103,9 @@ export function createSharedFileRepository(db: ConcordDatabase): SharedFileRepos
   `);
   // One statement, so the status check and the delete happen together. A failed
   // message never returns to 'sent' or 'read', so the files cannot be needed later.
-  const deleteFailedStmt = db.prepare(
-    `DELETE FROM shared_files WHERE message_id = @message_id
+  const purgeFailedStmt = db.prepare(
+    `UPDATE shared_files SET content = NULL, purged_at = @purged_at
+       WHERE message_id = @message_id AND purged_at IS NULL
        AND EXISTS (SELECT 1 FROM agent_messages WHERE message_id = @message_id AND status = 'failed')`,
   );
   const listStmt = db.prepare(
@@ -137,8 +139,8 @@ export function createSharedFileRepository(db: ConcordDatabase): SharedFileRepos
       if (files.length === 0) return;
       insertAll(files, new Date().toISOString());
     },
-    deleteForFailedMessage(messageId) {
-      deleteFailedStmt.run({ message_id: messageId });
+    purgeForFailedMessage(messageId) {
+      purgeFailedStmt.run({ message_id: messageId, purged_at: new Date().toISOString() });
     },
     listByMessage(messageId) {
       return z

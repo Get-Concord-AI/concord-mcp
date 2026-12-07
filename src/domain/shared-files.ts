@@ -73,16 +73,41 @@ export interface AttachmentReference {
  * message itself, so every channel that carries the message (live delivery,
  * inbox, inspect_work, the messages listing) shows the same references.
  */
-export function attachmentBlock(files: readonly AttachmentReference[]): string {
-  const lines = files.map(
+const ATTACHMENT_HEADER =
+  'Attached files (see docs/file-sharing.md for their status and how to save them):';
+
+/**
+ * One line per file: its id, name, type, size and a short checksum. Each line is
+ * stored in the message text, so it must stay readable as the files age.
+ */
+export function attachmentLines(files: readonly AttachmentReference[]): string[] {
+  return files.map(
     (file) =>
       `- ${file.fileId} ${file.filename} (${file.mediaType}, ${String(file.sizeBytes)} bytes, ` +
       `sha256 ${file.sha256.slice(0, 12)})`,
   );
-  return [
-    '',
-    '',
-    'Attached files (save one with `concord files get <file_id> --to <path>`):',
-    ...lines,
-  ].join('\n');
+}
+
+export function attachmentBlock(files: readonly AttachmentReference[]): string {
+  return ['', '', ATTACHMENT_HEADER, ...attachmentLines(files)].join('\n');
+}
+
+/**
+ * Whether `stored` is `callerContent` followed by the block for `files`. The header
+ * wording is not compared, only that a single attachment header line sits there:
+ * its wording has changed before, and a retry of a message stored under an older
+ * header must still replay.
+ */
+export function isStoredAttachmentText(
+  stored: string,
+  callerContent: string,
+  files: readonly AttachmentReference[],
+): boolean {
+  if (!stored.startsWith(callerContent)) return false;
+  const rest = stored.slice(callerContent.length);
+  const head = '\n\n';
+  const tail = `\n${attachmentLines(files).join('\n')}`;
+  if (!rest.startsWith(head) || !rest.endsWith(tail)) return false;
+  const header = rest.slice(head.length, rest.length - tail.length);
+  return header.startsWith('Attached files (') && !header.includes('\n');
 }

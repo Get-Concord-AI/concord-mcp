@@ -16,6 +16,7 @@ import { CONCORD_DIR, findCheckoutRoot, findRepoRoot } from '../config/paths.js'
 import type { Repositories } from '../db/index.js';
 import {
   attachmentBlock,
+  isStoredAttachmentText,
   type AttachmentReference,
   displayFilename,
   isInsideDirectory,
@@ -262,6 +263,15 @@ function requestedPath(repos: Repositories, agentId: string, path: string): stri
   return isAbsolute(path) ? resolve(path) : resolve(base, path);
 }
 
+/** The error for a retry whose key was first used for a different message. */
+function differentMessage(messageId: string): AgentMessageDeliveryError {
+  return new AgentMessageDeliveryError(
+    'unauthorized',
+    messageId,
+    'idempotency_key was already used for a different message.',
+  );
+}
+
 /**
  * The files a retry gets back, as stored with the first send. The retry must name the
  * same paths, in the same order, or it is a different message.
@@ -277,13 +287,7 @@ function storedReferences(
   const same =
     stored.length === named.length &&
     stored.every((file, index) => file.requestedPath === named[index]);
-  if (!same) {
-    throw new AgentMessageDeliveryError(
-      'unauthorized',
-      messageId,
-      'idempotency_key was already used for a different message.',
-    );
-  }
+  if (!same) throw differentMessage(messageId);
   return stored;
 }
 
@@ -317,11 +321,18 @@ export async function handleSendWithAttachments(
   const earlier = repos.agentMessages.getByIdempotency(send.agentId, send.idempotencyKey);
   let fresh: StagedFile[] | undefined;
   let references: readonly AttachmentReference[];
+  let content: string;
   if (earlier === undefined) {
     fresh = stageAttachments(repos, send.agentId, attachments, send.idempotencyKey, workspaceRoot);
     references = fresh;
+    content = send.content + attachmentBlock(references);
   } else {
     references = storedReferences(repos, send.agentId, earlier.messageId, attachments);
+    // A replay compares the caller's text and file paths, not the rendered header.
+    if (!isStoredAttachmentText(earlier.content, send.content, references)) {
+      throw differentMessage(earlier.messageId);
+    }
+    content = earlier.content;
   }
   const messageId = randomUUID();
   const expiresAt = retentionEnd(Date.now());
@@ -333,7 +344,7 @@ export async function handleSendWithAttachments(
       const result = handleSendAgentMessage(repos, {
         ...send,
         messageId,
-        content: send.content + attachmentBlock(references),
+        content,
       });
       if (!result.idempotentReplay && fresh !== undefined) {
         repos.sharedFiles.createMany(
@@ -348,9 +359,9 @@ export async function handleSendWithAttachments(
   try {
     result = await deliverAcceptedMessage(repos, accepted, dispatcher);
   } catch (error) {
-    // Delivery failed after the commit. The files go only if the message is now failed:
-    // a message the recipient already read still refers to them, so they stay.
-    if (!accepted.idempotentReplay) repos.sharedFiles.deleteForFailedMessage(messageId);
+    // Delivery failed after the commit. Their bytes go only if the message is now failed:
+    // a message the recipient already read still refers to them, so the bytes stay.
+    if (!accepted.idempotentReplay) repos.sharedFiles.purgeForFailedMessage(messageId);
     throw error;
   }
 

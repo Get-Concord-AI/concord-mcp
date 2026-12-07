@@ -28,7 +28,7 @@ message text, so the recipient sees them in live delivery, in `inspect_work`, an
 in `concord messages`:
 
 ```text
-Attached files (save one with `concord files get <file_id> --to <path>`):
+Attached files (see docs/file-sharing.md for their status and how to save them):
 - f_8e0a2b5581b211a625dc5dab crash.log (text/plain, 8 bytes, sha256 0515b02c9623)
 ```
 

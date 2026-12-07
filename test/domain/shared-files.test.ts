@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   attachmentBlock,
+  attachmentLines,
+  isStoredAttachmentText,
   displayFilename,
   isInsideDirectory,
   mediaTypeFor,
@@ -47,8 +49,42 @@ describe('shared file rules', () => {
       },
     ]);
 
-    expect(block).toContain('Attached files (save one with `concord files get <file_id> --to <path>`):');
-    expect(block).not.toContain('not available');
+    expect(block).toContain('Attached files (see docs/file-sharing.md');
     expect(block).toContain('- f_abc run.log (text/plain, 6 bytes, sha256 aaaaaaaaaaaa)');
+  });
+
+  it('recognizes the block it wrote, and one stored under an older header', () => {
+    const run = {
+      fileId: 'f_abc',
+      filename: 'run.log',
+      mediaType: 'text/plain',
+      sizeBytes: 6,
+      sha256: 'a'.repeat(64),
+    };
+    const files = [run];
+    const current = `Here${attachmentBlock(files)}`;
+    const older = `Here\n\nAttached files (listed for reference; retrieval is not available yet):\n${attachmentLines(files).join('\n')}`;
+
+    expect(isStoredAttachmentText(current, 'Here', files)).toBe(true);
+    expect(isStoredAttachmentText(older, 'Here', files)).toBe(true);
+  });
+
+  it('rejects stored text that differs in content, files, or trailing text', () => {
+    const run = {
+      fileId: 'f_abc',
+      filename: 'run.log',
+      mediaType: 'text/plain',
+      sizeBytes: 6,
+      sha256: 'a'.repeat(64),
+    };
+    const files = [run];
+    const stored = `Here${attachmentBlock(files)}`;
+
+    expect(isStoredAttachmentText(stored, 'There', files)).toBe(false);
+    expect(isStoredAttachmentText(stored, 'Here', [{ ...run, sha256: 'b'.repeat(64) }])).toBe(
+      false,
+    );
+    expect(isStoredAttachmentText(`${stored}\nextra`, 'Here', files)).toBe(false);
+    expect(isStoredAttachmentText('Here', 'Here', files)).toBe(false);
   });
 });
