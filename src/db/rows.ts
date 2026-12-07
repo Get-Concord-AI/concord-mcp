@@ -81,7 +81,7 @@ const reportedOutcomeDbSchema = z
       value.integration !== 'not_checked' ||
       value.human_intervention_ms !== undefined ||
       value.rework_ms !== undefined,
-    { message: 'reported_outcome must contain at least one measured result' },
+    { error: 'reported_outcome must contain at least one measured result' },
   );
 export type ReportedOutcomeRecord = z.infer<typeof reportedOutcomeDbSchema>;
 

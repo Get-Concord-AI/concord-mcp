@@ -265,21 +265,34 @@ const TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024;
 /**
  * Harnesses write their logs asynchronously, so a hook can run just before the
  * model's latest entry lands. When a message is in the transcript with nothing
- * from the model after it yet, read the file again a few times.
+ * from the model after it yet, read the file again a few times - up to two
+ * seconds, which covers slow CI runners (#437) without stalling ordinary hooks.
+ * The worst case fits inside the 5s hook timeouts the installers configure
+ * (Copilot's postToolUse and agentStop use timeoutSec: 5).
  */
-const TRANSCRIPT_RETRIES = 4;
+const TRANSCRIPT_RETRIES = 8;
 const TRANSCRIPT_RETRY_MS = 250;
 
 function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** How a transcript scan waits between attempts; injectable so tests stay deterministic. */
+export interface TranscriptScanOptions {
+  pause?: (ms: number) => void;
+}
+
 /** Ids the transcript proves were read, waiting briefly for a late write. */
-function readFromTranscript(texts: TranscriptTexts, candidates: readonly string[]): string[] {
+function readFromTranscript(
+  texts: TranscriptTexts,
+  candidates: readonly string[],
+  options?: TranscriptScanOptions,
+): string[] {
+  const wait = options?.pause ?? pause;
   const found = new Set<string>();
   let remaining = [...candidates];
   for (let attempt = 0; attempt <= TRANSCRIPT_RETRIES && remaining.length > 0; attempt += 1) {
-    if (attempt > 0) pause(TRANSCRIPT_RETRY_MS);
+    if (attempt > 0) wait(TRANSCRIPT_RETRY_MS);
     const pending = new Set<string>();
     let sawText = false;
     for (const text of texts()) {
@@ -353,6 +366,7 @@ function observeRead(
   agentId: string,
   session: string | null,
   hook: ObservedHook,
+  scan?: TranscriptScanOptions,
 ): string[] {
   const unread = repos.agentMessages.listUnreadForSession(agentId, session);
   if (unread.length === 0) return [];
@@ -372,7 +386,12 @@ function observeRead(
     if (remaining.length > 0) {
       read.push(
         ...repos.agentMessages
-          .markRead(agentId, session, readFromTranscript(texts, remaining), 'transcript')
+          .markRead(
+            agentId,
+            session,
+            readFromTranscript(texts, remaining, scan),
+            'transcript',
+          )
           .map((message) => message.messageId),
       );
     }
@@ -402,11 +421,12 @@ export function observeHookEvent(
   agentId: string,
   rawJson: string,
   kind?: string,
+  scan?: TranscriptScanOptions,
 ): Observation {
   const hook = parseObservedHook(rawJson);
   if (hook === undefined || isSubagentHook(hook)) return { read: [], requeued: [] };
   const session = hookSession(rawJson);
-  const read = observeRead(repos, agentId, session, hook);
+  const read = observeRead(repos, agentId, session, hook, scan);
   let requeued: string[] = [];
 
   switch (eventName(hook)) {

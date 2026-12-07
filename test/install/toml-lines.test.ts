@@ -26,6 +26,13 @@ describe('tomlLines', () => {
       expect(insideStrings(`${line}\n[x]`)).toEqual([]);
     }
   });
+
+  it('marks the inside of multi-line arrays, so their elements are never headers', () => {
+    const source = 'a = [\n  ["x"],\n  # note\n  "[y]",\n  ["z"]\n]\n[t]\nb = [1, [2]] # ]';
+    const inValue = [...tomlLines(source)].filter((line) => line.inValue).map((line) => line.text);
+
+    expect(inValue).toEqual(['  ["x"],', '  # note', '  "[y]",', '  ["z"]', ']']);
+  });
 });
 
 describe('inlineTableKeys', () => {
@@ -51,11 +58,14 @@ describe('tomlKeyPath', () => {
   it('decodes TOML basic-string escapes in quoted keys', () => {
     expect(tomlKeyPath('"mcp_\\u0073ervers"')).toBe('mcp_servers');
     expect(tomlKeyPath('mcp_servers."e\\u006ev"')).toBe('mcp_servers.env');
+    expect(tomlKeyPath('"\\u006dodel"')).toBe('model');
+    expect(tomlKeyPath('"a\\"b"')).toBe('"a\\"b"');
     expect(tomlKeyParts('"\\U0001F600"')).toEqual(['😀']);
   });
 
   it('does not decode escapes in literal keys or invalid basic-string escapes', () => {
     expect(tomlKeyParts(`'mcp_\\u0073ervers'`)).toEqual(['mcp_\\u0073ervers']);
+    expect(tomlKeyPath("'\\u006dodel'")).toBe('"\\\\u006dodel"');
     expect(tomlKeyParts('"mcp_\\qservers"')).toEqual(['mcp_\\qservers']);
     expect(tomlKeyParts('"mcp_\\uD800ervers"')).toEqual(['mcp_\\uD800ervers']);
   });

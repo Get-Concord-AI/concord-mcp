@@ -54,7 +54,7 @@ function claimMetadataField(description: string) {
   return z
     .string()
     .refine((value) => !serializedToolParameterPattern.test(value), {
-      message:
+      error:
         'Serialized tool parameter markup is not allowed; pass expected_files, notes, and other arguments as separate top-level fields.',
     })
     .describe(description);
@@ -95,7 +95,7 @@ export const reportedOutcomeSchema = z
       value.integration !== 'not_checked' ||
       value.human_intervention_ms !== undefined ||
       value.rework_ms !== undefined,
-    { message: 'reported_outcome must contain at least one measured result' },
+    { error: 'reported_outcome must contain at least one measured result' },
   );
 export type ReportedOutcome = z.infer<typeof reportedOutcomeSchema>;
 
@@ -133,6 +133,13 @@ export const inspectWorkInputShape = {
         'your session.',
     ),
   message_id: z.string().min(1).optional().describe('Prompt/reply thread to inspect'),
+  inbox_before: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'With agent_id, pass the cursor printed by the previous inbox page. Pages show unread messages first, or recent live messages when none are unread.',
+    ),
   query: z
     .string()
     .trim()

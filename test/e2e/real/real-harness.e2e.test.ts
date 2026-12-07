@@ -75,7 +75,13 @@ async function receiptReaching(
     recordReceipt({ ...row, receipt });
     return receipt;
   } catch (error) {
-    recordReceipt({ ...row, receipt: await probe.receipt(messageId).catch(() => null) });
+    const reached = await probe.receipt(messageId).catch(() => null);
+    recordReceipt({ ...row, receipt: reached });
+    console.error(
+      `--- receipt not reached: ${row.harness} / ${row.scenario} ---\n` +
+        `wanted: ${wanted.join(' or ')}; reached: ${reached === null ? 'no receipt' : reached.status}` +
+        (reached === null ? '' : ` (events: ${reached.events.join(', ')})`),
+    );
     throw error;
   }
 }
@@ -231,7 +237,10 @@ for (const harness of REAL_HARNESSES) {
       'marks a message read mid-turn, with no reply, only once the model was shown it',
       async () => {
         const { model, probe } = ready();
-        launch('headless', 'begin, then run sleep 15');
+        // A long sleep keeps the turn busy across the delivery jitter of loaded
+        // runners: the message must arrive before the sleep's step boundary,
+        // the only mid-turn moment the model can be shown it (#437).
+        launch('headless', 'begin, then run sleep 45');
         const agentId = await probe.sessionOf(harness.name);
         await eventually(
           () =>
@@ -244,6 +253,13 @@ for (const harness of REAL_HARNESSES) {
 
         const sent = await probe.send(agentId, nonce(`${SILENT}${harness.name}-busy`));
         expect(['sent', 'delivered']).toContain(sent.status);
+        onTestFailed(() => {
+          console.error(
+            `--- read receipt evidence (${harness.name}) ---\nmodel saw ${sent.message_id}: ${String(
+              modelSaw(model, sent.message_id),
+            )}`,
+          );
+        });
         const receipt = await receiptReaching(
           probe,
           { harness: harness.name, scenario: 'busy: read, no reply', atSend: sent.status },
