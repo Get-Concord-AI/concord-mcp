@@ -445,6 +445,7 @@ export function registerWorkflowTools(
   requestIdentity?: (
     meta: OpenCodeRequestIdentityMetadata | undefined,
   ) => AgentIdentity | undefined,
+  ancestors?: () => number[],
 ): void {
   interface WorkflowToolResponse {
     content: { type: 'text'; text: string }[];
@@ -538,7 +539,11 @@ export function registerWorkflowTools(
     };
   };
 
-  const { sessionForRequest, takeDriftAdvisory } = liveSession(session, requestIdentity);
+  const { sessionForRequest, takeDriftAdvisory } = liveSession(
+    session,
+    requestIdentity,
+    ancestors === undefined ? {} : { ancestors },
+  );
 
   /** Once per session: env identity and the hook-bound session diverged. */
   const withDriftAdvisory = <T extends WorkflowToolResponse>(result: T): T => {

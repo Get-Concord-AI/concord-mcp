@@ -180,7 +180,7 @@ describe('concord work', () => {
     const merged: NodeJS.ProcessEnv = { ...env, ...extraEnv };
     if (checkUpdates) delete merged['CONCORD_NO_UPDATE_CHECK'];
     const stdin = { isTTY: () => false, read: noStdin };
-    return runWork(action, input, { env: merged, cwd: repo, stdin });
+    return runWork(action, input, { env: merged, cwd: repo, stdin, ancestors: () => [] });
   }
 
   function writeInput(name: string, content: string | Uint8Array): string {
