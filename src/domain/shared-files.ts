@@ -82,7 +82,7 @@ export function attachmentBlock(files: readonly AttachmentReference[]): string {
   return [
     '',
     '',
-    'Attached files (listed for reference; retrieval is not available yet):',
+    'Attached files (save one with `concord files get <file_id> --to <path>`):',
     ...lines,
   ].join('\n');
 }

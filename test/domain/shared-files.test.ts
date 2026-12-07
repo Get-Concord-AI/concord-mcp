@@ -47,7 +47,8 @@ describe('shared file rules', () => {
       },
     ]);
 
-    expect(block).toContain('Attached files');
+    expect(block).toContain('Attached files (save one with `concord files get <file_id> --to <path>`):');
+    expect(block).not.toContain('not available');
     expect(block).toContain('- f_abc run.log (text/plain, 6 bytes, sha256 aaaaaaaaaaaa)');
   });
 });
