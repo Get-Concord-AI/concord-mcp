@@ -4,6 +4,7 @@ import { isOpenclawDetected, statusOpenclaw } from './openclaw.js';
 import { installOpenclawMcpConfig, uninstallOpenclawConfig } from '../openclaw-config.js';
 import { installHermes, statusHermes } from './hermes.js';
 import { statusKiro } from './kiro.js';
+import { installClineAdapter, statusClineAdapter, uninstallClineAdapter } from './cline.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
@@ -663,6 +664,8 @@ export function statusAdapter(
       return statusKiro(kiroExecutablePath(env), repoRoot, env);
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
+    case 'cline':
+      return statusClineAdapter(env);
     case 'vibe':
       return statusVibe(executablePath(HARNESS_CONFIGS.vibe.executable, env), env);
     case 'amp':
@@ -729,6 +732,11 @@ export function installAdapter(
   if (harness === 'kiro') {
     if (!kiroDetected(kiroExecutablePath(env), undefined, env)) return;
     installKiroUserConfigs(env);
+    return;
+  }
+
+  if (harness === 'cline') {
+    installClineAdapter(env);
     return;
   }
 
@@ -906,6 +914,7 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   uninstallDevinMcpConfig(env);
   removeDevinUserHooks(env);
   uninstallKiroUserConfigs(env);
+  uninstallClineAdapter(env);
   uninstallVibeMcpConfig(env);
   removeVibeHooks(env);
   const statePath = join(userHome(env), '.concord', 'adapters.json');
