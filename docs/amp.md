@@ -62,8 +62,8 @@ Give each Amp agent a stable id in one of two ways:
   amp
   ```
 
-  This works only if Amp passes its own environment on to the MCP servers it
-  starts. Check that `start_work` reports the id you chose.
+  Amp passes its environment on to the MCP servers it starts (checked with
+  Amp CLI `0.0.1796731248`).
 
 Use a different id for each `amp` process that works at the same time.
 

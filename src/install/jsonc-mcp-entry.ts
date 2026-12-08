@@ -34,7 +34,7 @@ function concordEntry(existing: JsonObject, kind: string): JsonObject {
 
 /** Add or refresh Concord's entry; returns `text` unchanged when it is already current. */
 export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntry): string {
-  const source = text ?? '{}';
+  const source = text ?? '{}\n';
   const config = parseJsoncObject(source);
   const servers = config[spec.serversKey];
   if (servers !== undefined && !isJsonObject(servers)) {
