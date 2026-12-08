@@ -23,6 +23,8 @@ export const harnessNames = [
   'kiro',
   'deepseek',
   'cline',
+  'vibe',
+  'amp',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -391,6 +393,44 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Cline is registered with Concord through its global MCP settings; lifecycle hooks register each task and, in the VS Code extension, inject inbox messages on prompt submit. CLI sessions pull from the durable inbox; idle wake-up is not verified.',
     unsupportedDetail: 'Cline lifecycle hooks and MCP settings need Cline v3.0.0 or newer.',
+  },
+  vibe: {
+    name: 'vibe',
+    executable: 'vibe',
+    // Hooks with a session_id payload and `[[mcp_servers]]` config are the
+    // verified baseline; confirmed against Vibe 3.1.3.
+    minimumVersion: [3, 1, 3],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Mistral Vibe is registered with Concord MCP and lifecycle hooks. Idle wake-up is not verified, so messages reach it only while a turn runs.',
+    unsupportedDetail: 'Mistral Vibe must be v3.1.3 or newer.',
+  },
+  amp: {
+    name: 'amp',
+    executable: 'amp',
+    minimumVersion: [0, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
+    unsupportedDetail: 'Amp was not detected: no `amp` on PATH and no ~/.config/amp directory.',
   },
 };
 
