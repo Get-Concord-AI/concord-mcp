@@ -120,6 +120,8 @@ For [Goose](./docs/goose.md), it registers the `concord-relay` extension in
 Goose's `config.yaml` when detected. For [OpenClaw](./docs/openclaw.md),
 it registers Concord under `mcp.servers` in OpenClaw's user config. For [DeepSeek Harness](./docs/deepseek.md),
 it adds a native MCP plugin to `$DSH_HOME/cordis.patch.yml` when `dsh` is detected.
+For [Amp](./docs/amp.md), it registers Concord under `amp.mcpServers` in
+`~/.config/amp/settings.json` when Amp is detected.
 For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
@@ -198,12 +200,14 @@ path.
 | Goose                              | [Setup and delivery](./docs/goose.md)              |
 | OpenClaw                           | [Setup and delivery](./docs/openclaw.md)           |
 | DeepSeek Harness                   | [Setup and delivery](./docs/deepseek.md)           |
+| Amp                                | [Setup and delivery](./docs/amp.md)                |
 | Google Antigravity                 | [Setup and delivery](./docs/antigravity.md)        |
 | GitHub Copilot CLI                 | [Setup and delivery](./docs/github-copilot-cli.md) |
 | Kiro                               | [Setup and delivery](./docs/kiro.md)               |
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
 | OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
+| Mistral Vibe                       | [Setup and delivery](./docs/vibe.md)               |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
 | T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |

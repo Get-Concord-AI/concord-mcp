@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { parseJsoncObject } from '../../src/install/jsonc-edit.js';
+
 import {
   removeDevinUserHooksConfig,
   upsertDevinUserHooksConfig,
@@ -18,6 +20,16 @@ describe('Devin user hooks config', () => {
     expect(installed).toContain('concord hook devin-user-prompt-submit');
     expect(upsertDevinUserHooksConfig(installed)).toBe(installed);
     expect(removeDevinUserHooksConfig(installed)).toContain('echo user');
+  });
+
+  it('adds hooks after a root trailing comma without writing a second comma', () => {
+    const installed = upsertDevinUserHooksConfig('{"theme_mode":"dark",}');
+
+    expect(installed).not.toMatch(/,\s*,/u);
+    const parsed = parseJsoncObject(installed);
+    expect(parsed['theme_mode']).toBe('dark');
+    expect(parsed['hooks']).toBeDefined();
+    expect(parseJsoncObject(removeDevinUserHooksConfig(installed))).toEqual({ theme_mode: 'dark' });
   });
 
   it('preserves comments inside the hooks object through install and removal', () => {

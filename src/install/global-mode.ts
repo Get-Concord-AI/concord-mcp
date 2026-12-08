@@ -15,6 +15,7 @@ import { codexHome } from './codex-config.js';
 import { copilotHome } from './copilot-config.js';
 import { gooseConfigPath } from './goose-config.js';
 import { deepseekHome } from './deepseek-config.js';
+import { ampConfigDir, ampDetected } from './amp-config.js';
 import {
   devinMcpConfigPath,
   hasDevinMcpServer,
@@ -47,6 +48,7 @@ import {
   upsertGrokMcpServer,
   upsertMcpServer,
 } from './mcp-config.js';
+import { vibeHome } from './vibe-config.js';
 
 /** What turning global mode on or off changed, and what it could not. */
 export interface GlobalModeReport {
@@ -95,9 +97,19 @@ function isAntigravityDetected(env: NodeJS.ProcessEnv): boolean {
   );
 }
 
+/** Amp's CLI, or an existing `~/.config/amp` directory. */
+function isAmpDetected(env: NodeJS.ProcessEnv): boolean {
+  return ampDetected(executablePath('amp', env), env);
+}
+
 /** Kiro's CLI, its IDE launcher, or an existing `~/.kiro` directory. */
 function isKiroDetected(env: NodeJS.ProcessEnv): boolean {
   return kiroExecutablePath(env) !== undefined || existsSync(kiroHome(env));
+}
+
+/** Vibe's CLI on PATH, or an existing `~/.vibe` directory. */
+function isVibeDetected(env: NodeJS.ProcessEnv): boolean {
+  return executablePath('vibe', env) !== undefined || existsSync(vibeHome(env));
 }
 
 function instructionFile(
@@ -132,6 +144,7 @@ const USER_FILES: readonly UserFile[] = [
   instructionFile('gemini', (env) => join(userHome(env), '.gemini', 'GEMINI.md')),
   instructionFile('goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
   instructionFile('dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
+  instructionFile('amp', (env) => join(ampConfigDir(env), 'AGENTS.md'), undefined, isAmpDetected),
   instructionFile('copilot', (env) => join(copilotHome(env), 'copilot-instructions.md')),
   instructionFile(
     'agy',
@@ -193,6 +206,10 @@ const USER_FILES: readonly UserFile[] = [
     KIRO_STEERING_HEADER,
     isKiroDetected,
   ),
+  // Vibe loads `$VIBE_HOME/AGENTS.md` as its global instructions; the Concord
+  // block there is the only channel carrying the peer-message trust guidance
+  // when no project instruction file exists.
+  instructionFile('vibe', (env) => join(vibeHome(env), 'AGENTS.md'), undefined, isVibeDetected),
   {
     isDetected: isKiroDetected,
     path: kiroUserHooksPath,

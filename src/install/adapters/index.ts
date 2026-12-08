@@ -7,6 +7,8 @@ import { statusKiro } from './kiro.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
+import { statusAmp } from './amp.js';
+import { ampDetected, installAmpConfig, uninstallAmpConfig } from '../amp-config.js';
 import {
   cursorHookInstalled,
   installCursorHooks,
@@ -23,7 +25,10 @@ import {
 } from '../../domain/harness-config.js';
 import { userHome } from '../../config/paths.js';
 import { installOpencode, statusOpencode } from './opencode.js';
+import { installVibe, statusVibe } from './vibe.js';
 import { atLeast, executablePath, run, versionTuple } from './probe.js';
+import { uninstallVibeMcpConfig } from '../vibe-config.js';
+import { removeVibeHooks } from '../vibe-hooks.js';
 import {
   devinMcpInstalled,
   installDevinMcpConfig,
@@ -658,6 +663,10 @@ export function statusAdapter(
       return statusKiro(kiroExecutablePath(env), repoRoot, env);
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
+    case 'vibe':
+      return statusVibe(executablePath(HARNESS_CONFIGS.vibe.executable, env), env);
+    case 'amp':
+      return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
   }
 }
 
@@ -720,6 +729,13 @@ export function installAdapter(
   if (harness === 'kiro') {
     if (!kiroDetected(kiroExecutablePath(env), undefined, env)) return;
     installKiroUserConfigs(env);
+    return;
+  }
+
+  if (harness === 'amp') {
+    if (ampDetected(executablePath(HARNESS_CONFIGS.amp.executable, env), env)) {
+      installAmpConfig(env);
+    }
     return;
   }
 
@@ -787,6 +803,9 @@ export function installAdapter(
     }
     case 'deepseek':
       installDeepseekConfig(env);
+      return;
+    case 'vibe':
+      installVibe(executable, env);
       return;
   }
 }
@@ -862,6 +881,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   } catch {
     // Leave malformed or unreadable DeepSeek config untouched and continue cleanup.
   }
+  try {
+    uninstallAmpConfig(env);
+  } catch {
+    // Leave malformed or unreadable Amp settings untouched and continue cleanup.
+  }
   uninstallCopilotConfig(env);
   const antigravityMcp = join(userHome(env), '.gemini', 'config', 'mcp_config.json');
   if (existsSync(antigravityMcp)) {
@@ -882,6 +906,8 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   uninstallDevinMcpConfig(env);
   removeDevinUserHooks(env);
   uninstallKiroUserConfigs(env);
+  uninstallVibeMcpConfig(env);
+  removeVibeHooks(env);
   const statePath = join(userHome(env), '.concord', 'adapters.json');
   if (existsSync(statePath)) rmSync(statePath);
   return statusGlobalAdapters(env);

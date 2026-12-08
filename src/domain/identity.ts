@@ -34,6 +34,8 @@ export interface SessionSource {
  * environment (`HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `TMPDIR`,
  * `USER` — no session id, not even `PWD`) and passes its session id on stdin to
  * hooks instead. Codex therefore resolves through `hookPayload`, never here.
+ * Vibe is absent for the same reason: its MCP children get a scrubbed
+ * environment and hooks carry `session_id` on stdin.
  */
 export const SESSION_SOURCES: readonly SessionSource[] = [
   { kind: 'claude-code', envVar: 'CLAUDE_CODE_SESSION_ID' },
@@ -318,6 +320,12 @@ export function resolveActorId(
   if (given !== undefined && given !== '') return given;
   if (kind === 'openclaw') {
     throw new Error('Pass agent_id: "openclaw:<your agent id>" on OpenClaw workflow calls.');
+  }
+  if (kind === 'amp') {
+    throw new Error(
+      'Amp does not tell Concord which thread you are. Pass the same agent_id, such as ' +
+        '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
+    );
   }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);
 }

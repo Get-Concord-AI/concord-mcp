@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { devinMcpConfigPath } from './devin-config.js';
 import {
   isJsonObject,
+  needsLeadingComma,
   objectEnd,
   parseJsoncObject,
   propertyObject,
@@ -100,8 +101,8 @@ export function upsertDevinUserHooksConfig(existing: string | undefined): string
   const clean = uncomment(source);
   const rootOpen = clean.indexOf('{');
   const close = objectEnd(clean, rootOpen);
-  const hasEntries = Object.keys(config).length > 0;
-  return `${source.slice(0, close)}${hasEntries ? ',' : ''}\n  "hooks": ${next}\n${source.slice(close)}`;
+  const comma = needsLeadingComma(source, close, Object.keys(config).length > 0);
+  return `${source.slice(0, close)}${comma ? ',' : ''}\n  "hooks": ${next}\n${source.slice(close)}`;
 }
 
 export function removeDevinUserHooksConfig(existing: string): string {

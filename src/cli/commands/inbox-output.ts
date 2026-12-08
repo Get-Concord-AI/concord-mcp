@@ -3,6 +3,7 @@ import {
   renderGeminiAfterTool,
   renderHookPayload,
   renderMonitorLines,
+  renderVibeHookPayload,
   type DeliverableMessage,
 } from '../../domain/pull-inbox.js';
 
@@ -13,6 +14,7 @@ export const HOOK_FORMATS: readonly string[] = [
   'pre-tool-use',
   'gemini-after-tool',
   'gemini-after-agent',
+  'vibe',
 ];
 
 export const DRAIN_FORMATS: readonly string[] = [
@@ -22,6 +24,7 @@ export const DRAIN_FORMATS: readonly string[] = [
   'gemini-after-agent',
   'post-tool-use',
   'stop',
+  'vibe',
   'pre-tool-use',
 ];
 
@@ -41,6 +44,10 @@ export function writeMessages(format: string, messages: readonly DeliverableMess
   }
   if (format === 'gemini-after-agent') {
     process.stdout.write(renderGeminiAfterAgent(messages));
+    return;
+  }
+  if (format === 'vibe') {
+    process.stdout.write(renderVibeHookPayload(messages));
     return;
   }
   if (format === 'post-tool-use' || format === 'stop' || format === 'pre-tool-use') {
