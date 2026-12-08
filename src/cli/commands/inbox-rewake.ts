@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { userConcordDir } from '../../config/user-config.js';
 import { renderMonitorLines, type DeliverableMessage } from '../../domain/pull-inbox.js';
 
 /**
@@ -41,6 +41,21 @@ export function hostsRewake(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
+ * Whether an `inbox rewake` invocation should keep waiting for a message once
+ * it has proven it runs inside a real hook. SDK hosts have no plugin monitor,
+ * so they always wait; interactive sessions wait only when no receiver is
+ * beating — the monitor that should do it failed to (re)arm, the gap #180
+ * tracks after a `/resume`. `-p` one-shot runs never wait: Claude Code kills
+ * their async hooks at teardown, and `receiverAlive` is only consulted for
+ * interactive sessions, so callers pass `undefined` for SDK hosts.
+ */
+export function rewakeWaits(env: NodeJS.ProcessEnv, receiverAlive: boolean | undefined): boolean {
+  if (env['CLAUDE_CODE_ENTRYPOINT']?.trim() === 'sdk-cli') return false;
+  if (hostsRewake(env)) return true;
+  return receiverAlive !== true;
+}
+
+/**
  * Claude Code shows a rewake as "Stop hook blocking error from command …", so
  * the first line says what actually happened before the framed messages.
  */
@@ -57,6 +72,15 @@ function claimPath(agentId: string, dir: string): string {
   return join(dir, `${key}.waiter`);
 }
 
+/**
+ * Where waiter claims live. Under the user Concord dir rather than the shared
+ * temp dir: the file name is a predictable hash of the agent id, and a shared
+ * directory would let another local account plant a symlink there.
+ */
+export function defaultWaiterDir(env: NodeJS.ProcessEnv): string {
+  return join(userConcordDir(env), 'concord-rewake');
+}
+
 function readClaim(path: string): string | undefined {
   try {
     return readFileSync(path, 'utf8').trim();
@@ -68,7 +92,7 @@ function readClaim(path: string): string | undefined {
 export interface WaiterClaim {
   /** Whether a newer waiter has taken this agent's place since this one began. */
   readonly superseded: () => boolean;
-  /** Gives up the claim, if it is still this waiter's. */
+  /** No-op kept for callers: claims are replaced by newer claims, never unlinked. */
   readonly release: () => void;
 }
 
@@ -80,17 +104,49 @@ export interface WaiterClaim {
 export function claimWaiter(
   agentId: string,
   token: string,
-  dir: string = join(tmpdir(), 'concord-rewake'),
+  dir: string = defaultWaiterDir(process.env),
 ): WaiterClaim {
   mkdirSync(dir, { recursive: true });
   const path = claimPath(agentId, dir);
+  try {
+    // Never write through a planted symlink: drop the link itself and claim
+    // the name fresh.
+    if (lstatSync(path).isSymbolicLink()) rmSync(path);
+  } catch {
+    // Absent or unreadable: writeFileSync below reports the real failure.
+  }
+  // One synchronous small write, so a concurrent reader only ever sees the
+  // previous token or a partially-written newer one — and a write in flight
+  // is always a newer claim, so either way exactly the waiter whose token
+  // the file holds keeps watching. No lock is needed because nothing ever
+  // deletes the claim: deletion is the one interleaving that could move a
+  // newer claim aside, so release below is deliberately a no-op.
   writeFileSync(path, token);
   return {
     superseded: () => readClaim(path) !== token,
     release: () => {
-      if (readClaim(path) === token) rmSync(path, { force: true });
+      // Claims are only ever replaced, never removed: a leftover claim with
+      // a dead token is harmless (the next claim overwrites it, and
+      // superseded() compares tokens), while any unlink — however carefully
+      // serialized — can delete a newer claim when the releasing process is
+      // paused inside its critical section (sleep, SIGSTOP, load).
     },
   };
+}
+
+/**
+ * Stands down the waiter `agentId` has armed, if there is one: a fresh claim
+ * the waiter does not hold supersedes it, and it stops within a second. A
+ * no-op when nothing is armed — a SessionEnd hook fires in every repository
+ * once the plugin is installed, and one that has nothing to do with Concord
+ * must not have the waiter directory created for it.
+ */
+export function supersedeWaiter(
+  agentId: string,
+  dir: string = defaultWaiterDir(process.env),
+): void {
+  if (!existsSync(claimPath(agentId, dir))) return;
+  claimWaiter(agentId, randomUUID(), dir);
 }
 
 /**

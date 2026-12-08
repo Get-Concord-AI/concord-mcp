@@ -35,6 +35,7 @@ import {
 } from './cloud-hooks.js';
 import { cloudAccess, HOOK_TIMEOUT_MS } from './cloud-inbox.js';
 import { fileSpool } from './copilot-spool.js';
+
 import {
   cloudCopilotBackend,
   copilotWorkspace,
@@ -320,7 +321,8 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
     .description(
       'Run a Concord hook. events: pre-tool-use (PreToolUse overlap gate), ' +
         'session-start (SessionStart presence auto-register), pre-invocation, post-tool-use, ' +
-        'stop, and kiro-session-start and kiro-user-prompt-submit.',
+        'stop, and kiro-session-start, kiro-user-prompt-submit, cline-task-start, ' +
+        'cline-task-resume, cline-user-prompt-submit, vibe-session-start, and vibe-session-end.',
     )
     .option('--client <client>', 'Client calling the hook (e.g. antigravity, copilot-cli, claude)')
     .action(async (event, options) => {
@@ -329,6 +331,13 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
         if (isKiroHookEvent(event)) {
           const output = await runKiroHook(event, readStdin());
           if (output !== '') process.stdout.write(`${output}\n`);
+          return;
+        }
+      }
+      if (event.startsWith('cline-')) {
+        const { isClineHookEvent, runClineHook } = await import('./cline-hooks.js');
+        if (isClineHookEvent(event)) {
+          process.stdout.write(`${await runClineHook(event, readStdin())}\n`);
           return;
         }
       }
@@ -358,6 +367,20 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
         const { isHermesHookEvent, runHermesHook } = hermesHooks;
         if (isHermesHookEvent(event)) {
           process.stdout.write(`${await runHermesHook(event, readStdin())}\n`);
+          return;
+        }
+      }
+      if (event.startsWith('junie-')) {
+        const { isJunieHookEvent, runJunieHook } = await import('./junie-hooks.js');
+        if (isJunieHookEvent(event)) {
+          process.stdout.write(`${await runJunieHook(event, readStdin())}\n`);
+          return;
+        }
+      }
+      if (event.startsWith('vibe-')) {
+        const { isVibeHookEvent, runVibeHook } = await import('./vibe-hooks.js');
+        if (isVibeHookEvent(event)) {
+          process.stdout.write(`${await runVibeHook(event, readStdin())}\n`);
           return;
         }
       }
