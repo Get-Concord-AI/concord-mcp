@@ -1,0 +1,97 @@
+import {
+  isJsonObject,
+  objectEnd,
+  parseJsoncObject,
+  propertyObject,
+  removeProperty,
+  uncomment,
+} from './jsonc-edit.js';
+import type { JsonObject } from './json-value.js';
+import { AGENT_KIND_ENV, CONCORD_SERVER_COMMAND, CONCORD_SERVER_KEY } from './mcp-config.js';
+
+/**
+ * Concord's stdio entry in a client's JSONC settings file, edited in place so
+ * the user's comments, formatting, key order and other servers survive.
+ *
+ * `serversKey` is the top-level property that holds the client's servers
+ * (`mcpServers` for Devin, `amp.mcpServers` for Amp). `kind` is pinned in the
+ * entry's environment so a client started from another harness's shell does
+ * not adopt that harness's inherited session id as its own.
+ */
+export interface JsoncMcpEntry {
+  readonly serversKey: string;
+  readonly kind: string;
+}
+
+function concordEntry(existing: JsonObject, kind: string): JsonObject {
+  const env = existing['env'];
+  return {
+    ...existing,
+    command: CONCORD_SERVER_COMMAND,
+    env: { ...(isJsonObject(env) ? env : {}), [AGENT_KIND_ENV]: kind },
+  };
+}
+
+/** Add or refresh Concord's entry; returns `text` unchanged when it is already current. */
+export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntry): string {
+  const source = text ?? '{}';
+  const config = parseJsoncObject(source);
+  const servers = config[spec.serversKey];
+  if (servers !== undefined && !isJsonObject(servers)) {
+    throw new Error(`${spec.serversKey} must be an object`);
+  }
+  const entry = JSON.stringify(concordEntry({}, spec.kind));
+  const range = propertyObject(source, spec.serversKey);
+  if (range !== undefined) {
+    const serverRange = propertyObject(
+      source.slice(range.open, range.close + 1),
+      CONCORD_SERVER_KEY,
+    );
+    if (serverRange !== undefined) {
+      const start = range.open + serverRange.open;
+      const end = range.open + serverRange.close;
+      const old = parseJsoncObject(source.slice(start, end + 1));
+      const env = old['env'];
+      if (
+        old['command'] === CONCORD_SERVER_COMMAND &&
+        isJsonObject(env) &&
+        env[AGENT_KIND_ENV] === spec.kind
+      ) {
+        return source;
+      }
+      const next = JSON.stringify(concordEntry(old, spec.kind));
+      return `${source.slice(0, start)}${next}${source.slice(end + 1)}`;
+    }
+    const hasEntries = Object.keys(servers ?? {}).length > 0;
+    const indent =
+      /^\s*/u.exec(source.slice(0, range.close).split(/\r?\n/u).at(-1) ?? '')?.[0] ?? '  ';
+    const insertion = `${hasEntries ? ',' : ''}\n${indent}  "${CONCORD_SERVER_KEY}": ${entry}\n${indent}`;
+    return `${source.slice(0, range.close)}${insertion}${source.slice(range.close)}`;
+  }
+  const close = objectEnd(source, uncomment(source).indexOf('{'));
+  const hasEntries = Object.keys(config).length > 0;
+  return `${source.slice(0, close)}${hasEntries ? ',' : ''}\n  "${spec.serversKey}": {\n    "${CONCORD_SERVER_KEY}": ${entry}\n  }\n${source.slice(close)}`;
+}
+
+/** Remove Concord's entry, leaving everything else as written. */
+export function removeJsoncMcpEntry(text: string, spec: Pick<JsoncMcpEntry, 'serversKey'>): string {
+  parseJsoncObject(text);
+  const range = propertyObject(text, spec.serversKey);
+  if (range === undefined) return text;
+  const child = propertyObject(text.slice(range.open, range.close + 1), CONCORD_SERVER_KEY);
+  if (child === undefined) return text;
+  return removeProperty(text, range, {
+    key: range.open + child.key,
+    close: range.open + child.close,
+  });
+}
+
+/** Whether the file registers a `concord` server, anyone's; false for unparsable text. */
+export function hasJsoncMcpEntry(text: string, spec: Pick<JsoncMcpEntry, 'serversKey'>): boolean {
+  try {
+    const servers = parseJsoncObject(text)[spec.serversKey];
+    return isJsonObject(servers) && CONCORD_SERVER_KEY in servers;
+  } catch {
+    return false;
+  }
+}
