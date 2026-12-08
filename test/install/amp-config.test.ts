@@ -44,6 +44,24 @@ describe('Amp settings', () => {
     expect(parseJsoncObject(removeAmpSettings(once))).toEqual(parseJsoncObject(source));
   });
 
+  it('accepts the trailing commas JSONC allows, keeping strings intact', () => {
+    const source =
+      '{\n  "amp.notifications.enabled": false,\n  "amp.mcpServers": {\n    "x": { "command": "a,}", "args": ["b",], },\n  },\n}\n';
+    const once = upsertAmpSettings(source);
+
+    expect(hasAmpMcpServer(once)).toBe(true);
+    expect(upsertAmpSettings(once)).toBe(once);
+    expect(parseJsoncObject(once)).toEqual({
+      'amp.notifications.enabled': false,
+      'amp.mcpServers': { x: { command: 'a,}', args: ['b'] }, concord: ENTRY },
+    });
+    expect(parseJsoncObject(removeAmpSettings(once))).toEqual(parseJsoncObject(source));
+    expect(parseJsoncObject(upsertAmpSettings('{ "amp.other": 1, }'))).toEqual({
+      'amp.other': 1,
+      'amp.mcpServers': { concord: ENTRY },
+    });
+  });
+
   it('creates the settings object from nothing', () => {
     expect(parseJsoncObject(upsertAmpSettings(undefined))).toEqual({
       'amp.mcpServers': { concord: ENTRY },

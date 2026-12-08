@@ -10,14 +10,14 @@ When `amp` is on PATH, or `~/.config/amp` exists, setup registers Concord in
 Amp's user settings, `~/.config/amp/settings.json`. If you keep your settings in
 `settings.jsonc` instead, setup edits that file. The entry is equivalent to:
 
-```jsonc
+```json
 {
   "amp.mcpServers": {
     "concord": {
       "command": "concord-mcp",
-      "env": { "CONCORD_AGENT_KIND": "amp" },
-    },
-  },
+      "env": { "CONCORD_AGENT_KIND": "amp" }
+    }
+  }
 }
 ```
 
@@ -30,7 +30,7 @@ Concord registers itself in user settings rather than a workspace's
 `amp mcp approve`. To add the server by hand instead:
 
 ```sh
-amp mcp add concord -- concord-mcp
+amp mcp add concord --env CONCORD_AGENT_KIND=amp -- concord-mcp
 ```
 
 `concord-mcp` must be on the PATH Amp runs with. Run `amp mcp doctor` to check
