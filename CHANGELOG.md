@@ -6,8 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
 ### Added
 
+- Amp support ([docs/amp.md](./docs/amp.md)): when the `amp` CLI or
+  `~/.config/amp` is present, `concord setup` registers Concord under
+  `amp.mcpServers` in Amp's user settings (`settings.json`, or
+  `settings.jsonc` when that is the file in use), pinning
+  `CONCORD_AGENT_KIND=amp`. Amp hands MCP servers no thread id, so an Amp
+  agent passes a stable `amp:<name>` agent_id; delivery is busy-only, global
+  mode writes `~/.config/amp/AGENTS.md`, and uninstall removes only
+  Concord's entry.
 - Mistral Vibe adapter: `concord setup` registers the Concord MCP server in
   `~/.vibe/config.toml` and installs six lifecycle hooks in
   `~/.vibe/hooks.toml` (session start/end plus inbox drain and read-receipt
@@ -39,6 +49,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Client settings files that end an object with a JSONC trailing comma (Amp's
+  `settings.jsonc`, Devin's `mcp_config.json` and `config.json`, Junie's
+  `config.json`) are now read instead of refused, and setup no longer writes a
+  second comma when inserting into one.
+- Mistral Vibe setup no longer mistakes a nested array inside a multi-line
+  TOML value for a table header, which could make it write a duplicate
+  `mcp_servers` or `hooks` key.
 - A rewake waiter no longer outlives its session: `SessionEnd` supersedes the
   armed waiter's claim, so the agent stops looking live — and messages stop
   being "delivered" to a stderr nobody reads — within a second of the session
@@ -1175,7 +1192,8 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.24.0...v0.25.0
