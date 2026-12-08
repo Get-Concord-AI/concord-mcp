@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 import type { Command } from '@commander-js/extra-typings';
 
@@ -27,7 +27,8 @@ import { monitorInstanceId, resolveLiveAgent } from '../live-identity.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { launchDetachedConcord } from '../detached-host.js';
 import { codexThreadHostable } from '../embedding-host.js';
-import { eventName, isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
+import { observeInboxHook, payloadPinnedEnv, workspaceExists } from './inbox-hook.js';
+import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
 import {
   DRAIN_FORMATS,
   HOOK_FORMATS,
@@ -37,13 +38,11 @@ import {
 } from './inbox-output.js';
 import {
   claimWaiter,
-  defaultWaiterDir,
   hostsRewake,
   renderRewake,
   REWAKE_EXIT_CODE,
   rewakeWaits,
   standDownWhenSuperseded,
-  supersedeWaiter,
 } from './inbox-rewake.js';
 import { CONCORD_SERVER_ONLY } from './session-start-message.js';
 import {
@@ -214,6 +213,8 @@ export function currentSession(provider: string, hookPayload: string | undefined
 }
 
 export { isSqliteBusy };
+// The hook-side helpers moved to inbox-hook.ts; existing importers keep this path.
+export { observeInboxHook, payloadPinnedEnv, workspaceExists };
 
 export interface WatchOptions {
   /** Hook payload naming the session, when the watcher runs as a hook. */
@@ -232,6 +233,14 @@ export interface WatchOptions {
    * Stop see a live receiver and stand down into a delivery gap.
    */
   receiverHeartbeat?: boolean;
+  /**
+   * Checked before each poll round: while it holds, the watcher neither
+   * drains nor heartbeats but keeps polling. A rewake fallback armed beside
+   * a live monitor uses it to stay dormant until the monitor's lease
+   * actually expires — a crash right before Stop leaves a fresh lease
+   * behind, and without the recheck nothing would ever take over.
+   */
+  pauseWhile?: () => boolean;
 }
 
 /**
@@ -284,6 +293,10 @@ export async function watchInbox(
       else reject(error instanceof Error ? error : new Error('Inbox monitor failed.'));
     };
     const poll = (): void => {
+      if (options.pauseWhile?.() === true) {
+        timer = setTimeout(poll, interval);
+        return;
+      }
       let messages: DeliverableMessage[];
       try {
         const target = options.resolveTarget?.() ?? {
@@ -348,28 +361,6 @@ export function readHookPayload(): string | undefined {
   }
 }
 
-/**
- * Env pinned to the hook payload's project dir, for the providers whose
- * generic hook path needs it. Vibe inherits its launcher's environment, which
- * can carry a stale `CLAUDE_PROJECT_DIR` or `CONCORD_REPO_ROOT` pointing at
- * another checkout; the payload's `cwd` is the session's real project, so it
- * wins for repo-root resolution. Other providers must not be pinned here —
- * a Claude Code session that `cd`s into another checkout still belongs to the
- * workspace it registered in, and pinning would drain and acknowledge the
- * wrong inbox. Kiro and Hermes pin inside their own hook handlers instead.
- */
-export function payloadPinnedEnv(
-  hookPayload: string | undefined,
-  provider: string,
-  env: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
-  if (provider !== 'vibe') return env;
-  if (hookPayload === undefined) return env;
-  const cwd = parseObservedHook(hookPayload)?.cwd;
-  if (cwd === undefined || cwd.trim() === '') return env;
-  return { ...env, CONCORD_REPO_ROOT: cwd };
-}
-
 export function registeredLine(agentId: string, provider: string): string {
   // A harness monitor may not inherit the session's environment (Grok's does
   // not), so hand the agent the exact command with its id already filled in.
@@ -400,20 +391,6 @@ export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): Record<str
   };
 }
 
-/**
- * Whether hooks here have a workspace to serve. A repository's own store must
- * already exist; the machine-wide store counts as soon as global mode chooses
- * it, since a session's first hook can run before its MCP server creates it.
- */
-export function workspaceExists(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  try {
-    const store = resolveStore(resolveRepoRoot(cwd, env), env);
-    return store.kind === 'global' || existsSync(store.databasePath);
-  } catch {
-    return false;
-  }
-}
-
 function launchCodexAdapterHost(repoRoot: string, agentId: string, threadId: string): void {
   launchDetachedConcord(repoRoot, [
     'adapters',
@@ -440,60 +417,6 @@ function recordDeliveredMessages(
       error_code: null,
       latency_ms: message.deliveryLatencyMs,
     });
-  }
-}
-
-/**
- * What `inbox observe` does with the hook payload already read — apart from
- * stdin so tests can drive it. The plugin runs this on SessionStart,
- * UserPromptSubmit, PreToolUse, Notification and SessionEnd in every
- * repository once installed, so nothing here may ever fail the hook: an
- * identity that does not resolve or a store that cannot open is logged at
- * most, never thrown.
- */
-export async function observeInboxHook(
-  payload: string,
-  options: { readonly agent?: string | undefined; readonly provider: string },
-  env: NodeJS.ProcessEnv = process.env,
-  cwd: string = process.cwd(),
-): Promise<void> {
-  // The waiter claim is plain local state, so SessionEnd cleanup runs for
-  // cloud sessions too — before the access check below would return. An
-  // ended cloud session's waiter would otherwise keep renewing its lease
-  // and drain batches into stderr nothing reads. Only the session's own end
-  // counts: a subagent's says nothing about the session's waiter.
-  const earlyHook = parseObservedHook(payload);
-  if (
-    earlyHook !== undefined &&
-    eventName(earlyHook) === 'SessionEnd' &&
-    !isSubagentHook(earlyHook)
-  ) {
-    try {
-      const agentId = resolveAgentId(options.agent, env, {
-        kind: options.provider,
-        hookPayload: payload,
-      });
-      supersedeWaiter(agentId, defaultWaiterDir(env));
-    } catch {
-      // Never fail the hook: a waiter left armed expires with its lease.
-    }
-  }
-  try {
-    // Vibe's payload names its real project; repo-root resolution follows it.
-    const pinnedEnv = payloadPinnedEnv(payload, options.provider, env);
-    const access = cloudAccess(cwd, { timeoutMs: HOOK_TIMEOUT_MS }, pinnedEnv);
-    if (access.kind !== 'local' || !workspaceExists(cwd, pinnedEnv)) return;
-    const agentId = resolveAgentId(options.agent, env, {
-      kind: options.provider,
-      hookPayload: payload,
-    });
-    const context = await import('../context.js');
-    observeHookEvent(context.openContext(cwd, pinnedEnv).repos, agentId, payload, options.provider);
-  } catch (error) {
-    // Never fail the hook: a missed observation only leaves a message unseen.
-    process.stderr.write(
-      `Concord: could not record hook event: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
   }
 }
 
@@ -801,18 +724,30 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         return opened;
       };
       // Interactive sessions are reached by their plugin monitor, which beats
-      // the receiver heartbeat every poll; the check below arms the waiter
-      // only when that beat is missing — the gap #180 tracks.
-      const receiverAlive = sdkHost
-        ? undefined
-        : access.kind === 'cloud'
-          ? watching(access.runtime, agentId)
-          : receiverActive((await localContext()).repos.agentEndpoints.getByAgent(agentId));
+      // the receiver heartbeat every poll; the fallback covers the moments
+      // that beat is missing — the gap #180 tracks. Arm at every Stop, even
+      // while a receiver lease is fresh: a monitor crashing just before this
+      // Stop leaves an unexpired lease behind, and if the waiter never armed,
+      // nothing would recheck once it expired. The waiter stays dormant
+      // instead — pauseWhile skips its drain rounds for as long as a receiver
+      // is actually beating — so a healthy monitor is never raced, and the
+      // fallback takes over the moment the lease lapses. SDK hosts have no
+      // monitor ever; nothing pauses there.
+      const dormant = (): boolean => {
+        if (sdkHost) return false;
+        try {
+          return access.kind === 'cloud'
+            ? watching(access.runtime, agentId)
+            : receiverActive(context?.repos.agentEndpoints.getByAgent(agentId));
+        } catch {
+          return false;
+        }
+      };
       // Claim first, then decide: a fresh claim supersedes any older fallback
-      // waiter still polling, so a Stop that sees a live receiver must not
-      // return without taking its place down with it.
+      // waiter still polling, so a Stop that must not wait still takes its
+      // place down with it.
       const claim = claimWaiter(agentId, randomUUID());
-      if (!rewakeWaits(process.env, receiverAlive)) {
+      if (!rewakeWaits(process.env, undefined)) {
         claim.release();
         return;
       }
@@ -833,6 +768,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
           await watchCloud(access.runtime, agentId, 'claude-code', true, wake, {
             replaced: claim.superseded,
             monitor: false,
+            pauseWhile: dormant,
           });
           return;
         }
@@ -853,6 +789,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
             // an interactive fallback must not, or the next Stop would see a
             // live receiver and stand down into a delivery gap.
             receiverHeartbeat: sdkHost,
+            pauseWhile: dormant,
           },
         );
       } finally {

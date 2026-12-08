@@ -19,6 +19,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the user added themselves is left alone, and hook commands pin the
   workspace to the payload's project directory.
 
+### Fixed
+
+- The fallback waiter now arms at every Stop and stays dormant while a
+  receiver beats, taking over the moment the lease actually lapses — a monitor
+  crashing just before Stop no longer leaves messages queued until the next
+  Stop.
+
 ## [0.27.0] - 2026-12-06
 
 ### Added

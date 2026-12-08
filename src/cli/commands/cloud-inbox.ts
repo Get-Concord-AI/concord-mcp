@@ -77,6 +77,8 @@ export function cloudAccess(
 const RECEIVER_TTL_SECONDS = 90;
 /** Pause after a failed round, so an outage is not met with a request storm. */
 const RETRY_DELAY_MS = 5_000;
+/** How often a paused receiver rechecks whether it may drain again. */
+const PAUSED_ROUND_MS = 1_000;
 
 /** Whether a running `inbox watch` on this machine holds the agent's receiver. */
 export function watching(runtime: CloudRuntime, agentKey: string): boolean {
@@ -213,6 +215,13 @@ export async function watchCloud(
     monitor?: boolean;
     /** External abort: when set, this watcher stops with it. */
     signal?: AbortSignal;
+    /**
+     * Checked before each drain round: while it holds the receiver neither
+     * drains nor renews the lease but keeps watching. A rewake fallback uses
+     * it to stay dormant beside a healthy monitor — and to take over the
+     * moment the monitor's lease actually lapses.
+     */
+    pauseWhile?: () => boolean;
   } = {},
 ): Promise<void> {
   const replaced = options.replaced ?? (() => false);
@@ -231,6 +240,10 @@ export async function watchCloud(
   let agent: CloudAgentRef | undefined;
   try {
     while (!stopped()) {
+      if (options.pauseWhile?.() === true) {
+        await delay(PAUSED_ROUND_MS, undefined, { signal: stop.signal }).catch(() => undefined);
+        continue;
+      }
       try {
         agent ??= await registerInCloud(runtime, agentKey, provider, process.cwd(), monitor);
         // Ownership is recorded before the lease is taken, not after: a
