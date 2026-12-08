@@ -18,6 +18,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Concord writes, so a hand-written `concord` server or a `concord-*` hook
   the user added themselves is left alone, and hook commands pin the
   workspace to the payload's project directory.
+- Cline support ([docs/cline.md](./docs/cline.md)): `concord setup` registers
+  Concord in Cline's global MCP settings for the CLI and VS Code extension
+  with a `CONCORD_MANAGED` marker, installs lifecycle hooks that register a
+  per-task `cline:<hash>` identity and deliver inbox messages on prompt
+  submit in the extension, and writes the Concord rules.
 
 ### Changed
 
