@@ -36,6 +36,14 @@ export function withoutTrailingCommas(clean: string): string {
   return out;
 }
 
+/**
+ * Whether a property inserted just before `close` needs a leading comma: only
+ * when the object has entries and does not already end with a trailing comma.
+ */
+export function needsLeadingComma(source: string, close: number, hasEntries: boolean): boolean {
+  return hasEntries && !uncomment(source).slice(0, close).trimEnd().endsWith(',');
+}
+
 export function parseJsoncObject(text: string): JsonObject {
   const value: unknown = JSON.parse(withoutTrailingCommas(uncomment(text)));
   return jsonObjectSchema.parse(value);

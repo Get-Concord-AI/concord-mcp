@@ -1,5 +1,6 @@
 import {
   isJsonObject,
+  needsLeadingComma,
   objectEnd,
   parseJsoncObject,
   propertyObject,
@@ -62,20 +63,15 @@ export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntr
       const next = JSON.stringify(concordEntry(old, spec.kind));
       return `${source.slice(0, start)}${next}${source.slice(end + 1)}`;
     }
-    const comma = needsComma(source, range.close, Object.keys(servers ?? {}).length > 0);
+    const comma = needsLeadingComma(source, range.close, Object.keys(servers ?? {}).length > 0);
     const indent =
       /^\s*/u.exec(source.slice(0, range.close).split(/\r?\n/u).at(-1) ?? '')?.[0] ?? '  ';
     const insertion = `${comma ? ',' : ''}\n${indent}  "${CONCORD_SERVER_KEY}": ${entry}\n${indent}`;
     return `${source.slice(0, range.close)}${insertion}${source.slice(range.close)}`;
   }
   const close = objectEnd(source, uncomment(source).indexOf('{'));
-  const comma = needsComma(source, close, Object.keys(config).length > 0);
+  const comma = needsLeadingComma(source, close, Object.keys(config).length > 0);
   return `${source.slice(0, close)}${comma ? ',' : ''}\n  "${spec.serversKey}": {\n    "${CONCORD_SERVER_KEY}": ${entry}\n  }\n${source.slice(close)}`;
-}
-
-/** Whether a property inserted before `close` needs a leading comma: not when the object already ends with one. */
-function needsComma(source: string, close: number, hasEntries: boolean): boolean {
-  return hasEntries && !uncomment(source).slice(0, close).trimEnd().endsWith(',');
 }
 
 /** Remove Concord's entry, leaving everything else as written. */
