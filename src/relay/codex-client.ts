@@ -320,8 +320,12 @@ export class CodexDaemonClient {
 
   private lost(error: Error): void {
     const connected = this.child !== undefined || this.socket !== undefined;
+    const child = this.child;
     this.failAll(error);
     if (!connected || this.closing) return;
+    // failAll() drops the handle; a stdio proxy still waiting on stdin would
+    // otherwise keep the process alive after the relay stops.
+    child?.kill();
     this.closing = true;
     this.disconnected = true;
     for (const listener of this.disconnectListeners) listener();

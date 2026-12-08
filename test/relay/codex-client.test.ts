@@ -359,10 +359,11 @@ describe('CodexDaemonClient', () => {
   it('reports a disconnect that happened before the listener was added', async () => {
     const server = await appServer();
     const client = urlClient(server.port, stop, server.close);
-    client.onDisconnect(vi.fn());
+    const first = vi.fn();
+    client.onDisconnect(first);
     await client.connect();
     for (const socket of server.sockets) socket.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitUntil(() => first.mock.calls.length > 0);
 
     const late = vi.fn();
     client.onDisconnect(late);
