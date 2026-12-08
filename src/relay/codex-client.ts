@@ -99,6 +99,8 @@ export class CodexDaemonClient {
   private readonly pending = new Map<number, PendingRequest>();
   private activeTurnId: string | undefined;
   private readonly listeners: ((notification: CodexNotification) => void)[] = [];
+  private readonly disconnectListeners: (() => void)[] = [];
+  private closing = false;
 
   constructor(
     private readonly command = 'codex',
@@ -114,6 +116,14 @@ export class CodexDaemonClient {
   /** Receive every app-server notification (item and turn events). */
   onNotification(listener: (notification: CodexNotification) => void): void {
     this.listeners.push(listener);
+  }
+
+  /**
+   * Called once when an established app-server connection ends without
+   * {@link close}: the app-server exited or dropped the socket.
+   */
+  onDisconnect(listener: () => void): void {
+    this.disconnectListeners.push(listener);
   }
 
   async connect(): Promise<void> {
@@ -157,6 +167,7 @@ export class CodexDaemonClient {
   }
 
   close(): void {
+    this.closing = true;
     this.child?.kill();
     this.socket?.close();
     this.child = undefined;
@@ -204,7 +215,7 @@ export class CodexDaemonClient {
         if (typeof event.data === 'string') this.onFrame(event.data);
       });
       socket.addEventListener('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -220,7 +231,7 @@ export class CodexDaemonClient {
       this.failAll(error);
     });
     child.once('exit', (code) => {
-      this.failAll(new Error(`Codex app-server exited (${String(code)}).`));
+      this.lost(new Error(`Codex app-server exited (${String(code)}).`));
     });
     const stream = proxyStdio(child);
     const options: ClientRequestArgs = {
@@ -258,7 +269,7 @@ export class CodexDaemonClient {
         if (text !== undefined) this.onFrame(text);
       });
       socket.on('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -299,6 +310,14 @@ export class CodexDaemonClient {
   private dropPending(id: number, pending: PendingRequest): void {
     if (pending.timer !== undefined) clearTimeout(pending.timer);
     this.pending.delete(id);
+  }
+
+  private lost(error: Error): void {
+    const connected = this.child !== undefined || this.socket !== undefined;
+    this.failAll(error);
+    if (!connected || this.closing) return;
+    this.closing = true;
+    for (const listener of this.disconnectListeners) listener();
   }
 
   private failAll(error: Error): void {

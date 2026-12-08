@@ -80,6 +80,15 @@ async function hostCodex(agentId: string, threadId: string): Promise<void> {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  // The app-server this relay drives belongs to one Codex session. When it goes
+  // away, a relay left running would keep the endpoint marked connected, and
+  // the next session for this thread would never start its own.
+  client.onDisconnect(() => {
+    process.stderr.write(
+      'Concord: the Codex app-server closed; stopping this relay so the next Codex session hosts the thread.\n',
+    );
+    stop();
+  });
   await new Promise<void>((resolve) => {
     process.once('beforeExit', () => {
       resolve();
