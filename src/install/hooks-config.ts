@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 
 import {
   isJsonObject,
+  needsLeadingComma,
   objectEnd,
   parseJsoncObject,
   propertyObject,
@@ -108,8 +109,8 @@ export function upsertHooksConfig(existing: string | undefined, ops: HooksConfig
     return `${source.slice(0, range.open)}${next}${source.slice(range.close + 1)}`;
   const rootOpen = uncomment(source).indexOf('{');
   const close = objectEnd(source, rootOpen);
-  const hasEntries = Object.keys(config).length > 0;
-  return `${source.slice(0, close)}${hasEntries ? ',' : ''}\n  "hooks": ${next}\n${source.slice(close)}`;
+  const comma = needsLeadingComma(source, close, Object.keys(config).length > 0);
+  return `${source.slice(0, close)}${comma ? ',' : ''}\n  "hooks": ${next}\n${source.slice(close)}`;
 }
 
 export function removeHooksConfig(existing: string, ops: HooksConfigOps): string {

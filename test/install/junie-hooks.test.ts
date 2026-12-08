@@ -61,6 +61,16 @@ describe('junie-hooks', () => {
     );
   });
 
+  it('adds hooks after a root trailing comma without writing a second comma', () => {
+    const installed = upsertJunieHooksConfig('{"theme_mode":"dark",}');
+
+    expect(installed).not.toMatch(/,\s*,/u);
+    const parsed = parseJsoncObject(installed);
+    expect(parsed['theme_mode']).toBe('dark');
+    expect(parsed['hooks']).toBeDefined();
+    expect(parseJsoncObject(removeJunieHooksConfig(installed))).toEqual({ theme_mode: 'dark' });
+  });
+
   it('is idempotent — calling twice returns the original source', () => {
     const first = upsertJunieHooksConfig(undefined);
     const second = upsertJunieHooksConfig(first);
