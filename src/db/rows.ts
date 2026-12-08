@@ -81,7 +81,7 @@ const reportedOutcomeDbSchema = z
       value.integration !== 'not_checked' ||
       value.human_intervention_ms !== undefined ||
       value.rework_ms !== undefined,
-    { message: 'reported_outcome must contain at least one measured result' },
+    { error: 'reported_outcome must contain at least one measured result' },
   );
 export type ReportedOutcomeRecord = z.infer<typeof reportedOutcomeDbSchema>;
 
@@ -480,6 +480,7 @@ export interface AgentRecord {
   heartbeatAt: string;
   activityAt: string | null;
   summaryUpdatedAt: string | null;
+  parentAgentId: string | null;
 }
 
 const agentDbRowSchema = z.object({
@@ -499,6 +500,7 @@ const agentDbRowSchema = z.object({
   heartbeat_at: z.string().nullable(),
   activity_at: z.string().nullable(),
   summary_updated_at: z.string().nullable(),
+  parent_agent_id: z.string().nullable(),
 });
 
 export function parseAgentRow(raw: unknown): AgentRecord {
@@ -520,6 +522,7 @@ export function parseAgentRow(raw: unknown): AgentRecord {
     heartbeatAt: row.heartbeat_at ?? row.last_seen,
     activityAt: row.activity_at,
     summaryUpdatedAt: row.summary_updated_at,
+    parentAgentId: row.parent_agent_id,
   };
 }
 
@@ -541,6 +544,8 @@ export interface AgentEndpointRecord {
   lastSeen: string;
   expiresAt: string | null;
   receiverExpiresAt: string | null;
+  /** The monitor instance heartbeating the receiver lease; null when unowned. */
+  receiverOwner: string | null;
   /** When the session last stopped to wait on its user; null once it moved on. */
   awaitingUserSince: string | null;
   createdAt: string;
@@ -559,6 +564,7 @@ const agentEndpointDbRowSchema = z.object({
   last_seen: z.string(),
   expires_at: z.string().nullable(),
   receiver_expires_at: z.string().nullable(),
+  receiver_owner: z.string().nullable(),
   awaiting_user_since: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -578,6 +584,7 @@ export function parseAgentEndpointRow(raw: unknown): AgentEndpointRecord {
     lastSeen: row.last_seen,
     expiresAt: row.expires_at,
     receiverExpiresAt: row.receiver_expires_at,
+    receiverOwner: row.receiver_owner,
     awaitingUserSince: row.awaiting_user_since,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

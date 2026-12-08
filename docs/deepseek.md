@@ -57,6 +57,25 @@ export CONCORD_AGENT_ID="deepseek:$(node -e 'console.log(require("node:crypto").
 dsh web
 ```
 
+On Windows, in the Command Prompt (cmd), use `set` instead of `export`:
+
+```bat
+cd /d C:\path\to\repository
+set CONCORD_AGENT_ID=deepseek:agent-a
+dsh web
+```
+
+In PowerShell, set the variable with `$env:` instead:
+
+```powershell
+cd C:\path\to\repository
+$env:CONCORD_AGENT_ID = "deepseek:agent-a"
+dsh web
+```
+
+Use a different ID for each independent DeepSeek process (for example
+`deepseek:agent-b` for a second one).
+
 The native MCP plugin forwards that environment variable, and the installed row
 pins the kind to `deepseek`. Inherited Claude or Goose session variables cannot
 change that kind. Keep one coordinating agent session per DeepSeek host: the
@@ -84,6 +103,8 @@ the MCP server:
 concord inbox register --provider deepseek --agent "$CONCORD_AGENT_ID"
 concord inbox drain --provider deepseek --agent "$CONCORD_AGENT_ID"
 ```
+
+On Windows, replace `"$CONCORD_AGENT_ID"` with `"%CONCORD_AGENT_ID%"` in cmd, or `$env:CONCORD_AGENT_ID` in PowerShell.
 
 Register before peers send prompts. During a running turn, drain between work
 steps and while expecting a reply; draining refreshes the inbox's 90-second

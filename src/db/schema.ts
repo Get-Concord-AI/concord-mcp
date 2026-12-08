@@ -319,4 +319,15 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (agent_id, session)
   );
   `,
+  // 021 — parent link: the agent that launched this one, when one did. A soft
+  // reference (no FK), like tasks.agent_id, so a child row survives its parent.
+  `
+  ALTER TABLE agents ADD COLUMN parent_agent_id TEXT;
+  `,
+  // 022 — which monitor instance holds the receiver lease. Only the process
+  // that keeps heartbeating the lease may clear it, so a stale watcher's
+  // teardown cannot drop a replacement monitor's receiver after a /resume.
+  `
+  ALTER TABLE agent_endpoints ADD COLUMN receiver_owner TEXT;
+  `,
 ];

@@ -53,6 +53,18 @@ export interface AgentMessageRepository {
     provider: string,
     options?: ClaimOptions,
   ): AgentMessageRecord[];
+  /**
+   * The bounded counterpart of `claimPendingForRecipient`: take only the
+   * named `sent` messages, in the order given, for a channel that can show
+   * part of a backlog at once. Messages another drain claimed first are
+   * skipped, exactly as in the full claim.
+   */
+  claimPendingIds(
+    agentId: string,
+    provider: string,
+    messageIds: readonly string[],
+    options?: ClaimOptions,
+  ): AgentMessageRecord[];
   /** Delivered-but-unread messages for `agentId` that `session` could produce evidence for. */
   listUnreadForSession(agentId: string, session: string | null): AgentMessageRecord[];
   /**
@@ -203,17 +215,21 @@ export function createAgentMessageRepository(
       AND (delivered_session IS NULL OR delivered_session IS @session)
     ORDER BY created_at, message_id
   `);
+  // A delivery recorded under no session (a monitor that drifted and could not
+  // name the live one) belongs to no earlier session either: any fresh session
+  // of this agent may reclaim it, so NULL counts as "another session".
   const listRequeueableStmt = db.prepare(`
     SELECT * FROM agent_messages
     WHERE recipient_agent_id = @agent_id AND status = 'delivered'
       AND delivered_via IN ('monitor', 'hook', 'adapter')
-      AND delivered_session IS NOT NULL AND delivered_session IS NOT @session
+      AND (delivered_session IS NULL OR delivered_session IS NOT @session)
     ORDER BY created_at, message_id
   `);
   const listSessionUnreadStmt = db.prepare(`
     SELECT * FROM agent_messages
     WHERE recipient_agent_id = @agent_id AND status = 'delivered'
-      AND delivered_via IN ('monitor', 'hook', 'adapter') AND delivered_session = @session
+      AND delivered_via IN ('monitor', 'hook', 'adapter')
+      AND (delivered_session = @session OR delivered_session IS NULL)
     ORDER BY created_at, message_id
   `);
   const requeueStmt = db.prepare(`
@@ -284,6 +300,32 @@ export function createAgentMessageRepository(
       if (result.changes === 0) continue;
       recordEvent(row.messageId, 'delivered', options.via ?? 'hook');
       claimed.push(requireMessage(row.messageId));
+    }
+    return claimed;
+  }
+
+  function claimIds(
+    agentId: string,
+    provider: string,
+    messageIds: readonly string[],
+    options: ClaimOptions,
+  ): AgentMessageRecord[] {
+    sweepStale();
+    const claimed: AgentMessageRecord[] = [];
+    for (const messageId of messageIds) {
+      const pending = get(messageId);
+      if (pending?.recipientAgentId !== agentId) continue;
+      const result = markDeliveredStmt.run({
+        message_id: messageId,
+        provider,
+        receipt: null,
+        now: new Date().toISOString(),
+        session: options.session ?? null,
+        via: options.via ?? 'hook',
+      });
+      if (result.changes === 0) continue;
+      recordEvent(messageId, 'delivered', options.via ?? 'hook');
+      claimed.push(requireMessage(messageId));
     }
     return claimed;
   }
@@ -402,11 +444,16 @@ export function createAgentMessageRepository(
   // transaction can otherwise read an old WAL snapshot, lose a race to a
   // sender, and fail its write upgrade with SQLITE_BUSY_SNAPSHOT.
   const claimTransaction = db.transaction(claimPending);
+  const claimIdsTransaction = db.transaction(claimIds);
   const markReadTransaction = db.transaction(markRead);
   const markReadByEvidenceTransaction = db.transaction(markReadByEvidence);
   const requeueTransaction = db.transaction(requeueUnread);
   const requeueSessionTransaction = db.transaction(requeueSession);
   const sweepTransaction = db.transaction(sweepStale);
+  const hasStale = db.transaction(
+    (now: string) =>
+      listExpiredStmt.get(now) !== undefined || listUnreachableStmt.get({ now }) !== undefined,
+  );
 
   return {
     create(message) {
@@ -452,6 +499,9 @@ export function createAgentMessageRepository(
       // the loser emits nothing rather than showing the agent a duplicate.
       return claimTransaction.immediate(agentId, provider, options);
     },
+    claimPendingIds(agentId, provider, messageIds, options = {}) {
+      return claimIdsTransaction.immediate(agentId, provider, messageIds, options);
+    },
     listUnreadForSession,
     markRead(agentId, session, messageIds, evidence) {
       return markReadTransaction.immediate(agentId, session, messageIds, evidence);
@@ -473,6 +523,9 @@ export function createAgentMessageRepository(
       return requeueSessionTransaction.immediate(agentId, session);
     },
     sweepStale(now) {
+      // Inspectors can share a read snapshot with an active writer. If any
+      // receipt needs changing, recheck it under the normal write reservation.
+      if (!hasStale((now ?? new Date()).toISOString())) return [];
       return sweepTransaction.immediate(now);
     },
     listByTask(taskId) {

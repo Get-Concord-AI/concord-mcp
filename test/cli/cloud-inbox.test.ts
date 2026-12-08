@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
+  agentCachePath,
   readAgentState,
   takeDrainKey,
   updateAgentState,
@@ -15,8 +16,10 @@ import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js'
 import {
   cloudAccess,
   drainFromCloud,
+  drainFromCloudCapped,
   registerInCloud,
   watchCloud,
+  watching,
 } from '../../src/cli/commands/cloud-inbox.js';
 import type { DeliverableMessage } from '../../src/domain/pull-inbox.js';
 import { fakeCloud, ok, type Route } from '../cloud/fake-cloud.js';
@@ -146,6 +149,159 @@ describe('cloud inbox', () => {
       (request) => request.path === '/v1/agents/a-uuid/endpoint',
     );
     expect(JSON.stringify(endpoint?.body)).toContain('idle');
+  });
+
+  it('leaves the lease and watching state alone when another receiver took over', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    const runtime = runtimeWith(cloud.fetch);
+
+    await watchCloud(runtime, AGENT, 'claude-code', true, () => {
+      // The session's monitor started while this fallback was draining: the
+      // lease already changed hands before the fallback's teardown runs.
+      updateAgentState(runtime, AGENT, { receiverOwner: 'monitor-token' });
+    });
+
+    const calls = cloud.requests.map((request) => `${request.method} ${request.path}`);
+    expect(calls).not.toContain('DELETE /v1/agents/a-uuid/endpoint/receiver');
+    expect(readAgentState(runtime, AGENT)?.receiverOwner).toBe('monitor-token');
+  });
+
+  it('keeps the state of the replacement when ownership changes while the DELETE is in flight', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    // Hold the DELETE back until the test lets it land: the window in which
+    // the real monitor renews the lease and rewrites its ownership.
+    let deleteStarted = false;
+    let answerDelete: (response: Response) => void = () => undefined;
+    const heldFetch: CloudRuntime['fetch'] = (input, init) => {
+      if ((init?.method ?? 'GET') === 'DELETE') {
+        deleteStarted = true;
+        return new Promise<Response>((resolve) => {
+          answerDelete = resolve;
+        });
+      }
+      return cloud.fetch(input, init);
+    };
+    const runtime = runtimeWith(heldFetch);
+    const watchingUntil = Date.now() + 60_000;
+
+    const watch = watchCloud(runtime, AGENT, 'claude-code', true, () => undefined);
+    await vi.waitFor(() => {
+      expect(deleteStarted).toBe(true);
+    });
+    // The monitor's renewal lands while the fallback's DELETE is in flight —
+    // lease and watching ownership alike now read as the replacement's.
+    updateAgentState(runtime, AGENT, {
+      receiverOwner: 'monitor-token',
+      watchingOwner: 'monitor-token',
+      watchingUntil,
+    });
+    answerDelete(new Response(null, { status: 204 }));
+    await watch;
+
+    // The DELETE could not be called back, but the replacement's ownership
+    // and watching state are not the falling back receiver's to erase.
+    const state = readAgentState(runtime, AGENT);
+    expect(state?.receiverOwner).toBe('monitor-token');
+    expect(state?.watchingUntil).toBe(watchingUntil);
+  });
+
+  it('clears the watching state when a fallback took the lease but never the watching ownership', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    const runtime = runtimeWith(cloud.fetch);
+
+    await watchCloud(runtime, AGENT, 'claude-code', true, () => {
+      // A fallback waiter renewed the shared lease while this monitor was
+      // draining: receiverOwner changed hands, but the watching fields remain
+      // the monitor's. If the lease check gated watchingUntil, this teardown
+      // would leave it set and the next Stop would stand down into silence.
+      updateAgentState(runtime, AGENT, { receiverOwner: 'fallback-token' });
+    });
+
+    const state = readAgentState(runtime, AGENT);
+    expect(state?.receiverOwner).toBe('fallback-token');
+    expect(state?.watchingOwner).toBeUndefined();
+    expect(state?.watchingUntil).toBeUndefined();
+    expect(watching(runtime, AGENT)).toBe(false);
+  });
+
+  it('lets the lease expire rather than releasing it under a live monitor', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    const runtime = runtimeWith(cloud.fetch);
+    const watchingUntil = Date.now() + 60_000;
+
+    await watchCloud(
+      runtime,
+      AGENT,
+      'claude-code',
+      true,
+      () => {
+        // A monitor is alive — it wrote watchingUntil — but the owner entry
+        // still reads as this fallback, the interleaving a clobbered cache
+        // write or a mixed-version fleet can leave behind. The server-side
+        // lease has no owner, so the fallback's DELETE could land after the
+        // monitor's renewal and strip it: safer to let the lease expire.
+        updateAgentState(runtime, AGENT, { watchingUntil });
+      },
+      { monitor: false },
+    );
+
+    const calls = cloud.requests.map((request) => `${request.method} ${request.path}`);
+    expect(calls).not.toContain('DELETE /v1/agents/a-uuid/endpoint/receiver');
+    expect(readAgentState(runtime, AGENT)?.watchingUntil).toBe(watchingUntil);
+  });
+
+  it('runs a fallback waiter without advertising it as the monitor', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    const runtime = runtimeWith(cloud.fetch);
+    let watchingDuring = true;
+
+    await watchCloud(
+      runtime,
+      AGENT,
+      'claude-code',
+      true,
+      () => {
+        watchingDuring = watching(runtime, AGENT);
+      },
+      { monitor: false },
+    );
+
+    // It still receives — the receiver lease is renewed and released — but it
+    // never claims the monitor's watchingUntil, so the next Stop arms a fresh
+    // waiter instead of standing down into a delivery gap.
+    expect(watchingDuring).toBe(false);
+    expect(watching(runtime, AGENT)).toBe(false);
+    expect(cloud.requests.map((request) => `${request.method} ${request.path}`)).toEqual(
+      expect.arrayContaining([
+        'PUT /v1/agents/a-uuid/endpoint/receiver',
+        'DELETE /v1/agents/a-uuid/endpoint/receiver',
+      ]),
+    );
   });
 
   it('reports a link this machine cannot use, instead of falling back to local', () => {
@@ -300,5 +456,159 @@ describe('cloud inbox', () => {
     await expect(drainFromCloud(runtime, AGENT, 'claude-code')).rejects.toThrow('in time');
 
     expect(Date.now() - started).toBeLessThan(1_500);
+  });
+});
+
+describe('drainFromCloudCapped', () => {
+  const measure = (entry: DeliverableMessage): number => entry.content.length;
+
+  function runtimeWithFetch(fetch: CloudRuntime['fetch']): CloudRuntime {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'concord-capped-'));
+    return {
+      apiUrl: 'https://api.example.test',
+      bearer: () => Promise.resolve('token'),
+      machineKey: 'machine-1',
+      projectKey: 'github.com/acme/app',
+      repoRoot,
+      checkoutRoot: repoRoot,
+      fetch,
+    };
+  }
+
+  it('claims only what fits and replays the overflow on the next drain', async () => {
+    // The cloud replays the batch only while the key is reused; a fresh key
+    // draws nothing once the batch was fully rendered.
+    const batch = [message('aaaa'), message('bbbb'), message('cccc')];
+    const keys: string[] = [];
+    const holder: { cloud?: ReturnType<typeof fakeCloud> } = {};
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          const key =
+            /"drainKey":"([^"]+)"/.exec(
+              JSON.stringify(holder.cloud?.requests.at(-1)?.body ?? {}),
+            )?.[1] ?? '';
+          const replay = keys.includes(key);
+          if (!replay) keys.push(key);
+          return ok({ messages: replay || keys.length === 1 ? batch : [] });
+        },
+      ],
+    ]);
+    holder.cloud = cloud;
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa', 'bbbb']);
+
+    const second = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(second.map((entry) => entry.content)).toEqual(['cccc']);
+
+    const third = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(third).toEqual([]);
+    expect(keys).toHaveLength(2);
+  });
+
+  it('filters shown ids on the replayed batch but not after a requeue under a new key', async () => {
+    const firstMessage = message('first');
+    const secondMessage = message('second');
+    const batch = [firstMessage, secondMessage];
+    let drainCalls = 0;
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          drainCalls += 1;
+          if (drainCalls <= 2) return ok({ messages: batch });
+          if (drainCalls === 3) return ok({ messages: [firstMessage] });
+          return ok({ messages: [] });
+        },
+      ],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const capped = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(capped.map((entry) => entry.content)).toEqual(['first']);
+
+    // A plain drain adopts the unfinished ticket and finishes it; the marker
+    // carries the same drain key, so the already-shown id is not repeated.
+    const finished = await drainFromCloud(runtime, AGENT, 'cline');
+    expect(finished.map((entry) => entry.content)).toEqual(['second']);
+
+    // The cloud requeues one id under a fresh drain key: stale shown state
+    // from the old batch must not hide it.
+    const requeued = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(requeued.map((entry) => entry.content)).toEqual(['first']);
+
+    const keys = cloud.requests
+      .filter((request) => request.path === '/v1/messages/drain')
+      .map((request) => /"drainKey":"([^"]+)"/.exec(JSON.stringify(request.body))?.[1]);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("keeps another key's shown progress when an overlapping drain finishes empty", async () => {
+    // Two drains in flight never share one key. A second drain whose batch
+    // comes back empty must not delete the first key's in-progress marker:
+    // the overflow it records would render twice on the replay.
+    const batch = [message('aaaa'), message('bbbb')];
+    const keys: string[] = [];
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => {
+          const key =
+            /"drainKey":"([^"]+)"/.exec(JSON.stringify(cloud.requests.at(-1)?.body ?? {}))?.[1] ??
+            '';
+          const replay = keys.includes(key);
+          if (!replay) keys.push(key);
+          return ok({ messages: replay || keys.length === 1 ? batch : [] });
+        },
+      ],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa']);
+
+    // Simulate the first drain's process still running: the ticket is not
+    // adoptable, so the overlapping drain takes a fresh key and — the cloud
+    // already drained the batch to the first key — answers empty.
+    const drainsDir = agentCachePath(runtime.repoRoot, AGENT).replace(/\.json$/, '.drains');
+    const ticketName = readdirSync(drainsDir)[0];
+    expect(ticketName).toBeDefined();
+    if (ticketName === undefined) return;
+    const key = ticketName.split('.')[0];
+    expect(key).toBeDefined();
+    if (key === undefined) return;
+    renameSync(join(drainsDir, ticketName), join(drainsDir, `${key}.${String(process.ppid)}`));
+
+    const overlapping = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(overlapping).toEqual([]);
+    expect(keys).toHaveLength(2);
+
+    // The first key's marker survived the empty drain finishing its own key.
+    renameSync(
+      join(drainsDir, `${key}.${String(process.ppid)}`),
+      join(drainsDir, `${key}.${String(process.pid)}`),
+    );
+    const replayed = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(replayed.map((entry) => entry.content)).toEqual(['bbbb']);
+  });
+
+  it('delivers an oversized first message alone rather than dropping it', async () => {
+    const batch = [message('x'.repeat(100))];
+    const cloud = fakeCloud([
+      ...registering,
+      ['POST /v1/messages/drain', () => ok({ messages: batch })],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const drained = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
+    expect(drained).toHaveLength(1);
   });
 });

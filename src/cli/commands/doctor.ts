@@ -22,6 +22,7 @@ import {
 } from '../../install/adapters/links.js';
 import { CONCORD_INSTRUCTION_VERSION } from '../../install/instructions.js';
 import { endpointPromptable } from '../../domain/delivery.js';
+import type { Fetch } from '../../cloud/client.js';
 import { linkedMachine } from '../../cloud/target.js';
 import { resolveRepoRoot } from '../../config/paths.js';
 import { gitOriginRemote } from '../../workspaces/store.js';
@@ -114,6 +115,8 @@ export interface DoctorOptions {
   confirm?: ((repairs: readonly LinkRepair[]) => Promise<boolean>) | undefined;
   moduleUrl?: string | undefined;
   isEphemeral?: EphemeralTest | undefined;
+  /** How a linked machine reaches Concord Cloud; the global `fetch` unless given. */
+  fetch?: Fetch | undefined;
 }
 
 export interface DoctorResult {
@@ -154,7 +157,7 @@ export async function runDoctorCommand(
 
   if (linkedMachine(env) !== undefined) {
     const cloud = await buildCloudDoctorReport(cwd, env, {
-      fetch,
+      fetch: options.fetch ?? fetch,
       originRemote: gitOriginRemote,
     });
     return {

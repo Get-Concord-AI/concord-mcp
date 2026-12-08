@@ -17,6 +17,7 @@ const JSON_TARGETS: readonly string[] = [
   join('.agents', 'mcp_config.json'),
   join('.github', 'mcp.json'),
   join('.kiro', 'settings', 'mcp.json'),
+  join('.junie', 'mcp', 'mcp.json'),
 ];
 /** The variable that names the client an MCP server runs in. */
 export const AGENT_KIND_ENV = 'CONCORD_AGENT_KIND';
@@ -43,6 +44,7 @@ const PINNED_KINDS: ReadonlyMap<string, string> = new Map([
   [join('.github', 'mcp.json'), 'copilot-cli'],
   [join('.qwen', 'settings.json'), 'qwen'],
   [join('.kiro', 'settings', 'mcp.json'), 'kiro'],
+  [join('.junie', 'mcp', 'mcp.json'), 'junie'],
 ]);
 const GEMINI_CONFIG_PATH = join('.gemini', 'settings.json');
 const GROK_CONFIG_PATH = join('.grok', 'config.toml');
@@ -96,11 +98,23 @@ export function upsertMcpServer(
     ...(extraEnv ?? {}),
   };
 
+  // Command, args, and env are always rewritten to what Concord runs today —
+  // that is how older package-runner installs migrate. Every other field the
+  // entry already carries (`disabled`, timeouts, client-specific options) is
+  // the user's and survives a re-run.
+  const prior = looseObjectSchema.safeParse(servers[CONCORD_SERVER_KEY]);
+  const preserved = Object.fromEntries(
+    Object.entries(prior.success ? prior.data : {}).filter(
+      ([key]) => key !== 'command' && key !== 'args' && key !== 'env',
+    ),
+  );
+
   const next = {
     ...config,
     mcpServers: {
       ...servers,
       [CONCORD_SERVER_KEY]: {
+        ...preserved,
         command: CONCORD_SERVER_COMMAND,
         ...(Object.keys(env).length === 0 ? {} : { env }),
       },
@@ -324,6 +338,20 @@ export function hasUserGrokMcpServer(existing: string): boolean {
   return false;
 }
 
+/**
+ * Whether Grok TOML's concord server is the one Concord wrote — present and
+ * nothing about it is the user's. Global mode checks this before removal:
+ * remembered ownership is only state, and a hand-written replacement must
+ * survive a disable.
+ */
+export function isGrokConcordServerOwned(existing: string): boolean {
+  try {
+    return hasGrokMcpServer(existing) && !hasUserGrokMcpServer(existing);
+  } catch {
+    return false;
+  }
+}
+
 function writeMcpConfig(repoRoot: string, relPath: string): string {
   const fullPath = join(repoRoot, relPath);
   const existing = existsSync(fullPath) ? readFileSync(fullPath, 'utf8') : undefined;
@@ -413,9 +441,23 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
     const isRunner = parsed.data.args.some((arg) => isPackageSpec(arg, CONCORD_PACKAGE_NAME));
     if (!isRunner) return false;
   }
-  // If the user specified custom environment variables (other than CONCORD_REPO_ROOT or CONCORD_AGENT_KIND), it is custom.
+  // If the user specified custom environment variables it is a custom entry;
+  // CONCORD_REPO_ROOT, CONCORD_AGENT_KIND and Concord's own managed marker
+  // (CONCORD_MANAGED, which Cline entries carry) are the only keys Concord writes.
+  // Blank harness-variable overrides carry no user state: they only ever
+  // neutralize an inherited value, which is a shape Concord itself writes.
   const envKeys = Object.keys(parsed.data.env ?? {});
-  if (envKeys.some((key) => key !== 'CONCORD_REPO_ROOT' && key !== AGENT_KIND_ENV)) {
+  if (
+    envKeys.some((key) => {
+      if (key === 'CONCORD_REPO_ROOT' || key === AGENT_KIND_ENV || key === 'CONCORD_MANAGED') {
+        return false;
+      }
+      if (key === 'CLAUDE_PROJECT_DIR' || key === 'DEVIN_PROJECT_DIR') {
+        return (parsed.data.env?.[key] ?? '').trim() !== '';
+      }
+      return true;
+    })
+  ) {
     return false;
   }
   if (parsed.data.command === CONCORD_SERVER_COMMAND) return true;

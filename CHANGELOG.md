@@ -6,12 +6,170 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
+### Added
+
+- Amp support ([docs/amp.md](./docs/amp.md)): when the `amp` CLI or
+  `~/.config/amp` is present, `concord setup` registers Concord under
+  `amp.mcpServers` in Amp's user settings (`settings.json`, or
+  `settings.jsonc` when that is the file in use), pinning
+  `CONCORD_AGENT_KIND=amp`. Amp hands MCP servers no thread id, so an Amp
+  agent passes a stable `amp:<name>` agent_id; delivery is busy-only, global
+  mode writes `~/.config/amp/AGENTS.md`, and uninstall removes only
+  Concord's entry.
+- Mistral Vibe adapter: `concord setup` registers the Concord MCP server in
+  `~/.vibe/config.toml` and installs six lifecycle hooks in
+  `~/.vibe/hooks.toml` (session start/end plus inbox drain and read-receipt
+  observation), gated on Vibe 3.1.3+. Delivery is busy-only — Vibe has no
+  verified idle wake-up — and global mode manages the Concord instruction
+  block in `$VIBE_HOME/AGENTS.md`, which carries the peer-message trust
+  guidance. Setup and uninstall only touch entries matching the shape
+  Concord writes, so a hand-written `concord` server or a `concord-*` hook
+  the user added themselves is left alone, and hook commands pin the
+  workspace to the payload's project directory.
+- Junie support ([docs/junie.md](./docs/junie.md)) on Junie 26.11.0+:
+  `concord setup` writes the MCP server to `~/.junie/mcp/mcp.json` and
+  lifecycle hooks to `~/.junie/config.json`, pinning the workspace to the
+  hook payload's project path. Because Junie drops SessionStart's
+  additionalContext, the first-prompt identity briefing rides the first
+  `UserPromptSubmit` instead (marked per session id), and inbox delivery is
+  busy-only — Junie has no idle wake-up.
+- Cline support ([docs/cline.md](./docs/cline.md)): `concord setup` registers
+  Concord in Cline's global MCP settings for the CLI and VS Code extension
+  with a `CONCORD_MANAGED` marker, installs lifecycle hooks that register a
+  per-task `cline:<hash>` identity and deliver inbox messages on prompt
+  submit in the extension, and writes the Concord rules.
+
+### Changed
+
+- Global-mode disable now re-checks remembered MCP registrations against the
+  current file before removing them, and Concord-written entries may carry a
+  `CONCORD_MANAGED` marker (used by Cline); hand-written replacements survive.
+
 ### Fixed
 
+- Client settings files that end an object with a JSONC trailing comma (Amp's
+  `settings.jsonc`, Devin's `mcp_config.json` and `config.json`, Junie's
+  `config.json`) are now read instead of refused, and setup no longer writes a
+  second comma when inserting into one.
+- Mistral Vibe setup no longer mistakes a nested array inside a multi-line
+  TOML value for a table header, which could make it write a duplicate
+  `mcp_servers` or `hooks` key.
+- A rewake waiter no longer outlives its session: `SessionEnd` supersedes the
+  armed waiter's claim, so the agent stops looking live — and messages stop
+  being "delivered" to a stderr nobody reads — within a second of the session
+  ending.
+- The cloud rewake fallback no longer clears a healthy monitor's receiver
+  lease or watching state on teardown: receivers record an ownership token in
+  the agent state and only release what is still theirs.
+- The fallback waiter now arms at every Stop and stays dormant while a
+  receiver beats, taking over the moment the lease actually lapses — a monitor
+  crashing just before Stop no longer leaves messages queued until the next
+  Stop.
+- Rewake waiter claims are only ever replaced by a newer claim, never
+  unlinked: a superseded waiter resuming after a pause (laptop sleep,
+  SIGSTOP, heavy load) can no longer delete the newer waiter's claim on exit,
+  so a session never ends up with nobody watching.
+- The OpenClaw live receiver heartbeats and clears its receiver lease under
+  its own owner token, matching the owner-scoped lease discipline.
+
+## [0.27.0] - 2026-12-06
+
+### Added
+
+- In a repository linked to Concord Cloud, a tool call that names
+  `workspace_id` is now routed to the cloud project that workspace belongs
+  to, with its file paths made relative to the checkout the id names —
+  including a linked worktree. This lets a globally registered `concord-mcp`
+  (Cline has no per-project MCP config) reach the project its hooks
+  registered rather than wherever the client launched the server. Calls
+  without `workspace_id` keep the startup project, ids that are not Concord
+  workspace ids are ignored, `CONCORD_ALLOWED_ROOTS` applies to routed
+  roots exactly as it does locally, and a named checkout that no longer
+  exists returns an error instead of silently rerouting. Those allowlist
+  roots are resolved when the server starts, as they are in local mode, so
+  a stale or missing `CONCORD_ALLOWED_ROOTS` entry now fails startup rather
+  than being ignored.
+- `concord adapters openhands` adds Concord to an inline OpenHands
+  conversation request: it reads the JSON request on stdin and writes it back
+  with the Concord tool and workflow instructions. The request's model, working
+  directory, other tools and instructions are kept, and running it twice gives
+  the same result. The OpenHands tool catalog now reports whether Concord is
+  usable on the Agent Server (#456).
+- Agents can record the agent that launched them (`parent_agent_id`, storage
+  only for now) (#393).
+- A Qwen Code guide ([docs/qwen-code.md](./docs/qwen-code.md)) (#442).
+
+### Fixed
+
+- `start_work` on unowned work whose assignment lease ran out now takes
+  ownership. Before, it answered `resumed_by: "assignment"` but left the task
+  proposed with no owner (#430).
+- Several Concord processes opening a fresh store at once no longer crash:
+  each migration is applied exactly once, and the switch to WAL mode waits
+  out a concurrent opener (#454).
+- Concord no longer silently creates a second store in a repository nested
+  inside a workspace that already has one. It points to the existing store
+  instead. `concord setup` still creates the nested store when you ask it to,
+  and a store in your home directory no longer captures every repository
+  below it (#424).
+- `inspect_work` text responses now include the message bodies a text-only
+  client needs to reply, previewing the latest ten messages in a thread
+  (#408).
+- Codex: setup keeps exactly one Concord hooks block in `config.toml` even
+  when its marker comments drift, uninstall removes them all, and rewriting
+  `[mcp_servers.concord]` keeps the comments below it (#395).
+- `concord setup` prompts treat Ctrl+D or closed stdin as no answer instead
+  of hanging (#452).
+- Refusing to act as another agent now names the remedy: omit `--agent`, or
+  remove `agent_id` from the JSON (#446).
+- Copilot CLI and OpenCode: a relay push the harness refuses stays pending
+  and is retried by the sweep instead of being marked delivered (#427).
+- OpenHands: setup reports an SDK without response masking before the first
+  tool call (#425).
+- Devin uninstall no longer leaves a trailing `//` comment unterminated
+  (#421).
+
+## [0.26.0] - 2026-11-27
+
+### Added
+
+- Claude Code sessions see waiting peer messages before they ask you a
+  question. The relay plugin's `PreToolUse` hook on `AskUserQuestion` now
+  drains messages the session hasn't been shown yet; if there are any, the
+  question is held back once with the messages as the reason, so the agent can
+  read them and ask again. The next question from that session always goes
+  through, so a busy peer can never keep you from being asked. Permission
+  prompts are not covered; see [docs/claude-code.md](./docs/claude-code.md)
+  (#394).
+- OpenHands support ([docs/openhands.md](./docs/openhands.md)): an opt-in
+  OpenHands SDK tool set that starts Concord for each conversation and binds
+  its identity to the conversation, so a forked conversation registers as its
+  own agent. Peer messages and task notes are sent literally, without
+  OpenHands secret expansion, and responses stay masked (#409).
+- A T3 Code guide ([docs/t3-code.md](./docs/t3-code.md)) covering per-provider
+  coverage, thread identity, worktrees and message delivery (#404).
+
+### Fixed
+
+- `transfer_work` can now force-reassign a stale task that has no human owner,
+  as `update_work` already suggested. It is allowed only when nobody live holds
+  the task or has a pending handoff for it, the check and the write happen in
+  one transaction, and a displaced pending handoff is expired (#389).
+- A claim on the repository root is recognised however it is spelled (`.\`,
+  `\`, `src/..`, `//` and so on), not only as `.`, `./` or `/` (#420).
 - Removing the last property of a JSONC object no longer drops a comment
   sitting between the preceding comma and that property — a section note is
   kept the way comments after a middle property already were.
-- Devin uninstall keeps user comments in the hooks config.
+- Devin uninstall keeps user comments in the hooks config (#418).
+- Re-running `concord setup` (or any installer path that rewrites the
+  `concord` entry in an MCP config) now preserves the entry's other fields
+  — `disabled`, timeouts, client-specific options — instead of dropping
+  everything but `command`/`args`/`env`. Command, args, and env are still
+  always rewritten, which is how older package-runner installs migrate. In
+  particular, a `disabled: true` entry now stays disabled across setup instead
+  of being silently re-enabled (#412).
 
 ## [0.25.0] - 2026-11-25
 
@@ -1034,7 +1192,10 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...v0.28.0
+[0.27.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...v0.27.0
+[0.26.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.22.0...v0.23.0

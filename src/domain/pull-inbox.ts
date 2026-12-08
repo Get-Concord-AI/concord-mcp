@@ -60,15 +60,19 @@ export type PeerMessage = Pick<
 >;
 
 /** One message as the recipient sees it, whichever channel carries it. */
-export function renderPeerMessage(message: PeerMessage): string {
+export function renderPeerMessage(
+  message: PeerMessage,
+  terminalStatus?: 'replied' | 'failed',
+): string {
   const task = message.taskId === null ? '' : ` task=${message.taskId}`;
-  const ask = message.expectsReply ? '' : ' no-reply-needed';
-  return `[concord from ${message.senderAgentId} id=${message.messageId}${task}${ask}]\n${message.content}`;
+  const status = terminalStatus === undefined ? '' : ` ${terminalStatus}`;
+  const ask = message.expectsReply && terminalStatus === undefined ? '' : ' no-reply-needed';
+  return `[concord from ${message.senderAgentId} id=${message.messageId}${task}${status}${ask}]\n${message.content}`;
 }
 
 /** The human-readable block shared by every channel. */
 export function renderInboxBody(messages: readonly DeliverableMessage[]): string {
-  return messages.map(renderPeerMessage).join('\n\n');
+  return messages.map((message) => renderPeerMessage(message)).join('\n\n');
 }
 
 const RENDERED_MESSAGE_ID = /\[concord from \S+ id=([^\s\]]+)/gu;
@@ -102,6 +106,16 @@ export function renderGeminiAfterTool(messages: readonly DeliverableMessage[]): 
 /** Gemini AfterAgent retries with the queued peer message as feedback. */
 export function renderGeminiAfterAgent(messages: readonly DeliverableMessage[]): string {
   return JSON.stringify({ decision: 'deny', reason: renderInboxBody(messages) });
+}
+
+/**
+ * Vibe hooks answer with snake_case `hook_specific_output.additional_context`
+ * on stdout; plain stdout never reaches the model (verified on Vibe 3.1.3).
+ */
+export function renderVibeHookPayload(messages: readonly DeliverableMessage[]): string {
+  return JSON.stringify({
+    hook_specific_output: { additional_context: renderInboxBody(messages) },
+  });
 }
 
 /**

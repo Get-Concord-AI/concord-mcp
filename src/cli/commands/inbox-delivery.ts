@@ -29,10 +29,15 @@ function receiverExpiry(interval: number, now = Date.now()): string {
   return new Date(now + Math.max(MIN_RECEIVER_TTL_MS, interval * 3)).toISOString();
 }
 
-export function heartbeatReceiver(repos: Repositories, agentId: string, interval: number): void {
+export function heartbeatReceiver(
+  repos: Repositories,
+  agentId: string,
+  interval: number,
+  owner: string,
+): void {
   const endpoint = repos.agentEndpoints.getByAgent(agentId);
   if (endpoint === undefined) throw new Error(`Agent ${agentId} has no registered endpoint.`);
-  repos.agentEndpoints.heartbeatReceiver(endpoint.endpointId, receiverExpiry(interval));
+  repos.agentEndpoints.heartbeatReceiver(endpoint.endpointId, receiverExpiry(interval), owner);
 }
 
 /**
