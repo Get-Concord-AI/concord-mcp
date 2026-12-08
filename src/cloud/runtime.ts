@@ -114,6 +114,20 @@ const cacheSchema = cachedAgent.extend({
   machineKey: z.string(),
   /** Until when a running `inbox watch` holds this agent's receiver, in ms. */
   watchingUntil: z.number().optional(),
+  /**
+   * Token of the monitor that last heartbeated `watchingUntil`. A fallback
+   * receiver shares the lease (`receiverOwner`) but never the watching
+   * state, so the monitor's teardown can still clear it when the lease
+   * already belongs to someone else.
+   */
+  watchingOwner: z.string().optional(),
+  /**
+   * Token of the receiver process that last renewed the cloud lease. The
+   * lease itself lives server-side with no owner, so a receiver tearing down
+   * checks here first: another receiver may have taken the lease over, and
+   * releasing it then would strip a healthy receiver.
+   */
+  receiverOwner: z.string().optional(),
 });
 export type CloudAgentState = z.infer<typeof cacheSchema>;
 

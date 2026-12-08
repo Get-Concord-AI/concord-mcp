@@ -37,6 +37,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   current file before removing them, and Concord-written entries may carry a
   `CONCORD_MANAGED` marker (used by Cline); hand-written replacements survive.
 
+### Fixed
+
+- A rewake waiter no longer outlives its session: `SessionEnd` supersedes the
+  armed waiter's claim, so the agent stops looking live — and messages stop
+  being "delivered" to a stderr nobody reads — within a second of the session
+  ending.
+- The cloud rewake fallback no longer clears a healthy monitor's receiver
+  lease or watching state on teardown: receivers record an ownership token in
+  the agent state and only release what is still theirs.
+- The fallback waiter now arms at every Stop and stays dormant while a
+  receiver beats, taking over the moment the lease actually lapses — a monitor
+  crashing just before Stop no longer leaves messages queued until the next
+  Stop.
+- Rewake waiter claims are only ever replaced by a newer claim, never
+  unlinked: a superseded waiter resuming after a pause (laptop sleep,
+  SIGSTOP, heavy load) can no longer delete the newer waiter's claim on exit,
+  so a session never ends up with nobody watching.
+- The OpenClaw live receiver heartbeats and clears its receiver lease under
+  its own owner token, matching the owner-scoped lease discipline.
+
 ## [0.27.0] - 2026-12-06
 
 ### Added
