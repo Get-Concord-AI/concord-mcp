@@ -23,6 +23,7 @@ export const harnessNames = [
   'kiro',
   'deepseek',
   'vibe',
+  'amp',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -393,6 +394,24 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Mistral Vibe is registered with Concord MCP and lifecycle hooks. Idle wake-up is not verified, so messages reach it only while a turn runs.',
     unsupportedDetail: 'Mistral Vibe must be v3.1.3 or newer.',
+  },
+  amp: {
+    name: 'amp',
+    executable: 'amp',
+    minimumVersion: [0, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
+    unsupportedDetail: 'Amp was not detected: no `amp` on PATH and no ~/.config/amp directory.',
   },
 };
 
