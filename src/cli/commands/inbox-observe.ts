@@ -80,7 +80,8 @@ const EVENT_NAMES: Readonly<Record<string, string>> = {
   post_tool: 'PostToolUse',
 };
 
-function eventName(hook: ObservedHook): string | undefined {
+/** The hook's event in Claude Code's spelling, whichever form the harness used. */
+export function eventName(hook: ObservedHook): string | undefined {
   const name = hook.hook_event_name ?? hook.hookEventName;
   return name === undefined ? undefined : (EVENT_NAMES[name] ?? name);
 }
@@ -464,6 +465,9 @@ export function observeHookEvent(
           .requeueSession(agentId, session)
           .map((message) => message.messageId);
       }
+      // The armed rewake waiter of the session that just ended is superseded
+      // by the `inbox observe` command, which runs before this local-store
+      // path so cloud sessions are covered too — keeping one place for it.
       break;
     case undefined:
       break;
