@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { cloudSessionFor } from '../../cloud/session.js';
 import {
+  agentCachePath,
   asCloudAgent,
   CloudApiError,
   connectPullEndpoint,
@@ -76,6 +79,8 @@ export function cloudAccess(
 const RECEIVER_TTL_SECONDS = 90;
 /** Pause after a failed round, so an outage is not met with a request storm. */
 const RETRY_DELAY_MS = 5_000;
+/** How often a paused receiver rechecks whether it may drain again. */
+const PAUSED_ROUND_MS = 1_000;
 
 /** Whether a running `inbox watch` on this machine holds the agent's receiver. */
 export function watching(runtime: CloudRuntime, agentKey: string): boolean {
@@ -163,7 +168,14 @@ async function drainOnce(
     messages = await drainCloud(runtime, agent, ticket.key, 0, signal);
   }
   ticket.finish();
-  return toDeliverables(messages);
+  const batch = toDeliverables(messages);
+  // A capped drain can leave its batch half-rendered under this same key:
+  // deliver only what it had not shown, then release the marker with it.
+  const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
+  const shown = readShownIds(markerPath);
+  if (shown === undefined) return batch;
+  rmSync(markerPath, { force: true });
+  return batch.filter((message) => !shown.has(message.messageId));
 }
 
 /** Takes every message waiting for the session, as a hook does after a tool call. */
@@ -183,6 +195,95 @@ export function drainFromCloud(
 }
 
 /**
+ * The ids a capped drain already rendered for this batch: the batch replays
+ * under its key until every message in it has been shown, so the record is
+ * what keeps already-seen messages from rendering twice. The marker is one
+ * file per drain key, and a drain only ever reads or removes its own key's
+ * file: two drains in flight never share one key, so with a shared marker a
+ * finishing drain — even one whose batch came back empty — could delete
+ * another key's in-progress record and its messages would render twice. The
+ * file must live outside the `.drains` ticket directory — everything in
+ * there is scanned as a drain ticket, and a stray name would be adopted as
+ * one, replaying the batch under a garbage key. `undefined` means no marker
+ * belongs to this drain.
+ */
+function shownIdsPath(runtime: CloudRuntime, agentKey: string, drainKey: string): string {
+  return agentCachePath(runtime.repoRoot, agentKey).replace(/\.json$/, `.shown-${drainKey}`);
+}
+
+function readShownIds(path: string): ReadonlySet<string> | undefined {
+  try {
+    const lines = readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '');
+    return new Set(lines);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Drains like `drainFromCloud` but claims only what fits in `capBytes` of
+ * rendered output per call — Cline truncates hook context at 50,000
+ * characters, so a bigger batch would lose its tail: acknowledged, never
+ * shown. The rest stays in the batch, which the drain key replays on the next
+ * call; already-rendered ids are filtered out, and the key is only finished —
+ * releasing the batch — once everything in it was rendered. If the cloud does
+ * not replay a consumed batch the overflow behaves as before this change, so
+ * the worst case is the status quo, never a new loss.
+ */
+export function drainFromCloudCapped(
+  runtime: CloudRuntime,
+  agentKey: string,
+  provider: string,
+  capBytes: number,
+  measure: (message: DeliverableMessage) => number,
+): Promise<DeliverableMessage[]> {
+  return asCloudAgent(
+    runtime,
+    { agentKey, kind: provider },
+    async (agent) => {
+      const ticket = takeDrainKey(runtime, agentKey);
+      let raw: Awaited<ReturnType<typeof drainCloud>>;
+      try {
+        raw = await drainCloud(runtime, agent, ticket.key, 0);
+      } catch (error) {
+        if (!(error instanceof Error) || !transient(error)) throw error;
+        raw = await drainCloud(runtime, agent, ticket.key, 0);
+      }
+      const batch = toDeliverables(raw);
+      const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
+      const shown = readShownIds(markerPath) ?? new Set<string>();
+      const unshown = batch.filter((message) => !shown.has(message.messageId));
+      const fitted: DeliverableMessage[] = [];
+      let size = 0;
+      for (const message of unshown) {
+        const next = size + (fitted.length === 0 ? 0 : 2) + measure(message);
+        if (next > capBytes && fitted.length > 0) break;
+        fitted.push(message);
+        size = next;
+      }
+      if (fitted.length < unshown.length) {
+        // Overflow survives: record what rendered and leave the key unfinished,
+        // so the batch replays and the next drain picks up where this one ran
+        // out of budget.
+        const ids = [...shown, ...fitted.map((message) => message.messageId)];
+        try {
+          writeFileSync(markerPath, ids.join('\n'));
+        } catch {
+          // A lost marker only means the next prompt re-renders a message.
+        }
+      } else {
+        ticket.finish();
+        rmSync(markerPath, { force: true });
+      }
+      return fitted;
+    },
+    (agent) => advertise(runtime, agent, agentKey, provider, false),
+  );
+}
+
+/**
  * The session's live receiver: long-polls the cloud, so a message arrives
  * within moments rather than on the next two-second poll. Each round renews
  * the receiver lease and waits on one drain. Stops on SIGINT, SIGTERM or
@@ -196,13 +297,34 @@ export async function watchCloud(
   once: boolean,
   /** Awaited before the next round, so a slow handoff never overlaps the next batch. */
   emit: (messages: readonly DeliverableMessage[], stop: AbortSignal) => Promise<void> | void,
-  /**
-   * Whether a newer receiver for this agent has replaced this one. A replaced
-   * receiver leaves the lease alone on the way out: it is the newer one's now.
-   */
-  replaced: () => boolean = () => false,
-  signal?: AbortSignal,
+  options: {
+    /**
+     * Whether a newer receiver for this agent has replaced this one. A replaced
+     * receiver leaves the lease alone on the way out: it is the newer one's now.
+     */
+    replaced?: () => boolean;
+    /**
+     * Whether this receiver is the agent's monitor. A fallback waiter — the
+     * rewake hook's cloud stand-in — still drains, but must not advertise the
+     * monitor capability or heartbeat `watchingUntil`: the next Stop would
+     * read that as a live receiver, stand down, and leave the agent with none
+     * once this waiter is superseded.
+     */
+    monitor?: boolean;
+    /** External abort: when set, this watcher stops with it. */
+    signal?: AbortSignal;
+    /**
+     * Checked before each drain round: while it holds the receiver neither
+     * drains nor renews the lease but keeps watching. A rewake fallback uses
+     * it to stay dormant beside a healthy monitor — and to take over the
+     * moment the monitor's lease actually lapses.
+     */
+    pauseWhile?: () => boolean;
+  } = {},
 ): Promise<void> {
+  const replaced = options.replaced ?? (() => false);
+  const monitor = options.monitor ?? true;
+  const signal = options.signal;
   const stop = new AbortController();
   const stopped = (): boolean => stop.signal.aborted;
   const stopWatching = (): void => {
@@ -212,15 +334,29 @@ export async function watchCloud(
   for (const name of signals) process.once(name, stopWatching);
   signal?.addEventListener('abort', stopWatching, { once: true });
   if (signal?.aborted === true) stopWatching();
+  const receiverOwner = randomUUID();
   let agent: CloudAgentRef | undefined;
   try {
     while (!stopped()) {
+      if (options.pauseWhile?.() === true) {
+        await delay(PAUSED_ROUND_MS, undefined, { signal: stop.signal }).catch(() => undefined);
+        continue;
+      }
       try {
-        agent ??= await registerInCloud(runtime, agentKey, provider, process.cwd(), true);
+        agent ??= await registerInCloud(runtime, agentKey, provider, process.cwd(), monitor);
+        // Ownership is recorded before the lease is taken, not after: a
+        // teardown that reads the state then already sees the lease as
+        // someone else's, instead of releasing it just as the new owner
+        // renews. A round that fails before this point simply writes again
+        // next time.
+        updateAgentState(runtime, agentKey, { receiverOwner });
         await renewReceiver(runtime, agent, RECEIVER_TTL_SECONDS);
-        updateAgentState(runtime, agentKey, {
-          watchingUntil: Date.now() + RECEIVER_TTL_SECONDS * 1000,
-        });
+        if (monitor) {
+          updateAgentState(runtime, agentKey, {
+            watchingOwner: receiverOwner,
+            watchingUntil: Date.now() + RECEIVER_TTL_SECONDS * 1000,
+          });
+        }
         const messages = await drainOnce(runtime, agent, agentKey, MAX_WAIT_SECONDS, stop.signal);
         if (messages.length > 0) await emit(messages, stop.signal);
         if (once && messages.length > 0) return;
@@ -234,8 +370,36 @@ export async function watchCloud(
     signal?.removeEventListener('abort', stopWatching);
     for (const name of signals) process.off(name, stopWatching);
     if (!replaced()) {
-      updateAgentState(runtime, agentKey, { watchingUntil: undefined });
-      if (agent !== undefined) await releaseReceiver(runtime, agent).catch(() => undefined);
+      // The lease may have been taken over by another receiver since — the
+      // session's real monitor starting while this fallback was draining,
+      // for one. The server-side lease has no owner, so a DELETE cannot be
+      // made conditional: while a live monitor is being served the lease is
+      // left to expire on its own rather than risking a DELETE that lands
+      // after the monitor's renewal, and the replacement's state is never
+      // this receiver's to clear.
+      const state = readAgentState(runtime, agentKey);
+      const leaseIsOurs = state?.receiverOwner === receiverOwner;
+      const overlap = !monitor && watching(runtime, agentKey);
+      if (leaseIsOurs && agent !== undefined && !overlap) {
+        await releaseReceiver(runtime, agent).catch(() => undefined);
+      }
+      // Re-read after the DELETE round-trip: ownership changing hands while
+      // it was in flight must not cost the replacement its recorded owner or
+      // watching state.
+      const after = readAgentState(runtime, agentKey);
+      if (after?.receiverOwner === receiverOwner) {
+        updateAgentState(runtime, agentKey, { receiverOwner: undefined });
+      }
+      // The watching state is the monitor's own: a fallback sharing the lease
+      // never writes it, and the monitor clears it whenever it still owns it —
+      // even after the lease itself moved on — so a stale watchingUntil cannot
+      // make the next Stop stand down into a delivery gap.
+      if (monitor && after?.watchingOwner === receiverOwner) {
+        updateAgentState(runtime, agentKey, {
+          watchingOwner: undefined,
+          watchingUntil: undefined,
+        });
+      }
     }
   }
 }

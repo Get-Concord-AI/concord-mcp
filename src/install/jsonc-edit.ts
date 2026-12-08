@@ -16,8 +16,36 @@ export function uncomment(text: string): string {
   );
 }
 
+/**
+ * Blank out commas that directly precede a closing `}` or `]`, which JSONC
+ * allows and `JSON.parse` does not. Expects comment-free text (see
+ * `uncomment`) and, like it, preserves length so indexes stay valid.
+ */
+export function withoutTrailingCommas(clean: string): string {
+  let out = '';
+  let inString = false;
+  for (let index = 0; index < clean.length; index += 1) {
+    const char = clean[index] ?? '';
+    if (char === '"' && !isEscaped(clean, index)) inString = !inString;
+    if (!inString && char === ',' && /^\s*[}\]]/u.test(clean.slice(index + 1))) {
+      out += ' ';
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+/**
+ * Whether a property inserted just before `close` needs a leading comma: only
+ * when the object has entries and does not already end with a trailing comma.
+ */
+export function needsLeadingComma(source: string, close: number, hasEntries: boolean): boolean {
+  return hasEntries && !uncomment(source).slice(0, close).trimEnd().endsWith(',');
+}
+
 export function parseJsoncObject(text: string): JsonObject {
-  const value: unknown = JSON.parse(uncomment(text));
+  const value: unknown = JSON.parse(withoutTrailingCommas(uncomment(text)));
   return jsonObjectSchema.parse(value);
 }
 

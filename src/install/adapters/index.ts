@@ -4,10 +4,13 @@ import { isOpenclawDetected, statusOpenclaw } from './openclaw.js';
 import { installOpenclawMcpConfig, uninstallOpenclawConfig } from '../openclaw-config.js';
 import { installHermes, statusHermes } from './hermes.js';
 import { statusKiro } from './kiro.js';
+import { installClineAdapter, statusClineAdapter, uninstallClineAdapter } from './cline.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
 import { installKilo, statusKilo } from './kilo.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
+import { statusAmp } from './amp.js';
+import { ampDetected, installAmpConfig, uninstallAmpConfig } from '../amp-config.js';
 import {
   cursorHookInstalled,
   installCursorHooks,
@@ -25,7 +28,10 @@ import {
 } from '../../domain/harness-config.js';
 import { userHome } from '../../config/paths.js';
 import { installOpencode, statusOpencode } from './opencode.js';
+import { installVibe, statusVibe } from './vibe.js';
 import { atLeast, executablePath, run, versionTuple } from './probe.js';
+import { uninstallVibeMcpConfig } from '../vibe-config.js';
+import { removeVibeHooks } from '../vibe-hooks.js';
 import {
   devinMcpInstalled,
   installDevinMcpConfig,
@@ -37,6 +43,9 @@ import {
   removeDevinUserHooks,
 } from '../devin-user-hooks.js';
 import { devinHooksInstalled } from '../devin-hooks.js';
+import { statusJunie } from './junie.js';
+import { installJunieHooks, removeJunieHooks } from '../junie-hooks.js';
+import { installJunieMcpConfig, uninstallJunieMcpConfig } from '../junie-config.js';
 import { installCodexHooks, installCodexMcpConfig, uninstallCodexConfig } from '../codex-config.js';
 import { uninstallHermesMcpConfig } from '../hermes-config.js';
 import {
@@ -660,6 +669,14 @@ export function statusAdapter(
       return statusKiro(kiroExecutablePath(env), repoRoot, env);
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
+    case 'cline':
+      return statusClineAdapter(env);
+    case 'vibe':
+      return statusVibe(executablePath(HARNESS_CONFIGS.vibe.executable, env), env);
+    case 'amp':
+      return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
+    case 'junie':
+      return statusJunie(env);
     case 'kilo':
       return statusKilo(executablePath(HARNESS_CONFIGS.kilo.executable, env), env);
   }
@@ -724,6 +741,18 @@ export function installAdapter(
   if (harness === 'kiro') {
     if (!kiroDetected(kiroExecutablePath(env), undefined, env)) return;
     installKiroUserConfigs(env);
+    return;
+  }
+
+  if (harness === 'cline') {
+    installClineAdapter(env);
+    return;
+  }
+
+  if (harness === 'amp') {
+    if (ampDetected(executablePath(HARNESS_CONFIGS.amp.executable, env), env)) {
+      installAmpConfig(env);
+    }
     return;
   }
 
@@ -797,6 +826,18 @@ export function installAdapter(
     case 'deepseek':
       installDeepseekConfig(env);
       return;
+    case 'vibe':
+      installVibe(executable, env);
+      return;
+    case 'junie': {
+      const version = versionTuple(run(executable, ['--version'], env).output);
+      if (version === undefined || !atLeast(version, HARNESS_CONFIGS.junie.minimumVersion)) {
+        return;
+      }
+      installJunieMcpConfig(env);
+      installJunieHooks(env);
+      return;
+    }
   }
 }
 
@@ -876,6 +917,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   } catch {
     // Leave malformed or unreadable Kilo config untouched and continue cleanup.
   }
+  try {
+    uninstallAmpConfig(env);
+  } catch {
+    // Leave malformed or unreadable Amp settings untouched and continue cleanup.
+  }
   uninstallCopilotConfig(env);
   const antigravityMcp = join(userHome(env), '.gemini', 'config', 'mcp_config.json');
   if (existsSync(antigravityMcp)) {
@@ -896,6 +942,15 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   uninstallDevinMcpConfig(env);
   removeDevinUserHooks(env);
   uninstallKiroUserConfigs(env);
+  uninstallClineAdapter(env);
+  uninstallVibeMcpConfig(env);
+  removeVibeHooks(env);
+  uninstallJunieMcpConfig(env);
+  try {
+    removeJunieHooks(env);
+  } catch {
+    // Malformed or unreadable hooks config is left untouched.
+  }
   const statePath = join(userHome(env), '.concord', 'adapters.json');
   if (existsSync(statePath)) rmSync(statePath);
   return statusGlobalAdapters(env);
