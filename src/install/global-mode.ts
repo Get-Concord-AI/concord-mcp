@@ -15,6 +15,7 @@ import { codexHome } from './codex-config.js';
 import { copilotHome } from './copilot-config.js';
 import { gooseConfigPath } from './goose-config.js';
 import { deepseekHome } from './deepseek-config.js';
+import { ampConfigDir, ampDetected } from './amp-config.js';
 import {
   devinMcpConfigPath,
   hasDevinMcpServer,
@@ -95,6 +96,11 @@ function isAntigravityDetected(env: NodeJS.ProcessEnv): boolean {
   );
 }
 
+/** Amp's CLI, or an existing `~/.config/amp` directory. */
+function isAmpDetected(env: NodeJS.ProcessEnv): boolean {
+  return ampDetected(executablePath('amp', env), env);
+}
+
 /** Kiro's CLI, its IDE launcher, or an existing `~/.kiro` directory. */
 function isKiroDetected(env: NodeJS.ProcessEnv): boolean {
   return kiroExecutablePath(env) !== undefined || existsSync(kiroHome(env));
@@ -132,6 +138,7 @@ const USER_FILES: readonly UserFile[] = [
   instructionFile('gemini', (env) => join(userHome(env), '.gemini', 'GEMINI.md')),
   instructionFile('goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
   instructionFile('dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
+  instructionFile('amp', (env) => join(ampConfigDir(env), 'AGENTS.md'), undefined, isAmpDetected),
   instructionFile('copilot', (env) => join(copilotHome(env), 'copilot-instructions.md')),
   instructionFile(
     'agy',

@@ -319,5 +319,11 @@ export function resolveActorId(
   if (kind === 'openclaw') {
     throw new Error('Pass agent_id: "openclaw:<your agent id>" on OpenClaw workflow calls.');
   }
+  if (kind === 'amp') {
+    throw new Error(
+      'Amp does not tell Concord which thread you are. Pass the same agent_id, such as ' +
+        '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
+    );
+  }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);
 }

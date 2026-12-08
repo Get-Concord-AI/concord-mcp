@@ -7,6 +7,8 @@ import { statusKiro } from './kiro.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
+import { statusAmp } from './amp.js';
+import { ampDetected, installAmpConfig, uninstallAmpConfig } from '../amp-config.js';
 import {
   cursorHookInstalled,
   installCursorHooks,
@@ -658,6 +660,8 @@ export function statusAdapter(
       return statusKiro(kiroExecutablePath(env), repoRoot, env);
     case 'deepseek':
       return statusDeepseek(executablePath(HARNESS_CONFIGS.deepseek.executable, env), env);
+    case 'amp':
+      return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
   }
 }
 
@@ -720,6 +724,13 @@ export function installAdapter(
   if (harness === 'kiro') {
     if (!kiroDetected(kiroExecutablePath(env), undefined, env)) return;
     installKiroUserConfigs(env);
+    return;
+  }
+
+  if (harness === 'amp') {
+    if (ampDetected(executablePath(HARNESS_CONFIGS.amp.executable, env), env)) {
+      installAmpConfig(env);
+    }
     return;
   }
 
@@ -861,6 +872,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
     uninstallDeepseekConfig(env);
   } catch {
     // Leave malformed or unreadable DeepSeek config untouched and continue cleanup.
+  }
+  try {
+    uninstallAmpConfig(env);
+  } catch {
+    // Leave malformed or unreadable Amp settings untouched and continue cleanup.
   }
   uninstallCopilotConfig(env);
   const antigravityMcp = join(userHome(env), '.gemini', 'config', 'mcp_config.json');

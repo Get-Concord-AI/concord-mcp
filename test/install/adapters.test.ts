@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { writeFakeCommand, writeFakeVersion } from '../helpers/fake-command.js';
 import { recordedInvocations, writeFakeOpencode } from '../helpers/fake-opencode.js';
 
+import { parseJsoncObject } from '../../src/install/jsonc-edit.js';
 import {
   devinSupportsDedicatedMcpConfig,
   installGlobalAdapters,
@@ -253,7 +254,54 @@ describe('global harness adapters', () => {
       'harness-monitor',
       'harness-monitor',
       'harness-monitor',
+      'harness-monitor',
     ]);
+  });
+
+  it('registers Concord in Amp user settings, reports it, and removes only its entry', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-amp-adapter-'));
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    writeFakeVersion(bin, 'amp', '0.0.1');
+    const env = { HOME: home, PATH: bin };
+    const settings = join(home, '.config', 'amp', 'settings.json');
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, '{\n  // mine\n  "amp.notifications.enabled": false\n}\n');
+    const find = (report: ReturnType<typeof statusGlobalAdapters>) =>
+      report.find((entry) => entry.harness === 'amp');
+
+    expect(find(statusGlobalAdapters(env))).toMatchObject({
+      detected: true,
+      status: 'action_required',
+    });
+    const installed = find(installGlobalAdapters(import.meta.url, env, undefined, LASTING));
+
+    expect(installed).toMatchObject({
+      detected: true,
+      status: 'installed',
+      capabilities: ['pull', 'busy'],
+      installedPath: settings,
+    });
+    expect(readFileSync(settings, 'utf8')).toContain('// mine');
+    expect(find(uninstallGlobalAdapters(env))?.status).toBe('action_required');
+    const after = readFileSync(settings, 'utf8');
+    expect(after).toContain('// mine');
+    expect(parseJsoncObject(after)).toEqual({
+      'amp.notifications.enabled': false,
+      'amp.mcpServers': {},
+    });
+  });
+
+  it('leaves Amp alone when neither the CLI nor its config directory exists', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-amp-absent-'));
+    const env = { HOME: home, PATH: join(home, 'empty') };
+    const report = installGlobalAdapters(import.meta.url, env, undefined, LASTING);
+
+    expect(report.find((entry) => entry.harness === 'amp')).toMatchObject({
+      detected: false,
+      status: 'not_detected',
+    });
+    expect(existsSync(join(home, '.config', 'amp'))).toBe(false);
   });
 
   it('installs OpenClaw for an existing state directory without a CLI on PATH', () => {

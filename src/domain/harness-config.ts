@@ -22,6 +22,7 @@ export const harnessNames = [
   'qwen',
   'kiro',
   'deepseek',
+  'amp',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -372,6 +373,24 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'DeepSeek Harness has a native MCP registration. Use a unique CONCORD_AGENT_ID per host and register/drain its durable inbox; idle wake-up is not verified.',
     unsupportedDetail: 'DeepSeek Harness MCP configuration was verified with 0.2.2-rc.1.',
+  },
+  amp: {
+    name: 'amp',
+    executable: 'amp',
+    minimumVersion: [0, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
+    unsupportedDetail: 'Amp was not detected: no `amp` on PATH and no ~/.config/amp directory.',
   },
 };
 
