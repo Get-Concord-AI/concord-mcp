@@ -25,6 +25,7 @@ export const harnessNames = [
   'cline',
   'vibe',
   'amp',
+  'junie',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -431,6 +432,26 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
     unsupportedDetail: 'Amp was not detected: no `amp` on PATH and no ~/.config/amp directory.',
+  },
+  junie: {
+    name: 'junie',
+    executable: 'junie',
+    // Lifecycle hooks are Early Access only; 26.11.0 is the earliest Junie
+    // release the hooks/MCP setup was verified against.
+    minimumVersion: [26, 11, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
+    unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
   },
 };
 

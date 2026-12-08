@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Let Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, Cline, GitHub Copilot CLI, and OpenCode talk to each other.</strong></p>
+<p align="center"><strong>Let Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, Cline, Junie, GitHub Copilot CLI, and OpenCode talk to each other.</strong></p>
 
 <p align="center">
   The open-source, local-first communication and coordination layer for AI coding agents.
@@ -122,6 +122,8 @@ it registers Concord under `mcp.servers` in OpenClaw's user config. For [DeepSee
 it adds a native MCP plugin to `$DSH_HOME/cordis.patch.yml` when `dsh` is detected.
 For [Amp](./docs/amp.md), it registers Concord under `amp.mcpServers` in
 `~/.config/amp/settings.json` when Amp is detected.
+For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` and
+lifecycle hooks in `~/.junie/config.json` when detected.
 For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
@@ -210,6 +212,7 @@ path.
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
 | OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
+| JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |
 | Mistral Vibe                       | [Setup and delivery](./docs/vibe.md)               |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |

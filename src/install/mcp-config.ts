@@ -17,6 +17,7 @@ const JSON_TARGETS: readonly string[] = [
   join('.agents', 'mcp_config.json'),
   join('.github', 'mcp.json'),
   join('.kiro', 'settings', 'mcp.json'),
+  join('.junie', 'mcp', 'mcp.json'),
 ];
 /** The variable that names the client an MCP server runs in. */
 export const AGENT_KIND_ENV = 'CONCORD_AGENT_KIND';
@@ -43,6 +44,7 @@ const PINNED_KINDS: ReadonlyMap<string, string> = new Map([
   [join('.github', 'mcp.json'), 'copilot-cli'],
   [join('.qwen', 'settings.json'), 'qwen'],
   [join('.kiro', 'settings', 'mcp.json'), 'kiro'],
+  [join('.junie', 'mcp', 'mcp.json'), 'junie'],
 ]);
 const GEMINI_CONFIG_PATH = join('.gemini', 'settings.json');
 const GROK_CONFIG_PATH = join('.grok', 'config.toml');
@@ -442,11 +444,19 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
   // If the user specified custom environment variables it is a custom entry;
   // CONCORD_REPO_ROOT, CONCORD_AGENT_KIND and Concord's own managed marker
   // (CONCORD_MANAGED, which Cline entries carry) are the only keys Concord writes.
+  // Blank harness-variable overrides carry no user state: they only ever
+  // neutralize an inherited value, which is a shape Concord itself writes.
   const envKeys = Object.keys(parsed.data.env ?? {});
   if (
-    envKeys.some(
-      (key) => key !== 'CONCORD_REPO_ROOT' && key !== AGENT_KIND_ENV && key !== 'CONCORD_MANAGED',
-    )
+    envKeys.some((key) => {
+      if (key === 'CONCORD_REPO_ROOT' || key === AGENT_KIND_ENV || key === 'CONCORD_MANAGED') {
+        return false;
+      }
+      if (key === 'CLAUDE_PROJECT_DIR' || key === 'DEVIN_PROJECT_DIR') {
+        return (parsed.data.env?.[key] ?? '').trim() !== '';
+      }
+      return true;
+    })
   ) {
     return false;
   }

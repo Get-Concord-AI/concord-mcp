@@ -18,6 +18,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Concord writes, so a hand-written `concord` server or a `concord-*` hook
   the user added themselves is left alone, and hook commands pin the
   workspace to the payload's project directory.
+- Junie support ([docs/junie.md](./docs/junie.md)) on Junie 26.11.0+:
+  `concord setup` writes the MCP server to `~/.junie/mcp/mcp.json` and
+  lifecycle hooks to `~/.junie/config.json`, pinning the workspace to the
+  hook payload's project path. Because Junie drops SessionStart's
+  additionalContext, the first-prompt identity briefing rides the first
+  `UserPromptSubmit` instead (marked per session id), and inbox delivery is
+  busy-only — Junie has no idle wake-up.
 - Cline support ([docs/cline.md](./docs/cline.md)): `concord setup` registers
   Concord in Cline's global MCP settings for the CLI and VS Code extension
   with a `CONCORD_MANAGED` marker, installs lifecycle hooks that register a

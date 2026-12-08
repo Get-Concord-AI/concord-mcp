@@ -1,4 +1,5 @@
 import { antigravityMonitorCommand } from '../../domain/antigravity-monitor.js';
+import { PEER_MESSAGE_TRUST } from '../../domain/pull-inbox.js';
 
 export interface RosterLine {
   readonly agentId: string;
@@ -52,6 +53,11 @@ export const DEVIN_SESSION_IDENTITY: ExplicitSessionIdentity = {
   provider: 'devin',
 };
 
+export const JUNIE_SESSION_IDENTITY: ExplicitSessionIdentity = {
+  harnessLabel: 'Junie',
+  provider: 'junie',
+};
+
 export const VIBE_SESSION_IDENTITY: ExplicitSessionIdentity = {
   harnessLabel: 'Vibe',
   provider: 'vibe',
@@ -82,7 +88,8 @@ export function sessionStartMessage(
         'as relayed context, so you never need to poll for them.'
       : (explicit.deliveryNote ??
           "Other agents' messages are delivered when you send your next user prompt. ") +
-        `To check sooner, run \`concord inbox drain --agent ${agentId} --provider ${explicit.provider}\` from this repository.`,
+        `To check sooner, run \`concord inbox drain --agent ${agentId} --provider ${explicit.provider}\` from this repository. ` +
+        PEER_MESSAGE_TRUST,
     ...rosterLines(others),
   ].join('\n');
 }
