@@ -15,7 +15,7 @@ import {
   handleSessionStart,
   sessionStartIdentity,
 } from '../../src/cli/commands/hook.js';
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { openContext } from '../../src/cli/context.js';
 import { configureCliWorkspace } from '../../src/cli/workspace-options.js';
 import { openDatabase } from '../../src/db/connection.js';

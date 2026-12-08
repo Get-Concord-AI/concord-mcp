@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { handleSendAgentMessage } from '../../src/tools/agent-messages.js';

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { drainInbox } from '../../src/cli/commands/inbox.js';
+import { drainInbox } from '../../src/cli/commands/inbox-delivery.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { renderedMessageIds } from '../../src/domain/pull-inbox.js';

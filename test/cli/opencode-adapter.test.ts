@@ -17,7 +17,7 @@ import {
   startOpencodeHost,
 } from '../../src/cli/commands/opencode-adapter.js';
 import { SWEEP_AFTER_MS, sweepStragglers } from '../../src/cli/commands/session-sweep.js';
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { openContext } from '../../src/cli/context.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories } from '../../src/db/index.js';

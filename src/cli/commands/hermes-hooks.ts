@@ -12,7 +12,7 @@ import { hermesHome } from '../../install/hermes-config.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { cloudRoster } from './cloud-hooks.js';
 import { cloudAccess, drainFromCloud, HOOK_TIMEOUT_MS, registerInCloud } from './cloud-inbox.js';
-import { drainInbox } from './inbox.js';
+import { drainInbox } from './inbox-delivery.js';
 import { hermesSessionStartMessage, type RosterLine } from './session-start-message.js';
 
 /**

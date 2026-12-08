@@ -12,7 +12,7 @@ import {
   drainBeforeUserWait,
   USER_WAIT_DENY_WINDOW_MS,
 } from '../../src/cli/commands/inbox-before-user-wait.js';
-import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { monitorCapabilityFor } from '../../src/domain/delivery.js';
 import {
   renderHookPayload,

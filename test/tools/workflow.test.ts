@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { createServer } from '../../src/server.js';
-import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import type { AvailableUpdate } from '../../src/update-notifier.js';
 import { resolveIdentity, type AgentIdentity } from '../../src/domain/identity.js';
 import type { SemanticTelemetryEvent, TelemetryRecorder } from '../../src/telemetry/events.js';

@@ -6,7 +6,7 @@ import {
   sweepStragglers,
 } from '../../src/cli/commands/copilot-adapter.js';
 import { openDatabase } from '../../src/db/connection.js';
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { RELAY_PROTOCOL_VERSION } from '../../src/relay/protocol.js';
 import { handleSendAgentMessage } from '../../src/tools/agent-messages.js';

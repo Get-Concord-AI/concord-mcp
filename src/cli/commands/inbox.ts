@@ -34,7 +34,6 @@ import {
   rewakeWaits,
   standDownWhenSuperseded,
 } from './inbox-rewake.js';
-export { drainInbox, heartbeatReceiver, registerPullEndpoint } from './inbox-delivery.js';
 import {
   currentSession,
   drainInbox,
@@ -52,10 +51,6 @@ import {
   watchCloud,
   watching,
 } from './cloud-inbox.js';
-
-export { isSqliteBusy };
-// The hook-side helpers moved to inbox-hook.ts; existing importers keep this path.
-export { observeInboxHook, payloadPinnedEnv, workspaceExists };
 
 export interface WatchOptions {
   /** Hook payload naming the session, when the watcher runs as a hook. */
