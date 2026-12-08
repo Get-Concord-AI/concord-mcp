@@ -11,7 +11,6 @@ import {
 export const HOOK_FORMATS: readonly string[] = [
   'post-tool-use',
   'stop',
-  'pre-tool-use',
   'gemini-after-tool',
   'gemini-after-agent',
   'vibe',
@@ -50,7 +49,7 @@ export function writeMessages(format: string, messages: readonly DeliverableMess
     process.stdout.write(renderVibeHookPayload(messages));
     return;
   }
-  if (format === 'post-tool-use' || format === 'stop' || format === 'pre-tool-use') {
+  if (format === 'post-tool-use' || format === 'stop') {
     process.stdout.write(renderHookPayload(format, messages));
     return;
   }

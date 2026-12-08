@@ -25,7 +25,8 @@ import {
   HOOK_TIMEOUT_MS,
   registerInCloud,
 } from './cloud-inbox.js';
-import { registerPullEndpoint, workspaceExists } from './inbox.js';
+import { workspaceExists } from './inbox-hook.js';
+import { registerPullEndpoint } from './inbox-delivery.js';
 import { clineSessionStartMessage, type RosterLine } from './session-start-message.js';
 
 /**

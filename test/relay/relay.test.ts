@@ -24,7 +24,7 @@ import {
 } from '../../src/relay/server.js';
 import { SocketAgentMessageDispatcher } from '../../src/relay/socket-dispatcher.js';
 import { renderPeerMessage } from '../../src/domain/pull-inbox.js';
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import {
   handleSendAgentMessage,
   handleSendAgentMessageWithDelivery,

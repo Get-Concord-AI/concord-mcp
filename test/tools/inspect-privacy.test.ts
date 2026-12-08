@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
-import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { handleSendAgentMessage } from '../../src/tools/agent-messages.js';
 import { handleInspectWork } from '../../src/tools/workflow.js';
 

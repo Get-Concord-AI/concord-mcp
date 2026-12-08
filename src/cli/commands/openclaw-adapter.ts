@@ -13,7 +13,8 @@ import { RELAY_PROTOCOL_VERSION } from '../../relay/protocol.js';
 import { deliverToSession } from './cloud-codex.js';
 import { cloudAccess, watchCloud } from './cloud-inbox.js';
 import { claimWaiter, standDownWhenSuperseded } from './inbox-rewake.js';
-import { heartbeatReceiver, isSqliteBusy, registerPullEndpoint } from './inbox.js';
+import { isSqliteBusy } from '../../db/sqlite-errors.js';
+import { heartbeatReceiver, registerPullEndpoint } from './inbox-delivery.js';
 
 const KIND = 'openclaw';
 const POLL_MS = 1_000;

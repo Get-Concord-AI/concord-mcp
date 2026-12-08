@@ -13,7 +13,7 @@ import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { openContext } from '../context.js';
 import { cloudRoster } from './cloud-hooks.js';
 import { cloudAccess, drainFromCloud, HOOK_TIMEOUT_MS, registerInCloud } from './cloud-inbox.js';
-import { drainInbox, registerPullEndpoint } from './inbox.js';
+import { drainInbox, registerPullEndpoint } from './inbox-delivery.js';
 import { kiroSessionStartMessage, type RosterLine } from './session-start-message.js';
 
 /**

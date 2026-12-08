@@ -1,26 +1,16 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 import type { Command } from '@commander-js/extra-typings';
 
 import { resolveRepoRoot, workspaceIdForRoot } from '../../config/paths.js';
 import { CONCORD_GLOBAL_INSTRUCTIONS } from '../../install/instructions.js';
-import type { ClaimOptions, Repositories } from '../../db/index.js';
+import type { Repositories } from '../../db/index.js';
 import { isSqliteBusy } from '../../db/sqlite-errors.js';
-import {
-  capabilityFor,
-  effectiveEndpointCapabilities,
-  encodeCapabilities,
-  monitorCapabilityFor,
-  receiverActive,
-  type EndpointCapability,
-} from '../../domain/delivery.js';
+import { capabilityFor, monitorCapabilityFor, receiverActive } from '../../domain/delivery.js';
 import { grokMonitorNudge } from '../../domain/grok-monitor.js';
 import { harnessConfigFor } from '../../domain/harness-config.js';
-import { hookSessionId, resolveSessionId } from '../../domain/identity.js';
-import { sessionKey } from '../../domain/receipts.js';
-import { toDeliverable, type DeliverableMessage } from '../../domain/pull-inbox.js';
-import { ensureAgentRegistered } from '../../tools/register-agent.js';
+import { hookSessionId } from '../../domain/identity.js';
+import type { DeliverableMessage } from '../../domain/pull-inbox.js';
 import type { TelemetryRecorder } from '../../telemetry/events.js';
 import { resolveAgentId, resolveInboxOwner } from '../agent-identity.js';
 import { monitorInstanceId, resolveLiveAgent } from '../live-identity.js';
@@ -44,6 +34,14 @@ import {
   rewakeWaits,
   standDownWhenSuperseded,
 } from './inbox-rewake.js';
+import {
+  currentSession,
+  drainInbox,
+  heartbeatReceiver,
+  readHookPayload,
+  recordDeliveredMessages,
+  registerPullEndpoint,
+} from './inbox-delivery.js';
 import { CONCORD_SERVER_ONLY } from './session-start-message.js';
 import {
   cloudAccess,
@@ -53,168 +51,6 @@ import {
   watchCloud,
   watching,
 } from './cloud-inbox.js';
-
-/** How long a registered pull endpoint stays promptable between drains. */
-const PULL_ENDPOINT_TTL_MS = 90_000;
-/** A receiver that misses this many seconds of polls is no longer advertised. */
-const MIN_RECEIVER_TTL_MS = 10_000;
-
-function receiverExpiry(interval: number, now = Date.now()): string {
-  return new Date(now + Math.max(MIN_RECEIVER_TTL_MS, interval * 3)).toISOString();
-}
-
-export function heartbeatReceiver(
-  repos: Repositories,
-  agentId: string,
-  interval: number,
-  owner: string,
-): void {
-  const endpoint = repos.agentEndpoints.getByAgent(agentId);
-  if (endpoint === undefined) throw new Error(`Agent ${agentId} has no registered endpoint.`);
-  repos.agentEndpoints.heartbeatReceiver(endpoint.endpointId, receiverExpiry(interval), owner);
-}
-
-/**
- * Advertise that `agentId` can receive messages by draining them from inside
- * its own session. Re-registering refreshes the lease, so a session that dies
- * stops looking promptable instead of silently swallowing messages.
- */
-export function registerPullEndpoint(
-  repos: Repositories,
-  agentId: string,
-  provider: string,
-  now = Date.now(),
-  capability: EndpointCapability = capabilityFor(provider),
-): void {
-  // The endpoint references an agent row. Hook execution order is not
-  // guaranteed, so do not assume the presence hook has already run — otherwise
-  // whether messaging works depends on which SessionStart hook fired first.
-  ensureAgentRegistered(repos, { agentId, kind: provider }, process.cwd());
-  const existing = repos.agentEndpoints.getByAgent(agentId);
-  const preservePush = existing?.transport === 'local-ipc' && existing.status === 'connected';
-  const preserveReceiver = effectiveEndpointCapabilities(existing, now).includes('idle');
-  const capabilities =
-    preservePush || preserveReceiver
-      ? [...new Set([...(existing?.capabilities ?? []), ...encodeCapabilities(capability)])]
-      : encodeCapabilities(capability);
-  repos.agentEndpoints.upsert({
-    endpointId: existing?.endpointId ?? randomUUID(),
-    agentId,
-    provider,
-    transport: preservePush ? existing.transport : capability.transport,
-    capabilities,
-    address: preservePush ? existing.address : `${capability.transport}:${agentId}`,
-    credentialHash: existing?.credentialHash ?? randomBytes(32).toString('hex'),
-    status: 'connected',
-    expiresAt: new Date(now + PULL_ENDPOINT_TTL_MS).toISOString(),
-  });
-}
-
-/**
- * Take every sent message for `agentId` and mark it delivered to the session
- * in `options`. Draining is what records delivery, so a message is only ever
- * counted as delivered once the recipient's session has been handed it. It is
- * never counted as read here: that takes evidence from the session itself.
- */
-export function drainInbox(
-  repos: Repositories,
-  agentId: string,
-  provider: string,
-  capability: EndpointCapability = capabilityFor(provider),
-  options: ClaimOptions = {},
-): DeliverableMessage[] {
-  registerPullEndpoint(repos, agentId, provider, Date.now(), capability);
-  const claimed = repos.agentMessages.claimPendingForRecipient(agentId, provider, options);
-  repos.agents.heartbeat(agentId);
-  return claimed.map(toDeliverable);
-}
-
-/** What a session should be shown before it blocks on its user. */
-export interface BeforeUserWait {
-  /** Handed to this session by a monitor whose notification the harness is still holding. */
-  held: DeliverableMessage[];
-  /** Still queued, claimed now for this session. */
-  claimed: DeliverableMessage[];
-}
-
-/**
- * How long after a deny the next question is let through without draining.
- * Long enough for the model to read the messages and ask again.
- */
-export const USER_WAIT_DENY_WINDOW_MS = 2 * 60 * 1000;
-
-const NOTHING_TO_SHOW: BeforeUserWait = { held: [], claimed: [] };
-
-/** Whether a deny recorded at `deniedAt` still covers a question asked at `now`. */
-function deniedRecently(deniedAt: string, now: Date): boolean {
-  const elapsed = now.getTime() - Date.parse(deniedAt);
-  return elapsed >= 0 && elapsed < USER_WAIT_DENY_WINDOW_MS;
-}
-
-/**
- * Everything `agentId`'s session has not been shown, just before it blocks on
- * a question. Claude Code holds a monitor notification until the user answers,
- * so a message the monitor already took counts here too: delivered to this
- * session, with no read evidence yet. Run read observation first, so a message
- * the model has already seen is left out.
- *
- * When there is anything to show, the hook denies the call and the user is
- * not asked yet, so the waiting-on-user flag is cleared.
- *
- * At most one deny per question: the question the same session asks right
- * after a deny is let through untouched, so a message the transcript does not
- * show as read yet, or a peer that keeps sending, can never keep the user from
- * being asked. Anything still waiting reaches the model after the answer, as it
- * would without this hook. Another session of the same agent, or a fresh one,
- * never spends that allowance.
- *
- * Runs as one immediate transaction: the monitor, in another process, cannot
- * claim a message between listing what it holds and claiming what is queued,
- * which would leave a message in neither list.
- */
-export function drainBeforeUserWait(
-  repos: Repositories,
-  agentId: string,
-  provider: string,
-  session: string | null,
-  now: Date = new Date(),
-): BeforeUserWait {
-  const drain = repos.db.transaction((): BeforeUserWait => {
-    // Spent either way: one deny earns this session one question let through.
-    const grantedAt = repos.agentEndpoints.takeUserWaitAllowance(agentId, session);
-    if (grantedAt !== undefined && deniedRecently(grantedAt, now)) return NOTHING_TO_SHOW;
-    // Listed before claiming, so a message claimed below is not also counted as held.
-    const held = repos.agentMessages.listUnreadForSession(agentId, session).map(toDeliverable);
-    const claimed = drainInbox(repos, agentId, provider, capabilityFor(provider), {
-      session,
-      via: 'hook',
-    });
-    if (held.length > 0 || claimed.length > 0) {
-      repos.agentEndpoints.setAwaitingUser(agentId, null);
-      repos.agentEndpoints.grantUserWaitAllowance(
-        agentId,
-        session,
-        now.toISOString(),
-        new Date(now.getTime() - USER_WAIT_DENY_WINDOW_MS).toISOString(),
-      );
-    }
-    return { held, claimed };
-  });
-  return drain.immediate();
-}
-
-/** The opaque key of the session this command runs for, when it can tell. */
-export function currentSession(provider: string, hookPayload: string | undefined): string | null {
-  const raw = resolveSessionId(process.env, {
-    kind: provider,
-    ...(hookPayload === undefined ? {} : { hookPayload }),
-  });
-  return raw === undefined ? null : sessionKey(raw);
-}
-
-export { isSqliteBusy };
-// The hook-side helpers moved to inbox-hook.ts; existing importers keep this path.
-export { observeInboxHook, payloadPinnedEnv, workspaceExists };
 
 export interface WatchOptions {
   /** Hook payload naming the session, when the watcher runs as a hook. */
@@ -347,20 +183,6 @@ export async function watchInbox(
  * merely having the plugin installed should never litter unrelated projects
  * with `.concord/` state.
  */
-/**
- * Read a hook payload piped on stdin. Only ever called behind `--from-hook`:
- * a plugin monitor's stdin may stay open for the life of the session, and
- * blocking on it there would silently wedge message delivery.
- */
-export function readHookPayload(): string | undefined {
-  if (process.stdin.isTTY) return undefined;
-  try {
-    return readFileSync(0, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
 export function registeredLine(agentId: string, provider: string): string {
   // A harness monitor may not inherit the session's environment (Grok's does
   // not), so hand the agent the exact command with its id already filled in.
@@ -400,24 +222,6 @@ function launchCodexAdapterHost(repoRoot: string, agentId: string, threadId: str
     '--thread',
     threadId,
   ]);
-}
-
-function recordDeliveredMessages(
-  telemetry: TelemetryRecorder | undefined,
-  messages: readonly DeliverableMessage[],
-): void {
-  for (const message of messages) {
-    telemetry?.recordEvent({
-      event_type: 'message_delivery',
-      task_flow_id: message.taskId === null ? null : telemetry.taskPseudonym(message.taskId),
-      message_kind: message.messageKind,
-      stage: 'receive',
-      result: 'delivered',
-      delivery_mode: 'pull',
-      error_code: null,
-      latency_ms: message.deliveryLatencyMs,
-    });
-  }
 }
 
 export function registerInboxCommand(program: Command, telemetry?: TelemetryRecorder): void {
@@ -569,6 +373,14 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         reportCloudFailure(access.reason);
         return;
       }
+      if (options.format === 'pre-tool-use') {
+        const { runBeforeUserWaitHook } = await import('./inbox-before-user-wait.js');
+        await runBeforeUserWaitHook(
+          { agent: options.agent, provider: options.provider, fromHook: options.fromHook === true },
+          telemetry,
+        );
+        return;
+      }
       // Hook formats only ever run as hooks, whose stdin always ends, so the
       // payload (read evidence, subagent marker) is safe to read even without
       // --from-hook. Identity still comes from it only with --from-hook.
@@ -636,21 +448,6 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         );
         agentId = live.agentId;
         drifted = live.drifted;
-      }
-      // Runs just before the session blocks on its user's question.
-      if (options.format === 'pre-tool-use') {
-        const { held, claimed } = drainBeforeUserWait(
-          context.repos,
-          agentId,
-          options.provider,
-          currentSession(options.provider, hookPayload),
-        );
-        // Held messages were counted when the monitor took them.
-        recordDeliveredMessages(telemetry, claimed);
-        if (held.length > 0 || claimed.length > 0) {
-          writeMessages(options.format, [...held, ...claimed]);
-        }
-        return;
       }
       const messages = drainInbox(
         context.repos,

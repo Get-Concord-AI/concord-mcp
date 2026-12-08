@@ -11,14 +11,9 @@ import {
   type DeliverableMessage,
 } from '../../src/domain/pull-inbox.js';
 import { CONCORD_SERVER_INSTRUCTIONS } from '../../src/install/instructions.js';
-import {
-  drainInbox,
-  observeInboxHook,
-  payloadPinnedEnv,
-  registeredLine,
-  registerPullEndpoint,
-  watchInbox,
-} from '../../src/cli/commands/inbox.js';
+import { registeredLine, watchInbox } from '../../src/cli/commands/inbox.js';
+import { observeInboxHook, payloadPinnedEnv } from '../../src/cli/commands/inbox-hook.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { claimWaiter, defaultWaiterDir } from '../../src/cli/commands/inbox-rewake.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import { existsSync, mkdtempSync } from 'node:fs';

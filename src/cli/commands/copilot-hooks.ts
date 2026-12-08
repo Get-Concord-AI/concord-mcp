@@ -18,7 +18,7 @@ import { drainFromCloud, registerInCloud, watching } from './cloud-inbox.js';
 import type { MessageSpool } from './copilot-spool.js';
 import { copilotHome } from '../../install/copilot-config.js';
 import { hookSession, observeHookEvent } from './inbox-observe.js';
-import { drainInbox, registerPullEndpoint } from './inbox.js';
+import { drainInbox, registerPullEndpoint } from './inbox-delivery.js';
 import { sessionStartMessage, type RosterLine } from './session-start-message.js';
 
 /**

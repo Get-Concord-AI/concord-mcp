@@ -26,7 +26,7 @@ import {
 } from '../../src/cli/commands/inbox-rewake.js';
 import { codexThreadHostable, embeddingHost } from '../../src/cli/embedding-host.js';
 import { observeHookEvent } from '../../src/cli/commands/inbox-observe.js';
-import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories } from '../../src/db/index.js';
 import type { DeliverableMessage } from '../../src/domain/pull-inbox.js';

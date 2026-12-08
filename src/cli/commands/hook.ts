@@ -43,7 +43,7 @@ import {
   type CopilotHookBackend,
 } from './copilot-hooks.js';
 import { observeHookEvent } from './inbox-observe.js';
-import { drainInbox, registerPullEndpoint } from './inbox.js';
+import { drainInbox, registerPullEndpoint } from './inbox-delivery.js';
 import { antigravitySessionStartMessage, sessionStartMessage } from './session-start-message.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 

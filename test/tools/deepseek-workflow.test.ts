@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { expect, it } from 'vitest';
 
-import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories } from '../../src/db/index.js';
 import { createServer } from '../../src/server.js';

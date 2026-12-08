@@ -13,7 +13,7 @@ import { observeHookEvent } from '../../src/cli/commands/inbox-observe.js';
 import { bindingTargetPids } from '../../src/cli/session-binding.js';
 import { CLIENT_BINDING_DEPTH, ancestorChain } from '../../src/parent-chain.js';
 import { resolveInboxOwner } from '../../src/cli/agent-identity.js';
-import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox-delivery.js';
 import { monitorCapabilityFor } from '../../src/domain/delivery.js';
 import { renderedMessageIds, renderMonitorLines } from '../../src/domain/pull-inbox.js';
 import { sessionKey, toReceipt } from '../../src/domain/receipts.js';

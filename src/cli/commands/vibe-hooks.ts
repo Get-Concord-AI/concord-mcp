@@ -8,7 +8,8 @@ import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { cloudRoster } from './cloud-hooks.js';
 import { cloudAccess, registerInCloud, HOOK_TIMEOUT_MS } from './cloud-inbox.js';
 import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
-import { registerPullEndpoint, workspaceExists } from './inbox.js';
+import { workspaceExists } from './inbox-hook.js';
+import { registerPullEndpoint } from './inbox-delivery.js';
 import {
   sessionStartMessage,
   VIBE_SESSION_IDENTITY,
