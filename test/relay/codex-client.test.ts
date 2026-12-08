@@ -355,6 +355,20 @@ describe('CodexDaemonClient', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(none).not.toHaveBeenCalled();
   });
+
+  it('reports a disconnect that happened before the listener was added', async () => {
+    const server = await appServer();
+    const client = urlClient(server.port, stop, server.close);
+    client.onDisconnect(vi.fn());
+    await client.connect();
+    for (const socket of server.sockets) socket.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const late = vi.fn();
+    client.onDisconnect(late);
+    await waitUntil(() => late.mock.calls.length > 0);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
 });
 
 /** A ws:// Codex app-server stand-in that answers every request with an empty result. */

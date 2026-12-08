@@ -101,6 +101,7 @@ export class CodexDaemonClient {
   private readonly listeners: ((notification: CodexNotification) => void)[] = [];
   private readonly disconnectListeners: (() => void)[] = [];
   private closing = false;
+  private disconnected = false;
 
   constructor(
     private readonly command = 'codex',
@@ -120,9 +121,14 @@ export class CodexDaemonClient {
 
   /**
    * Called once when an established app-server connection ends without
-   * {@link close}: the app-server exited or dropped the socket.
+   * {@link close}: the app-server exited or dropped the socket. A listener
+   * added after that has happened is called right away.
    */
   onDisconnect(listener: () => void): void {
+    if (this.disconnected) {
+      queueMicrotask(listener);
+      return;
+    }
     this.disconnectListeners.push(listener);
   }
 
@@ -317,6 +323,7 @@ export class CodexDaemonClient {
     this.failAll(error);
     if (!connected || this.closing) return;
     this.closing = true;
+    this.disconnected = true;
     for (const listener of this.disconnectListeners) listener();
   }
 
