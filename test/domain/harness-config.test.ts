@@ -8,6 +8,11 @@ import {
 } from '../../src/domain/harness-config.js';
 
 describe('harness configuration', () => {
+  it('keeps Amp delivery busy-only until idle wake-up is verified', () => {
+    expect(HARNESS_CONFIGS.amp.defaultCapability.reach).toEqual(['busy']);
+    expect(configuredMonitorCapabilityFor('amp').reach).toEqual(['busy']);
+    expect(HARNESS_CONFIGS.amp.monitor).toMatchObject({ background: false, verified: false });
+  });
   it('keeps DeepSeek inbox delivery busy-only even when a monitor is requested', () => {
     expect(HARNESS_CONFIGS.deepseek.defaultCapability.reach).toEqual(['busy']);
     expect(configuredMonitorCapabilityFor('deepseek').reach).toEqual(['busy']);

@@ -37,6 +37,14 @@ function machine(harnesses: readonly string[] = HARNESSES): NodeJS.ProcessEnv & 
 const read = (path: string): string => readFileSync(path, 'utf8');
 
 describe('applyGlobalMode', () => {
+  it('writes and removes Amp user instructions when Amp is detected', () => {
+    const env = machine(['amp']);
+    const path = join(env.HOME, '.config', 'amp', 'AGENTS.md');
+    applyGlobalMode(env, true);
+    expect(read(path)).toContain('start_work');
+    applyGlobalMode(env, false);
+    expect(existsSync(path) ? read(path).trim() : '').toBe('');
+  });
   it('preserves DeepSeek user instructions under DSH_HOME when global mode changes', () => {
     const env = machine(['dsh']);
     env['DSH_HOME'] = join(env.HOME, 'custom-dsh');
