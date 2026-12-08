@@ -177,7 +177,7 @@ function scanEnvChildLine(scan: BlockScan, text: string): void {
 function scanOwnSection(scan: BlockScan, lines: readonly TomlLine[], section: TomlSection): void {
   for (let index = section.start + 1; index < section.end; index += 1) {
     const line = lines[index];
-    if (line !== undefined && !line.inString) scanOwnLine(scan, line.text);
+    if (line !== undefined && startsStatement(line)) scanOwnLine(scan, line.text);
   }
 }
 
@@ -188,14 +188,19 @@ function scanEnvChildSection(
 ): void {
   for (let index = section.start + 1; index < section.end; index += 1) {
     const line = lines[index];
-    if (line !== undefined && !line.inString) scanEnvChildLine(scan, line.text);
+    if (line !== undefined && startsStatement(line)) scanEnvChildLine(scan, line.text);
   }
+}
+
+/** Whether `line` starts a statement, rather than continuing a multi-line string or array. */
+function startsStatement(line: TomlLine): boolean {
+  return !line.inString && !line.inValue;
 }
 
 function tomlSections(lines: readonly TomlLine[]): TomlSection[] {
   const sections: TomlSection[] = [];
   lines.forEach((line, index) => {
-    if (line.inString) return;
+    if (!startsStatement(line)) return;
     const header = tomlHeader(line.text);
     if (header === undefined) return;
     const previous = sections[sections.length - 1];
@@ -339,8 +344,9 @@ export function bareTomlTableValue(
   let index = 0;
   let pastHeaders = false;
   let sawArray = false;
-  for (const { text, inString } of tomlLines(source)) {
-    if (!inString) {
+  for (const line of tomlLines(source)) {
+    const { text } = line;
+    if (startsStatement(line)) {
       const header = tomlHeader(text);
       if (header !== undefined) {
         pastHeaders = true;

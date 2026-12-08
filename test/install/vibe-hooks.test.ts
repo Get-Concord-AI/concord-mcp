@@ -30,6 +30,14 @@ afterEach(() => {
 });
 
 describe('upsertVibeHooksConfig', () => {
+  it('does not read a nested array line as a table header', () => {
+    const src = ['matrix = [', '  ["x"]', ']', 'hooks = []', ''].join('\n');
+    const next = upsertVibeHooksConfig(src);
+    expect(next).not.toContain('hooks = []');
+    expect(next).toContain('matrix = [\n  ["x"]\n]');
+    expect(next.split('[[hooks]]').length - 1).toBe(VIBE_HOOKS.length);
+  });
+
   it('writes every lifecycle event Concord needs', () => {
     const next = upsertVibeHooksConfig(undefined);
     for (const spec of VIBE_HOOKS) {

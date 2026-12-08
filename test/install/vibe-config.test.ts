@@ -642,3 +642,21 @@ describe('round-3 review regressions', () => {
     expect(readFileSync(path, 'utf8')).toBe(src);
   });
 });
+
+describe('multi-line array values', () => {
+  it('does not read a nested array line as a table header', () => {
+    // `  ["x"]` continues `matrix`; reading it as a header would hide the bare
+    // `mcp_servers = []` and redefine it with an appended [[mcp_servers]].
+    const src = ['matrix = [', '  ["x"]', ']', 'mcp_servers = []', ''].join('\n');
+    const next = upsertVibeMcpConfig(src);
+    expectValidToml(next);
+    expect(next).not.toContain('mcp_servers = []');
+    expect(next).toContain('matrix = [\n  ["x"]\n]');
+    expect(hasVibeMcpServer(next)).toBe(true);
+  });
+
+  it('leaves a non-empty bare mcp_servers alone after a nested array', () => {
+    const src = ['matrix = [', '  ["x"]', ']', 'mcp_servers = "custom"', ''].join('\n');
+    expect(upsertVibeMcpConfig(src)).toBe(src);
+  });
+});
