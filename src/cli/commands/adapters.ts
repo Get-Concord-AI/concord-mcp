@@ -87,24 +87,37 @@ async function hostCodex(agentId: string, threadId: string): Promise<void> {
   });
 }
 
-async function waitForCodexServer(
+export interface CodexReadyOptions {
+  readonly attempts?: number;
+  readonly intervalMs?: number;
+  readonly probeTimeoutMs?: number;
+}
+
+/**
+ * Poll the app-server's `/readyz` until it answers. Each probe carries its own
+ * timeout: a listener that accepts the connection but never replies would
+ * otherwise hang `fetch` forever and the attempt cap below would never apply.
+ */
+export async function waitForCodexServer(
   url: string,
-  server: ReturnType<typeof spawnCommand>,
+  server: { readonly exitCode: number | null },
+  options: CodexReadyOptions = {},
 ): Promise<void> {
+  const { attempts = 50, intervalMs = 100, probeTimeoutMs = 2000 } = options;
   const healthUrl = url.replace(/^ws:/u, 'http:') + '/readyz';
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (server.exitCode !== null) {
       throw new Error(
         `Codex app-server exited before it became ready (${String(server.exitCode)}).`,
       );
     }
     try {
-      const response = await fetch(healthUrl);
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(probeTimeoutMs) });
       if (response.ok) return;
     } catch {
-      // The listener may not have bound yet.
+      // The listener may not have bound yet, or did not answer in time.
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   throw new Error('Timed out waiting for the Codex app-server to become ready.');
 }
