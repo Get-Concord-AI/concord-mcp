@@ -13,7 +13,7 @@ import {
   type CloudRuntime,
 } from '../../cloud/runtime.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
-import { CodexAppServerAdapter } from '../../relay/adapters.js';
+import { CodexAppServerAdapter, type CodexAppServerClient } from '../../relay/adapters.js';
 import { CodexDaemonClient } from '../../relay/codex-client.js';
 import { RELAY_PROTOCOL_VERSION } from '../../relay/protocol.js';
 import type { AgentSessionAdapter, AgentSessionDelivery } from '../../relay/server.js';
@@ -146,13 +146,30 @@ export async function deliverToSession(
   await reportUndelivered(runtime, agentKey, failures);
 }
 
-/** Hosts one Codex thread's live receiver against the cloud, until stopped. */
+/** The part of the Codex app-server client the cloud host uses. */
+export type CloudCodexClient = CodexAppServerClient &
+  Pick<CodexDaemonClient, 'connect' | 'resumeThread' | 'close' | 'currentTurnId' | 'onDisconnect'>;
+
+/**
+ * Hosts one Codex thread's live receiver against the cloud, until stopped or
+ * until its app-server connection ends.
+ */
 export async function hostCodexInCloud(
   runtime: CloudRuntime,
   agentKey: string,
   threadId: string,
+  client: CloudCodexClient = new CodexDaemonClient(),
 ): Promise<void> {
-  const client = new CodexDaemonClient();
+  // The app-server belongs to one Codex session. A watcher left running after
+  // it goes away keeps renewing the receiver lease, so the next session would
+  // see a live receiver and never host the thread itself.
+  const disconnected = new AbortController();
+  client.onDisconnect(() => {
+    process.stderr.write(
+      'Concord: the Codex app-server closed; stopping this cloud host so the next Codex session hosts the thread.\n',
+    );
+    disconnected.abort();
+  });
   await client.connect();
   await client.resumeThread(threadId);
   const adapter = new CodexAppServerAdapter(client, threadId, () => client.currentTurnId());
@@ -173,8 +190,13 @@ export async function hostCodexInCloud(
   const retrying = setInterval(flush, REPORT_RETRY_MS);
   retrying.unref();
   try {
-    await watchCloud(runtime, agentKey, 'codex', false, (messages, stop) =>
-      deliverToSession(runtime, agentKey, adapter, messages, stop),
+    await watchCloud(
+      runtime,
+      agentKey,
+      'codex',
+      false,
+      (messages, stop) => deliverToSession(runtime, agentKey, adapter, messages, stop),
+      { signal: disconnected.signal },
     );
   } finally {
     clearInterval(retrying);
