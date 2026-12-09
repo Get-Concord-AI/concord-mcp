@@ -20,6 +20,7 @@ const outputSchema = z.object({
   continue: z.boolean().optional(),
   additional_context: z.string().optional(),
 });
+type HookOutput = z.infer<typeof outputSchema>;
 
 function fakeConcord(directory: string): string {
   const isWindows = process.platform === 'win32';
@@ -66,8 +67,8 @@ function runHook(
   mode: string,
   root: string,
   executable: string,
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
+  payload: { tool_name?: string },
+): HookOutput {
   const stdout = execFileSync('node', [script, mode], {
     input: JSON.stringify({
       conversation_id: 'conv-test-1234',
@@ -81,13 +82,13 @@ function runHook(
     timeout: 20_000,
   });
   const parsed: unknown = JSON.parse(stdout.trim().split('\n')[0] ?? '{}');
-  return z.record(z.string(), z.unknown()).parse(parsed);
+  return outputSchema.parse(parsed);
 }
 
 describe('cursor relay before-submit/post-tool-use injection', () => {
   it('before-submit returns continue true plus monitor instruction with correct agent id', () => {
     const root = workspace();
-    const out = outputSchema.parse(runHook('before-submit', root, fakeConcord(root), {}));
+    const out = runHook('before-submit', root, fakeConcord(root), {});
     expect(out.continue).toBe(true);
     expect(out.additional_context).toContain('concord inbox watch --agent cursor:');
     expect(out.additional_context).toContain('--provider cursor --once');
@@ -101,9 +102,9 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
   it('second invocation in the same session dedupes (no repeated context)', () => {
     const root = workspace();
     const exe = fakeConcord(root);
-    const first = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const first = runHook('before-submit', root, exe, {});
     expect(first.additional_context).toBeDefined();
-    const second = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const second = runHook('before-submit', root, exe, {});
     expect(second.additional_context).toBeUndefined();
     expect(second.continue).toBe(true);
   });
@@ -111,9 +112,9 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
   it('post-tool-use injects on first opportunity then dedupes', () => {
     const root = workspace();
     const exe = fakeConcord(root);
-    const first = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
+    const first = runHook('post-tool-use', root, exe, { tool_name: 'Grep' });
     expect(first.additional_context).toContain('concord inbox watch');
-    const second = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
+    const second = runHook('post-tool-use', root, exe, { tool_name: 'Grep' });
     expect(second.additional_context).toBeUndefined();
   });
 
@@ -122,11 +123,11 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     // the host; it must never suppress the documented postToolUse fallback.
     const root = workspace();
     const exe = fakeConcord(root);
-    outputSchema.parse(runHook('before-submit', root, exe, {}));
-    const post = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
+    runHook('before-submit', root, exe, {});
+    const post = runHook('post-tool-use', root, exe, { tool_name: 'Grep' });
     expect(post.additional_context).toContain('concord inbox watch');
     // but each layer dedupes its own repeats
-    const post2 = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
+    const post2 = runHook('post-tool-use', root, exe, { tool_name: 'Grep' });
     expect(post2.additional_context).toBeUndefined();
   });
 
@@ -134,21 +135,21 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     const root = mkdtempSync(join(tmpdir(), 'concord-cursor-hook-empty-'));
     // no .concord dir; inbox status fake still exits 0, so force failure with broken concord
     const out = runHook('before-submit', root, brokenConcord(root), {});
-    expect(out['additional_context']).toBeUndefined();
+    expect(out.additional_context).toBeUndefined();
   });
 
   it('cli failure is fail-open: exit 0 with continue true, no context, no throw', () => {
     // Catastrophic failure: nonexistent executable must never break the hook.
     const root2 = mkdtempSync(join(tmpdir(), 'concord-cursor-hook-fail-'));
     const out = runHook('before-submit', root2, join(root2, 'nope', 'concord'), {});
-    expect(out['additional_context']).toBeUndefined();
-    expect(out['continue']).not.toBe(false);
+    expect(out.additional_context).toBeUndefined();
+    expect(out.continue).not.toBe(false);
   });
 
   it('re-injects after the recovery window when the marker is expired', () => {
     const root = workspace();
     const exe = fakeConcord(root);
-    const first = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const first = runHook('before-submit', root, exe, {});
     expect(first.additional_context).toBeDefined();
     // age the marker past REINJECT_AFTER_MS (15 minutes)
     const agentHex = createHash('sha256').update('conv-test-1234').digest('hex').slice(0, 8);
@@ -160,16 +161,16 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     );
     expect(existsSync(marker)).toBe(true);
     writeFileSync(marker, JSON.stringify({ injectedAt: Date.now() - 16 * 60 * 1000 }), 'utf8');
-    const second = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const second = runHook('before-submit', root, exe, {});
     expect(second.additional_context).toBeDefined();
     // and the fresh marker suppresses the next call again
-    const third = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const third = runHook('before-submit', root, exe, {});
     expect(third.additional_context).toBeUndefined();
   });
 
   it('does not create .concord in a workspace that lacks it', () => {
     const root = mkdtempSync(join(tmpdir(), 'concord-cursor-hook-nolocal-'));
-    const out = outputSchema.parse(runHook('before-submit', root, fakeConcord(root), {}));
+    const out = runHook('before-submit', root, fakeConcord(root), {});
     expect(out.additional_context).toBeDefined();
     expect(existsSync(join(root, '.concord'))).toBe(false);
   });
@@ -180,7 +181,7 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     // session-start first (its merge would complete late in real Cursor)
     runHook('session-start', root, exe, {});
     // immediate before-submit, as in Agents Window
-    const out = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const out = runHook('before-submit', root, exe, {});
     expect(out.continue).toBe(true);
     expect(out.additional_context).toContain('concord inbox watch');
   });
@@ -189,7 +190,7 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     const root = workspace();
     const exe = fakeConcord(root);
     const start = runHook('session-start', root, exe, {});
-    const submit = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    const submit = runHook('before-submit', root, exe, {});
     const startCtx = z.object({ additional_context: z.string() }).parse(start).additional_context;
     const agentInStart = /agent (cursor:[a-f0-9]{8})/.exec(startCtx)?.[1];
     const agentInSubmit = /agent (cursor:[a-f0-9]{8})/.exec(submit.additional_context ?? '')?.[1];
