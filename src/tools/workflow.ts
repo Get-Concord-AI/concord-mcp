@@ -52,6 +52,7 @@ import { handleUpdateTask, type UpdateTaskResult } from './update-task.js';
 import {
   AgentMessageDeliveryError,
   handleSendAgentMessageWithDelivery,
+  missingTaskError,
   type AgentMessageDispatcher,
   type SendAgentMessageResult,
 } from './agent-messages.js';
@@ -87,9 +88,7 @@ type WithActor<T> = T & { agent_id: string };
 
 function taskOrThrow(repos: Repositories, taskId: string): TaskRecord {
   const task = repos.tasks.get(taskId);
-  if (task === undefined) {
-    throw new Error(`Task ${taskId} does not exist. Call start_work first.`);
-  }
+  if (task === undefined) throw missingTaskError(repos, taskId);
   return task;
 }
 
