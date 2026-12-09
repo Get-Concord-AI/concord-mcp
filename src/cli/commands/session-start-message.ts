@@ -1,4 +1,5 @@
 import { antigravityMonitorCommand } from '../../domain/antigravity-monitor.js';
+import { PEER_MESSAGE_TRUST } from '../../domain/pull-inbox.js';
 
 export interface RosterLine {
   readonly agentId: string;
@@ -32,23 +33,63 @@ export const CONCORD_SERVER_ONLY =
   "`concord work <action> --agent <id>`; a chat app's Concord connector (such as " +
   "claude.ai's) is a separate agent and must never be given this id.";
 
+/**
+ * What a hook tells its session when the MCP server cannot see the hook's
+ * session payload: the name the message uses for the harness, and the provider
+ * `concord inbox drain` expects.
+ */
+export interface ExplicitSessionIdentity {
+  readonly harnessLabel: string;
+  readonly provider: string;
+  /**
+   * How live messages reach this harness, when the default "on your next user
+   * prompt" undersells it — Vibe also drains while tools run mid-turn.
+   */
+  readonly deliveryNote?: string;
+}
+
+export const DEVIN_SESSION_IDENTITY: ExplicitSessionIdentity = {
+  harnessLabel: 'Devin',
+  provider: 'devin',
+};
+
+export const JUNIE_SESSION_IDENTITY: ExplicitSessionIdentity = {
+  harnessLabel: 'Junie',
+  provider: 'junie',
+};
+
+export const VIBE_SESSION_IDENTITY: ExplicitSessionIdentity = {
+  harnessLabel: 'Vibe',
+  provider: 'vibe',
+  deliveryNote:
+    "Other agents' messages are delivered when you send your next user prompt, and " +
+    'mid-turn as your tools run (the post-tool hook drains them). ',
+};
+
 /** What a session is told at start: who it is, and who else is here. */
 export function sessionStartMessage(
   agentId: string,
   others: readonly RosterLine[],
-  explicitAgentId = false,
+  explicit?: ExplicitSessionIdentity,
 ): string {
   return [
-    explicitAgentId
-      ? `Concord: this session is agent \`${agentId}\`. Devin's MCP server cannot see the hook session payload, so include \`agent_id: "${agentId}"\` on start_work, update_work, transfer_work, and finish_work calls. On inspect_work, \`agent_id\` selects whose inbox to read: leave it off to see the workspace, a task, or a message thread, and pass your own id only to read your inbox. Do not invent an id. ${CONCORD_SERVER_ONLY}`
-      : `Concord: this session is agent \`${agentId}\`. Concord resolves that identity from your ` +
+    explicit === undefined
+      ? `Concord: this session is agent \`${agentId}\`. Concord resolves that identity from your ` +
         'session on every tool call, so start_work, update_work, finish_work attribute your work ' +
-        `and keep your presence live without you passing an id. ${CONCORD_SERVER_ONLY}`,
-    explicitAgentId
-      ? `Other agents' messages are delivered when you send your next user prompt. ` +
-        `To check sooner, run \`concord inbox drain --agent ${agentId} --provider devin\` from this repository.`
-      : 'You can receive live messages from other agents in this workspace; they arrive on their own ' +
-        'as relayed context, so you never need to poll for them.',
+        `and keep your presence live without you passing an id. ${CONCORD_SERVER_ONLY}`
+      : `Concord: this session is agent \`${agentId}\`. ${explicit.harnessLabel}'s MCP server ` +
+        'cannot see the hook session payload, so include ' +
+        `\`agent_id: "${agentId}"\` on start_work, update_work, transfer_work, and finish_work ` +
+        'calls. On inspect_work, `agent_id` selects whose inbox to read: leave it off to see the ' +
+        'workspace, a task, or a message thread, and pass your own id only to read your inbox. ' +
+        `Do not invent an id. ${CONCORD_SERVER_ONLY}`,
+    explicit === undefined
+      ? 'You can receive live messages from other agents in this workspace; they arrive on their own ' +
+        'as relayed context, so you never need to poll for them.'
+      : (explicit.deliveryNote ??
+          "Other agents' messages are delivered when you send your next user prompt. ") +
+        `To check sooner, run \`concord inbox drain --agent ${agentId} --provider ${explicit.provider}\` from this repository. ` +
+        PEER_MESSAGE_TRUST,
     ...rosterLines(others),
   ].join('\n');
 }
@@ -118,6 +159,36 @@ export function kiroSessionStartMessage(agentId: string, others: readonly Roster
     'Messages from other agents reach you when a prompt is submitted. ' +
       'Kiro does not wake an idle session, so messages sent after that wait in your ' +
       `durable inbox. To check sooner, run \`concord inbox drain --agent ${agentId} --provider kiro\`.`,
+    ...rosterLines(others),
+  ].join('\n');
+}
+
+/**
+ * Cline's MCP server sees neither the session nor the open workspace — its
+ * registration is one global file — so the hook that knows both says which
+ * `agent_id` and `workspace_id` to pass. Messages reach the VS Code extension
+ * on prompt submit; the CLI and idle sessions drain the durable inbox.
+ */
+export function clineSessionStartMessage(
+  agentId: string,
+  workspaceId: string | undefined,
+  others: readonly RosterLine[],
+): string {
+  const ids =
+    workspaceId === undefined
+      ? `include \`agent_id: "${agentId}"\` on start_work, update_work, transfer_work, and finish_work calls.`
+      : `include \`agent_id: "${agentId}"\` and \`workspace_id: "${workspaceId}"\` on start_work, ` +
+        `update_work, transfer_work, and finish_work calls, and \`workspace_id\` on inspect_work.`;
+  return [
+    `Concord: this session is agent \`${agentId}\`` +
+      (workspaceId === undefined ? '. ' : ` in workspace \`${workspaceId}\`. `) +
+      "Cline's MCP server cannot see your session or workspace, so " +
+      ids +
+      ' On inspect_work, `agent_id` selects whose inbox to read: pass your own id only to read ' +
+      `your inbox. Do not invent an id. ${CONCORD_SERVER_ONLY}`,
+    "Other agents' messages reach the VS Code extension on each prompt. Cline does not " +
+      'wake an idle session, so messages sent while idle wait in your durable inbox; ' +
+      `drain them with \`concord inbox drain --agent ${agentId} --provider cline\`.`,
     ...rosterLines(others),
   ].join('\n');
 }

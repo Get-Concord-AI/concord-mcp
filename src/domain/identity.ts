@@ -34,6 +34,8 @@ export interface SessionSource {
  * environment (`HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `TMPDIR`,
  * `USER` — no session id, not even `PWD`) and passes its session id on stdin to
  * hooks instead. Codex therefore resolves through `hookPayload`, never here.
+ * Vibe is absent for the same reason: its MCP children get a scrubbed
+ * environment and hooks carry `session_id` on stdin.
  */
 export const SESSION_SOURCES: readonly SessionSource[] = [
   { kind: 'claude-code', envVar: 'CLAUDE_CODE_SESSION_ID' },
@@ -51,6 +53,9 @@ export const SESSION_SOURCES: readonly SessionSource[] = [
   // there resolve through hookPayload (SessionStart / PreInvocation hooks).
   { kind: 'antigravity', envVar: 'ANTIGRAVITY_CONVERSATION_ID' },
   { kind: 'antigravity', envVar: 'ANTIGRAVITY_SESSION_ID' },
+  // Junie is deliberately absent: its hooks docs pass session_id on stdin to
+  // hook commands, and no JUNIE_SESSION_ID env var exists — Junie sessions
+  // resolve through hookPayload.
 ];
 
 /** How an identity was established, for diagnostics and error messages. */
@@ -320,6 +325,12 @@ export function resolveActorId(
   if (given !== undefined && given !== '') return given;
   if (kind === 'openclaw') {
     throw new Error('Pass agent_id: "openclaw:<your agent id>" on OpenClaw workflow calls.');
+  }
+  if (kind === 'amp') {
+    throw new Error(
+      'Amp does not tell Concord which thread you are. Pass the same agent_id, such as ' +
+        '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
+    );
   }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);
 }
