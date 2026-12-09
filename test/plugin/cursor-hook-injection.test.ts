@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -26,7 +34,7 @@ function fakeConcord(directory: string): string {
   } else {
     writeFileSync(
       executable,
-      '#!/bin/sh\nif [ "$1" = inbox ] && [ "$2" = status ]; then echo {"workspace_id":"ws_test123"}; fi\nexit 0\n',
+      '#!/bin/sh\nif [ "$1" = inbox ] && [ "$2" = status ]; then echo \'{"workspace_id":"ws_test123"}\'; fi\nexit 0\n',
     );
     chmodSync(executable, 0o755);
   }
@@ -135,6 +143,35 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     const out = runHook('before-submit', root2, join(root2, 'nope', 'concord'), {});
     expect(out['additional_context']).toBeUndefined();
     expect(out['continue']).not.toBe(false);
+  });
+
+  it('re-injects after the recovery window when the marker is expired', () => {
+    const root = workspace();
+    const exe = fakeConcord(root);
+    const first = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    expect(first.additional_context).toBeDefined();
+    // age the marker past REINJECT_AFTER_MS (15 minutes)
+    const agentHex = createHash('sha256').update('conv-test-1234').digest('hex').slice(0, 8);
+    const marker = join(
+      root,
+      '.concord',
+      'hook-state',
+      `cursor-${agentHex}-monitor-injected-before-submit.json`,
+    );
+    expect(existsSync(marker)).toBe(true);
+    writeFileSync(marker, JSON.stringify({ injectedAt: Date.now() - 16 * 60 * 1000 }), 'utf8');
+    const second = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    expect(second.additional_context).toBeDefined();
+    // and the fresh marker suppresses the next call again
+    const third = outputSchema.parse(runHook('before-submit', root, exe, {}));
+    expect(third.additional_context).toBeUndefined();
+  });
+
+  it('does not create .concord in a workspace that lacks it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-cursor-hook-nolocal-'));
+    const out = outputSchema.parse(runHook('before-submit', root, fakeConcord(root), {}));
+    expect(out.additional_context).toBeDefined();
+    expect(existsSync(join(root, '.concord'))).toBe(false);
   });
 
   it('simulated race: before-submit fired immediately after session-start still injects', () => {

@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { spawnCommandSync } from '../../spawn-command.mjs';
@@ -123,13 +124,23 @@ const REINJECT_AFTER_MS = 15 * 60 * 1000;
  * The worst case of independent layers is one repeated instruction in a
  * session, which the monitor command tolerates. Re-injection is allowed only
  * after REINJECT_AFTER_MS, the recovery path for a monitor that died
- * mid-session. State lives under .concord so it never leaves the workspace.
+ * mid-session. State lives under .concord when it exists (setup makes it
+ * self-ignoring) or in per-workspace temp state otherwise, never dirtying
+ * the checkout.
  */
+function injectionMarkerDir(root) {
+  // Never dirty a clean checkout: .concord/ self-ignores when setup ran, so
+  // use it only when it already exists; otherwise fall back to temp state
+  // keyed by the workspace path. Temp eviction only means a harmless
+  // re-injection.
+  if (existsSync(join(root, '.concord'))) return join(root, '.concord', 'hook-state');
+  const key = createHash('sha256').update(root).digest('hex').slice(0, 12);
+  return join(tmpdir(), 'concord-hook-state', key);
+}
+
 function injectionMarkerPath(root, agentId, layer) {
   return join(
-    root,
-    '.concord',
-    'hook-state',
+    injectionMarkerDir(root),
     `${agentId.replace(':', '-')}-monitor-injected-${layer}.json`,
   );
 }
@@ -146,7 +157,7 @@ function shouldInject(root, agentId, layer) {
 function markInjected(root, agentId, layer) {
   try {
     const path = injectionMarkerPath(root, agentId, layer);
-    mkdirSync(join(root, '.concord', 'hook-state'), { recursive: true });
+    mkdirSync(injectionMarkerDir(root), { recursive: true });
     writeFileSync(path, JSON.stringify({ injectedAt: Date.now() }), 'utf8');
   } catch {
     // A marker that cannot be written only means the next event injects again;
