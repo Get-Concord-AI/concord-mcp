@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { spawnCommandSync } from '../../spawn-command.mjs';
@@ -96,6 +96,56 @@ function sessionContext(agentId, status) {
   );
 }
 
+/**
+ * Immediate-action form of the monitor instruction, for injection points that
+ * fire right before the model acts. Same agent id derivation as session-start,
+ * so a session never sees two different ids.
+ */
+function monitorInstruction(agentId, status) {
+  const workspace =
+    typeof status?.workspace_id === 'string'
+      ? ` Pass workspace_id "${status.workspace_id}" to Concord tools so they act on this folder.`
+      : '';
+  return (
+    `Concord: this Cursor session is agent ${agentId}.${workspace} Start exactly one Cursor ` +
+    `background Shell task now with: concord inbox watch --agent ${agentId} --provider cursor --once. ` +
+    `Leave it running when the turn ends; when it completes, answer the peer message and ` +
+    `immediately start a fresh monitor.`
+  );
+}
+
+const REINJECT_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Once-per-session injection marker, shared by both injection points so the
+ * two layers never both fire in one session. Re-injection is allowed only
+ * after REINJECT_AFTER_MS, the recovery path for a monitor that died
+ * mid-session. State lives under .concord so it never leaves the workspace.
+ */
+function injectionMarkerPath(root, agentId) {
+  return join(root, '.concord', 'hook-state', `${agentId.replace(':', '-')}-monitor-injected.json`);
+}
+
+function shouldInject(root, agentId) {
+  try {
+    const marker = JSON.parse(readFileSync(injectionMarkerPath(root, agentId), 'utf8'));
+    return Date.now() - Number(marker.injectedAt ?? 0) >= REINJECT_AFTER_MS;
+  } catch {
+    return true;
+  }
+}
+
+function markInjected(root, agentId) {
+  try {
+    const path = injectionMarkerPath(root, agentId);
+    mkdirSync(join(root, '.concord', 'hook-state'), { recursive: true });
+    writeFileSync(path, JSON.stringify({ injectedAt: Date.now() }), 'utf8');
+  } catch {
+    // A marker that cannot be written only means the next event injects again;
+    // never let bookkeeping break the hook.
+  }
+}
+
 function register(root, agentId) {
   runConcord(root, ['inbox', 'register', '--agent', agentId, '--provider', 'cursor']);
 }
@@ -170,6 +220,30 @@ async function main() {
       return;
     }
     writeResult({ followup_message: renderMessages(parsed) });
+    return;
+  }
+
+  if (mode === 'before-submit' || mode === 'post-tool-use') {
+    // The race this fixes: in the Agents Window surface the first prompt is
+    // submitted before the sessionStart merge completes, so the sessionStart
+    // additional_context never reaches the first turn. Re-injecting the same
+    // instruction here puts it ahead of the model's first action either way.
+    // Everything is fail-open: a broken hook must never block a user prompt.
+    try {
+      if (!shouldInject(root, agentId)) {
+        writeResult(mode === 'before-submit' ? { continue: true } : {});
+        return;
+      }
+      const context = monitorInstruction(agentId, workspaceStatus(root));
+      markInjected(root, agentId);
+      writeResult(
+        mode === 'before-submit'
+          ? { continue: true, additional_context: context }
+          : { additional_context: context },
+      );
+    } catch {
+      writeResult(mode === 'before-submit' ? { continue: true } : {});
+    }
     return;
   }
 
