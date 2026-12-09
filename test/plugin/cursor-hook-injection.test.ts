@@ -109,12 +109,17 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     expect(second.additional_context).toBeUndefined();
   });
 
-  it('before-submit and post-tool-use share dedupe across layers', () => {
+  it('post-tool-use still injects after before-submit (layers dedupe independently)', () => {
+    // beforeSubmitPrompt additional_context is undocumented and may be dropped by
+    // the host; it must never suppress the documented postToolUse fallback.
     const root = workspace();
     const exe = fakeConcord(root);
     outputSchema.parse(runHook('before-submit', root, exe, {}));
     const post = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
-    expect(post.additional_context).toBeUndefined();
+    expect(post.additional_context).toContain('concord inbox watch');
+    // but each layer dedupes its own repeats
+    const post2 = outputSchema.parse(runHook('post-tool-use', root, exe, { tool_name: 'Grep' }));
+    expect(post2.additional_context).toBeUndefined();
   });
 
   it('workspace without Concord returns empty object behavior', () => {

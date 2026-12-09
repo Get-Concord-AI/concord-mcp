@@ -117,27 +117,35 @@ function monitorInstruction(agentId, status) {
 const REINJECT_AFTER_MS = 15 * 60 * 1000;
 
 /**
- * Once-per-session injection marker, shared by both injection points so the
- * two layers never both fire in one session. Re-injection is allowed only
+ * Once-per-session injection marker, tracked separately per injection layer:
+ * beforeSubmitPrompt's additional_context is undocumented and may be dropped
+ * by the host, so it must never suppress the documented postToolUse fallback.
+ * The worst case of independent layers is one repeated instruction in a
+ * session, which the monitor command tolerates. Re-injection is allowed only
  * after REINJECT_AFTER_MS, the recovery path for a monitor that died
  * mid-session. State lives under .concord so it never leaves the workspace.
  */
-function injectionMarkerPath(root, agentId) {
-  return join(root, '.concord', 'hook-state', `${agentId.replace(':', '-')}-monitor-injected.json`);
+function injectionMarkerPath(root, agentId, layer) {
+  return join(
+    root,
+    '.concord',
+    'hook-state',
+    `${agentId.replace(':', '-')}-monitor-injected-${layer}.json`,
+  );
 }
 
-function shouldInject(root, agentId) {
+function shouldInject(root, agentId, layer) {
   try {
-    const marker = JSON.parse(readFileSync(injectionMarkerPath(root, agentId), 'utf8'));
+    const marker = JSON.parse(readFileSync(injectionMarkerPath(root, agentId, layer), 'utf8'));
     return Date.now() - Number(marker.injectedAt ?? 0) >= REINJECT_AFTER_MS;
   } catch {
     return true;
   }
 }
 
-function markInjected(root, agentId) {
+function markInjected(root, agentId, layer) {
   try {
-    const path = injectionMarkerPath(root, agentId);
+    const path = injectionMarkerPath(root, agentId, layer);
     mkdirSync(join(root, '.concord', 'hook-state'), { recursive: true });
     writeFileSync(path, JSON.stringify({ injectedAt: Date.now() }), 'utf8');
   } catch {
@@ -230,12 +238,12 @@ async function main() {
     // instruction here puts it ahead of the model's first action either way.
     // Everything is fail-open: a broken hook must never block a user prompt.
     try {
-      if (!shouldInject(root, agentId)) {
+      if (!shouldInject(root, agentId, mode)) {
         writeResult(mode === 'before-submit' ? { continue: true } : {});
         return;
       }
       const context = monitorInstruction(agentId, workspaceStatus(root));
-      markInjected(root, agentId);
+      markInjected(root, agentId, mode);
       writeResult(
         mode === 'before-submit'
           ? { continue: true, additional_context: context }
