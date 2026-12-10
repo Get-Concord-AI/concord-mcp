@@ -524,3 +524,33 @@ describe('detectOverlaps', () => {
     );
   });
 });
+
+describe('normalizePath, second pass', () => {
+  it('leaves its own output unchanged', () => {
+    const spellings = [
+      '.\\\\ /x',
+      './ /my dir/file.ts',
+      ' ./a ',
+      '\\\\ /x',
+      'src/..',
+      'a/../..',
+      '/abs/ file.ts ',
+      'src/ /',
+      './ ./x',
+    ];
+
+    for (const path of spellings) {
+      const once = normalizePath(path);
+      expect(normalizePath(once), path).toBe(once);
+    }
+  });
+
+  it('drops whitespace that resolving a leading dot leaves in front', () => {
+    expect(normalizePath('./ /x')).toBe('/x');
+  });
+
+  it('resolves the second prefix or slash a first pass exposes', () => {
+    expect(normalizePath('src/ /')).toBe('src');
+    expect(normalizePath('./ ./x')).toBe('x');
+  });
+});
