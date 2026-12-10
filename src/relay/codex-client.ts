@@ -135,7 +135,7 @@ export class CodexDaemonClient {
   }
 
   async resumeThread(threadId: string): Promise<void> {
-    await this.request('thread/resume', { threadId });
+    await this.request('thread/resume', { threadId, excludeTurns: true });
   }
 
   request(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
