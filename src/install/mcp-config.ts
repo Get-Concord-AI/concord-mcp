@@ -87,6 +87,7 @@ export function upsertMcpServer(
   existing: string | undefined,
   repoRoot?: string,
   extraEnv?: Record<string, string>,
+  command: string = CONCORD_SERVER_COMMAND,
 ): string {
   const source: unknown =
     existing === undefined || existing.trim() === '' ? {} : JSON.parse(existing);
@@ -115,7 +116,7 @@ export function upsertMcpServer(
       ...servers,
       [CONCORD_SERVER_KEY]: {
         ...preserved,
-        command: CONCORD_SERVER_COMMAND,
+        command,
         ...(Object.keys(env).length === 0 ? {} : { env }),
       },
     },
@@ -461,6 +462,10 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
     return false;
   }
   if (parsed.data.command === CONCORD_SERVER_COMMAND) return true;
+  // Windows npm installs expose the server as a .cmd shim, and JVM-based
+  // clients such as Junie cannot spawn the bare name, so Concord writes the
+  // shimmed form for them.
+  if (parsed.data.command === CONCORD_SERVER_COMMAND + '.cmd') return true;
   // A non-string argument means this is not a shape Concord writes, so the
   // whole entry is treated as the user's own rather than parsed further.
   return (parsed.data.args ?? []).some((arg) => isPackageSpec(arg, CONCORD_PACKAGE_NAME));

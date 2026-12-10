@@ -12,7 +12,10 @@ peer message delivery — no manual polling is needed.
 Lifecycle hooks are a Junie Early Access feature. Concord verified this setup
 against Junie 26.11.0 and uses it as the minimum baseline; JetBrains does not
 publish a hooks-specific version floor, so older releases may work but are not
-covered.
+covered. Live validation additionally ran end-to-end on Junie 26.12.1
+(build 4289.3): all three hooks fired and exited 0, and the five Concord
+workflow tools (start_work, inspect_work, update_work, finish_work,
+transfer_work) were invoked successfully through the MCP server.
 
 ## Configuration
 
@@ -32,7 +35,7 @@ The entry added looks like:
 {
   "mcpServers": {
     "concord": {
-      "command": "concord-mcp",
+      "command": "concord-mcp", // "concord-mcp.cmd" on Windows — see below
       "env": {
         "CONCORD_AGENT_KIND": "junie"
       }
@@ -40,6 +43,13 @@ The entry added looks like:
   }
 }
 ```
+
+On Windows, Junie's MCP client is JVM-based and cannot spawn the bare npm
+shim name — CreateProcess fails with error=2 for `concord-mcp`. Setup
+therefore writes `concord-mcp.cmd` as the command on Windows; npm places that
+batch shim next to the binary in the same global bin directory. Verified live
+on Windows 11 with Junie 26.12.1: the bare command failed to connect and the
+`.cmd` form connected (`Connected to MCP server 'concord'`).
 
 If `JUNIE_HOME` is set, these files live under it instead of `~/.junie`.
 
@@ -70,7 +80,12 @@ one would fail.
 
 Concord therefore delivers the identity briefing through the first
 `UserPromptSubmit` of the session instead — the hook event whose context
-always reaches the model — so it doesn't rely on async hook behaviour. The
+always reaches the model — so it doesn't rely on async hook behaviour.
+
+Contrary to Junie's own documentation (which describes `UserPromptSubmit` as
+interactive-only), live validation on 26.12.1 observed all three hooks firing
+in non-interactive batch mode (`junie -p` / `--print`-style runs) as well:
+SessionStart, UserPromptSubmit, and SessionEnd each executed and exited 0. The
 briefing is prepended to whatever peer messages the same drain returns, and
 a per-session marker (keyed by the session id — or the agent id when the
 payload names none — in the machine temp dir) guarantees it is delivered
