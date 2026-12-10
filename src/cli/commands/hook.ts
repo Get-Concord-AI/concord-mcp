@@ -289,7 +289,6 @@ export function handleAntigravityPreInvocation(
   };
   const agentId = identity.agentId;
   ensureAgentRegistered(repos, identity, workspace);
-  registerPullEndpoint(repos, agentId, 'antigravity');
 
   const messages = observeThenDrain(repos, agentId, rawJson, sessionId);
   const endpoint = repos.agentEndpoints.getByAgent(agentId);
