@@ -13,7 +13,19 @@ function userConfigPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(dirname(devinMcpConfigPath(env)), 'config.json');
 }
 
-const OPS = { configPath: userConfigPath, commandPrefix: 'devin', label: 'Devin' };
+const DEVIN_EVENTS = [
+  'SessionStart',
+  'UserPromptSubmit',
+  'PostToolUse',
+  'Stop',
+  'SessionEnd',
+] as const;
+const OPS = {
+  configPath: userConfigPath,
+  commandPrefix: 'devin',
+  label: 'Devin',
+  events: DEVIN_EVENTS,
+};
 
 export function upsertDevinUserHooksConfig(existing: string | undefined): string {
   return upsertHooksConfig(existing, OPS);

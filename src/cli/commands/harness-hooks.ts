@@ -7,7 +7,11 @@ import type { CloudRuntime } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
 import { resolveIdentity, resolveSessionId, type AgentIdentity } from '../../domain/identity.js';
 import { buildRoster } from '../../domain/presence.js';
-import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
+import {
+  renderHookPayload,
+  renderInboxBody,
+  type DeliverableMessage,
+} from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { cloudRoster } from './cloud-hooks.js';
 import { cloudAccess, drainFromCloud, HOOK_TIMEOUT_MS, registerInCloud } from './cloud-inbox.js';
@@ -51,10 +55,17 @@ export interface HarnessHookSpec {
    * Devin keeps resolving through `DEVIN_PROJECT_DIR`.
    */
   readonly pinRepoRoot?: boolean;
+  /**
+   * Also drain the inbox through `<kind>-post-tool-use` and `<kind>-stop`.
+   * Harnesses with these events can receive messages mid-turn as hook context
+   * and once more before the turn ends; they still cannot wake an idle session
+   * because no lifecycle hook fires while the agent is idle.
+   */
+  readonly busyTurnEvents?: boolean;
 }
 
 export interface HarnessHooks {
-  /** Whether `event` is one of this harness's three lifecycle events. */
+  /** Whether `event` is one of this harness's lifecycle events. */
   isEvent(event: string): boolean;
   sessionStartOutput(agentId: string, others: readonly RosterLine[]): string;
   promptSubmitOutput(messages: readonly DeliverableMessage[]): string;
@@ -86,7 +97,19 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
     promptSubmit: `${spec.kind}-user-prompt-submit`,
     sessionEnd: `${spec.kind}-session-end`,
   } as const;
-  const eventNames: readonly string[] = Object.values(events);
+  const postToolUseEvent = `${spec.kind}-post-tool-use`;
+  const stopEvent = `${spec.kind}-stop`;
+  const eventNames: readonly string[] =
+    spec.busyTurnEvents === true
+      ? [...Object.values(events), postToolUseEvent, stopEvent]
+      : Object.values(events);
+
+  function busyTurnOutput(
+    channel: 'post-tool-use' | 'stop',
+    messages: readonly DeliverableMessage[],
+  ): string {
+    return messages.length === 0 ? NO_OUTPUT : renderHookPayload(channel, messages);
+  }
 
   function sessionStartOutput(agentId: string, others: readonly RosterLine[]): string {
     return JSON.stringify({
@@ -218,6 +241,12 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         endSession(repos, identity.agentId);
         return NO_OUTPUT;
       default:
+        if (spec.busyTurnEvents === true && event === postToolUseEvent) {
+          return busyTurnOutput('post-tool-use', drainInbox(repos, identity.agentId, spec.kind));
+        }
+        if (spec.busyTurnEvents === true && event === stopEvent) {
+          return busyTurnOutput('stop', drainInbox(repos, identity.agentId, spec.kind));
+        }
         return NO_OUTPUT;
     }
   }
@@ -255,6 +284,15 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
       case events.sessionEnd:
         return NO_OUTPUT;
       default:
+        if (spec.busyTurnEvents === true && event === postToolUseEvent) {
+          return busyTurnOutput(
+            'post-tool-use',
+            await drainFromCloud(runtime, identity.agentId, spec.kind),
+          );
+        }
+        if (spec.busyTurnEvents === true && event === stopEvent) {
+          return busyTurnOutput('stop', await drainFromCloud(runtime, identity.agentId, spec.kind));
+        }
         return NO_OUTPUT;
     }
   }

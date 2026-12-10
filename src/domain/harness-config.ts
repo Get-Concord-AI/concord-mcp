@@ -300,9 +300,11 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       completion: 'native',
       background: false,
       verified: false,
+      backgroundShell: { supported: true, completionStartsTurn: false },
     },
     installedCapabilities: ['pull', 'steer', 'busy'],
-    installedDetail: 'Devin CLI hooks register sessions and inject inbox messages on user prompts.',
+    installedDetail:
+      'Devin CLI hooks register sessions and inject inbox messages after tool calls, before stop, and on user prompts; background shells cannot wake an idle session.',
     unsupportedDetail: 'Devin CLI must be v3000.3 or newer for dedicated MCP config files.',
   },
   opencode: {
