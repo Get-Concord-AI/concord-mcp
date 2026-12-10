@@ -147,3 +147,12 @@ describe('antigravity hooks', () => {
     }
   });
 });
+
+describe('a hooks file saved with a byte order mark', () => {
+  it('is updated rather than rejected', () => {
+    const updated = upsertAntigravityHooks('\uFEFF{}\n');
+
+    expect(hasAntigravityHooks(updated)).toBe(true);
+    expect(upsertAntigravityHooks(updated)).toBe(updated);
+  });
+});
