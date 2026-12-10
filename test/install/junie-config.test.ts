@@ -1,17 +1,20 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { installJunieMcpConfig, junieServerCommand } from '../../src/install/junie-config.js';
+import { installJunieMcpConfig } from '../../src/install/junie-config.js';
+import { junieServerCommand } from '../../src/install/mcp-config.js';
 
 const entrySchema = z.object({
   mcpServers: z.object({
     concord: z.object({
       command: z.string().optional(),
       env: z.record(z.string(), z.string()).optional(),
+      disabled: z.boolean().optional(),
+      timeout: z.number().optional(),
     }),
   }),
 });
@@ -50,5 +53,63 @@ describe('installJunieMcpConfig', () => {
       expect(entry.command).toBe('concord-mcp');
     }
     expect(entry.command).toBe(junieServerCommand());
+  });
+
+  it('refreshes a Concord-owned entry while preserving client fields', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-junie-config-'));
+    const mcpDir = join(home, '.junie', 'mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    writeFileSync(
+      join(mcpDir, 'mcp.json'),
+      `${JSON.stringify(
+        {
+          mcpServers: {
+            concord: {
+              command: 'concord-mcp',
+              env: { CONCORD_AGENT_KIND: 'junie' },
+              disabled: false,
+              timeout: 30,
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    installJunieMcpConfig({ HOME: home, USERPROFILE: home });
+
+    const written: unknown = JSON.parse(readFileSync(join(mcpDir, 'mcp.json'), 'utf8'));
+    const entry = entrySchema.parse(written).mcpServers.concord;
+    expect(entry.command).toBe(junieServerCommand());
+    expect(entry.disabled).toBe(false);
+    expect(entry.timeout).toBe(30);
+    expect(entry.env?.['CONCORD_AGENT_KIND']).toBe('junie');
+    expect(entry.env?.['CLAUDE_PROJECT_DIR']).toBe('');
+    expect(entry.env?.['DEVIN_PROJECT_DIR']).toBe('');
+  });
+
+  it('leaves a custom user-owned concord entry untouched', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-junie-config-'));
+    const mcpDir = join(home, '.junie', 'mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    const existing = `${JSON.stringify(
+      {
+        mcpServers: {
+          concord: {
+            command: 'my-custom-concord',
+            args: ['--custom-flag'],
+            env: { CUSTOM_VAR: '1' },
+          },
+        },
+      },
+      null,
+      2,
+    )}\n`;
+    writeFileSync(join(mcpDir, 'mcp.json'), existing);
+
+    installJunieMcpConfig({ HOME: home, USERPROFILE: home });
+
+    expect(readFileSync(join(mcpDir, 'mcp.json'), 'utf8')).toBe(existing);
   });
 });

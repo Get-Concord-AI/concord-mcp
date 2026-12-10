@@ -3,10 +3,10 @@ import { dirname, join } from 'node:path';
 
 import { userHome } from '../config/paths.js';
 import {
-  CONCORD_SERVER_COMMAND,
   agentKindEnv,
   hasMcpServer,
   isConcordServerOwned,
+  junieServerCommand,
   removeMcpServer,
   upsertMcpServer,
 } from './mcp-config.js';
@@ -45,33 +45,16 @@ export function junieMcpInstalled(env: NodeJS.ProcessEnv): boolean {
   }
 }
 
-/**
- * The command Junie must spawn. Junie's MCP client is JVM-based, and
- * CreateProcess cannot resolve the bare npm shim name on Windows — only the
- *  batch shim npm writes next to it.
- */
-export function junieServerCommand(): string {
-  return process.platform === 'win32' ? CONCORD_SERVER_COMMAND + '.cmd' : CONCORD_SERVER_COMMAND;
-}
-
 export function installJunieMcpConfig(env: NodeJS.ProcessEnv): void {
   const mcpPath = junieMcpPath(env);
-  if (existsSync(mcpPath)) {
-    const existing = readFileSync(mcpPath, 'utf8');
-    if (!hasMcpServer(existing)) {
-      mkdirSync(dirname(mcpPath), { recursive: true });
-      writeFileSync(
-        mcpPath,
-        upsertMcpServer(existing, undefined, junieMcpEnv(), junieServerCommand()),
-      );
-    }
-  } else {
-    mkdirSync(dirname(mcpPath), { recursive: true });
-    writeFileSync(
-      mcpPath,
-      upsertMcpServer(undefined, undefined, junieMcpEnv(), junieServerCommand()),
-    );
-  }
+  const existing = existsSync(mcpPath) ? readFileSync(mcpPath, 'utf8') : undefined;
+  if (existing !== undefined && hasMcpServer(existing) && !isConcordServerOwned(existing)) return;
+
+  const updated = upsertMcpServer(existing, undefined, junieMcpEnv(), junieServerCommand());
+  if (updated === existing) return;
+
+  mkdirSync(dirname(mcpPath), { recursive: true });
+  writeFileSync(mcpPath, updated);
 }
 
 export function uninstallJunieMcpConfig(env: NodeJS.ProcessEnv): void {

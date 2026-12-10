@@ -10,6 +10,15 @@ export const CONCORD_SERVER_KEY = 'concord';
 /** The binary clients spawn to run the stdio MCP server. */
 export const CONCORD_SERVER_COMMAND = 'concord-mcp';
 
+/**
+ * The command Junie must spawn. Junie's MCP client is JVM-based, and
+ * CreateProcess cannot resolve the bare npm shim name on Windows — only the
+ * batch shim npm writes next to it.
+ */
+export function junieServerCommand(): string {
+  return process.platform === 'win32' ? CONCORD_SERVER_COMMAND + '.cmd' : CONCORD_SERVER_COMMAND;
+}
+
 /** Repo-relative config paths that share the `mcpServers` JSON shape. */
 const JSON_TARGETS: readonly string[] = [
   '.mcp.json',
@@ -368,6 +377,7 @@ function writeMcpConfig(repoRoot: string, relPath: string): string {
       existing,
       repoRoot,
       kind === undefined ? undefined : agentKindEnv(kind),
+      kind === 'junie' ? junieServerCommand() : CONCORD_SERVER_COMMAND,
     );
   } catch {
     throw new McpConfigParseError(relPath);

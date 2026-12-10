@@ -35,7 +35,7 @@ The entry added looks like:
 {
   "mcpServers": {
     "concord": {
-      "command": "concord-mcp", // "concord-mcp.cmd" on Windows — see below
+      "command": "concord-mcp",
       "env": {
         "CONCORD_AGENT_KIND": "junie"
       }
@@ -91,19 +91,21 @@ a per-session marker (keyed by the session id — or the agent id when the
 payload names none — in the machine temp dir) guarantees it is delivered
 exactly once: resuming a
 session does not repeat it, while a `/clear` or fresh session — a new session
-id — briefs again. If you script Junie non-interactively, note the ACP caveat
-below: with no `UserPromptSubmit` at all, the briefing never lands, so pass
-`agent_id` explicitly or export `CONCORD_AGENT_ID` before launching.
+id — briefs again. The ACP caveat below does not apply to batch runs: their
+prompt submission hook fired in validation. ACP sessions are different — with
+no `UserPromptSubmit` at all, the briefing never lands, so pass `agent_id`
+explicitly or export `CONCORD_AGENT_ID` before launching.
 
 Known limitation: Junie's `SessionEnd` payload carries only `reason`, not
 `session_id`, so the hook cannot tell which session ended and the pull endpoint
 is not disconnected right away. The endpoint's presence still lapses through
 `last_seen`, and a later `SessionStart` for the same session re-registers it.
 
-Junie fires `UserPromptSubmit` only in the interactive TUI. ACP hosts invoke
+`UserPromptSubmit` is not limited to the interactive TUI: batch runs fire it
+too, as validated above. ACP sessions are different. ACP hosts invoke
 `SessionStart`, `PreToolUse` and `SessionEnd` but never `UserPromptSubmit`, so
-non-interactive/ACP sessions get no prompt-time message drain — they still
-register on `SessionStart` and can pull with `concord inbox drain`.
+ACP sessions get no prompt-time message drain — they still register on
+`SessionStart` and can pull with `concord inbox drain`.
 
 The config looks like:
 
