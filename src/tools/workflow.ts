@@ -249,9 +249,12 @@ export function handleUpdateWork(
       dispatcher,
     );
   }
+  const taskId = updateRequired(input.task_id, 'task_id', operation);
+  const kind = updateRequired(input.kind, 'kind', operation);
+  taskOrThrow(repos, taskId);
   return handleUpdateTask(repos, {
-    task_id: updateRequired(input.task_id, 'task_id', operation),
-    kind: updateRequired(input.kind, 'kind', operation),
+    task_id: taskId,
+    kind,
     content: input.content,
     agent_id: input.agent_id,
     agent: input.agent_id,
@@ -365,6 +368,7 @@ export function handleFinishWork(
   input: WithActor<FinishWorkInput>,
 ): FinishWorkResult {
   const transact = repos.db.transaction(() => {
+    taskOrThrow(repos, input.task_id);
     const evidence = handleHandoff(repos, {
       task_id: input.task_id,
       status: input.outcome,
