@@ -200,9 +200,9 @@ export function antigravityWorkspaceConfigured(
   workspace: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  const checkoutRoot = findCheckoutRoot(workspace);
-  if (existsSync(databasePath(resolveRepoRoot(workspace, env)))) return true;
   try {
+    const checkoutRoot = findCheckoutRoot(workspace);
+    if (existsSync(databasePath(resolveRepoRoot(workspace, env)))) return true;
     const hooksPath = join(checkoutRoot, '.agents', 'hooks.json');
     if (existsSync(hooksPath) && hasAntigravityHooks(readFileSync(hooksPath, 'utf8'))) return true;
     const mcpPath = join(checkoutRoot, '.agents', 'mcp_config.json');
