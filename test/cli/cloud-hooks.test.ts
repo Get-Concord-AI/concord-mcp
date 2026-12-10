@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import type { CloudRuntime } from '../../src/cloud/runtime.js';
+import { updateAgentState, type CloudRuntime } from '../../src/cloud/runtime.js';
+import { agentIdForSession } from '../../src/domain/identity.js';
 import {
   decideCloudPreToolUse,
   handleCloudAntigravityPreInvocation,
@@ -297,6 +298,22 @@ describe('cloud hooks', () => {
       const parsed = injectStepsSchema.parse(JSON.parse(result.output));
       expect(parsed.injectSteps).toHaveLength(1);
       expect(parsed.injectSteps[0]?.userMessage).toContain('Cloud greeting!');
+    });
+
+    it('asks for the idle monitor as ephemeral guidance at most once per session', async () => {
+      const runtime = runtimeWith([['POST /v1/messages/drain', () => ok({ messages: [] })]]);
+      const conversationId = 'conv-cloud-nudge';
+      const agentKey = agentIdForSession('antigravity', conversationId);
+      updateAgentState(runtime, agentKey, { agentId: 'a-uuid', machineId: 'm-uuid' });
+      const payload = JSON.stringify({ conversationId, invocationNum: 0 });
+
+      const first = await handleCloudAntigravityPreInvocation(runtime, payload);
+      const second = await handleCloudAntigravityPreInvocation(runtime, payload);
+
+      const firstSteps = injectStepsSchema.parse(JSON.parse(first.output)).injectSteps;
+      expect(firstSteps[0]?.ephemeralMessage).toContain('concord inbox watch');
+      expect(firstSteps[0]?.userMessage).toBeUndefined();
+      expect(injectStepsSchema.parse(JSON.parse(second.output))).toEqual({ injectSteps: [] });
     });
 
     it('continues turn at stop when cloud messages arrived', async () => {

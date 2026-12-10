@@ -38,8 +38,8 @@ describe('antigravityInjectSteps', () => {
     expect(antigravityInjectSteps([], undefined)).toEqual([]);
   });
 
-  it('carries the nudge as a user step', () => {
+  it('carries the nudge as ephemeral guidance, not a user bubble', () => {
     const nudge = `start ${antigravityMonitorCommand('antigravity:abcd1234')}`;
-    expect(antigravityInjectSteps([], nudge)).toEqual([{ userMessage: nudge }]);
+    expect(antigravityInjectSteps([], nudge)).toEqual([{ ephemeralMessage: nudge }]);
   });
 });

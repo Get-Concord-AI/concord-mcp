@@ -6,6 +6,8 @@ import { repoRelative } from '../../cloud/session.js';
 import {
   listClaims,
   listCloudAgents,
+  readAgentState,
+  updateAgentState,
   type CloudClaim,
   type CloudRuntime,
 } from '../../cloud/runtime.js';
@@ -219,7 +221,12 @@ export async function handleCloudAntigravityPreInvocation(
   const agentId = agentIdForSession('antigravity', sessionId);
   try {
     const messages = await drainFromCloud(runtime, agentId, 'antigravity');
-    const nudge = antigravityMonitorNudge(rawJson, agentId, watching(runtime, agentId));
+    const state = readAgentState(runtime, agentId);
+    const nudge =
+      state?.monitorNudgedAt === undefined
+        ? antigravityMonitorNudge(rawJson, agentId, watching(runtime, agentId))
+        : undefined;
+    if (nudge !== undefined) updateAgentState(runtime, agentId, { monitorNudgedAt: Date.now() });
     return { output: JSON.stringify({ injectSteps: antigravityInjectSteps(messages, nudge) }) };
   } catch {
     return { output: JSON.stringify({ injectSteps: [] }) };
