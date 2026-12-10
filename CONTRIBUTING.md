@@ -53,3 +53,19 @@ Full detail lives in [`CLAUDE.md`](./CLAUDE.md). The rules CI blocks on:
 - No typecasts (`as`) except `as const` — narrow with Zod or type guards.
 - No file over 1000 lines; keep changes focused and reviewable.
 - Strict, layered module boundaries; clear naming.
+
+## Documentation translations
+
+`README.<language>.md` is a complete translation of `README.md`. The words
+differ; the structure must not: the same `##` and `###` headings, fenced code
+blocks, images and language links, so a reader of any language finds the same
+sections in the same order.
+
+When `README.md` changes, update every translation and run:
+
+```bash
+pnpm check:readme
+```
+
+CI runs the same check, so drift fails the build instead of leaving a
+translation quietly behind.

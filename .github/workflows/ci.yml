@@ -40,6 +40,9 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
+      - name: README translations
+        run: pnpm check:readme
+
       - name: Typecheck
         run: pnpm typecheck
 
