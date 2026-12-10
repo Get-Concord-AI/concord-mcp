@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -168,5 +168,18 @@ describe('bearerFor', () => {
       'aborted',
     );
     expect(aborted).toBe(true);
+  });
+});
+
+describe('credentials saved with a byte order mark', () => {
+  it('are read instead of looking absent', () => {
+    const env = { HOME: mkdtempSync(join(tmpdir(), 'concord-bom-creds-')) };
+    mkdirSync(join(env.HOME, '.concord'), { recursive: true });
+    writeFileSync(
+      join(env.HOME, '.concord', 'credentials.json'),
+      `\uFEFF${JSON.stringify({ apiUrl: API, apiKey: 'cak_key' })}\n`,
+    );
+
+    expect(readCredentials(env)).toEqual({ apiUrl: API, apiKey: 'cak_key' });
   });
 });
