@@ -7,7 +7,7 @@ import { renderInboxBody, type DeliverableMessage } from './pull-inbox.js';
  * Antigravity wakes an idle session only when one of its background commands
  * completes, so the agent itself must launch Concord's one-shot monitor, and
  * launch a fresh one after each delivery. A SessionStart system message alone
- * is not reliably acted on, so the first model call of every turn asks for the
+ * is not reliably acted on, so the first model call of a turn asks for the
  * monitor while no watcher holds the session's receiver.
  */
 
@@ -44,15 +44,22 @@ export function antigravityMonitorNudge(
   );
 }
 
-/** Delivered messages, then any request to start the monitor, as Antigravity user steps. */
+/** One step Antigravity can inject before a model call. */
+export type AntigravityInjectStep = { userMessage: string } | { ephemeralMessage: string };
+
+/**
+ * Delivered messages as user input, then any monitor request as ephemeral
+ * guidance. Peer messages are the user's business and must be acted on; the
+ * monitor nudge is harness plumbing and must not render as a user bubble.
+ */
 export function antigravityInjectSteps(
   messages: readonly DeliverableMessage[],
   nudge: string | undefined,
-): { userMessage: string }[] {
+): AntigravityInjectStep[] {
   return [
     ...(messages.length === 0
       ? []
       : [{ userMessage: `[concord] Incoming message(s):\n\n${renderInboxBody(messages)}` }]),
-    ...(nudge === undefined ? [] : [{ userMessage: nudge }]),
+    ...(nudge === undefined ? [] : [{ ephemeralMessage: nudge }]),
   ];
 }

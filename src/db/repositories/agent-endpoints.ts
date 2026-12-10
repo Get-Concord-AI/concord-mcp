@@ -32,6 +32,8 @@ export interface AgentEndpointRepository {
     owner?: string,
   ): AgentEndpointRecord | undefined;
   clearReceiver(endpointId: string, owner?: string): AgentEndpointRecord | undefined;
+  /** Record that the session has been asked once to start its idle monitor. */
+  markMonitorNudged(agentId: string, at?: string): void;
   /**
    * Record that `agentId`'s session stopped to wait on its user (`since`), or
    * moved on (`null`). Keeps the first timestamp of an ongoing wait.
@@ -135,6 +137,11 @@ export function createAgentEndpointRepository(db: ConcordDatabase): AgentEndpoin
     deleteAllowanceStmt.run({ agent_id: agentId, session });
     return allowanceRowSchema.parse(raw).granted_at;
   });
+  const markMonitorNudgedStmt = db.prepare(`
+    UPDATE agent_endpoints
+    SET monitor_nudged_at = COALESCE(monitor_nudged_at, @at), updated_at = @at
+    WHERE agent_id = @agent_id
+  `);
   const clearReceiverStmt = db.prepare(`
     UPDATE agent_endpoints
     SET receiver_expires_at = NULL, receiver_owner = NULL, updated_at = @now
@@ -199,6 +206,9 @@ export function createAgentEndpointRepository(db: ConcordDatabase): AgentEndpoin
         now: new Date().toISOString(),
       });
       return get(endpointId);
+    },
+    markMonitorNudged(agentId, at = new Date().toISOString()) {
+      markMonitorNudgedStmt.run({ agent_id: agentId, at });
     },
     clearReceiver(endpointId, owner) {
       if (owner === undefined) {

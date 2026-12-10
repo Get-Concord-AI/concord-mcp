@@ -17,6 +17,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session is told only how many wait for the `agent_id` it named
   ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
 
+### Fixed
+
+- Antigravity global hooks no longer activate in folders that do not use Concord, and the idle-monitor nudge is ephemeral guidance issued at most once per session instead of a repeated user message.
+
 ## [0.29.1] - 2026-12-16
 
 ### Fixed

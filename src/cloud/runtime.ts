@@ -114,6 +114,8 @@ const cacheSchema = cachedAgent.extend({
   machineKey: z.string(),
   /** Until when a running `inbox watch` holds this agent's receiver, in ms. */
   watchingUntil: z.number().optional(),
+  /** When this session was first asked to start its monitor, in ms. */
+  monitorNudgedAt: z.number().optional(),
   /**
    * Token of the monitor that last heartbeated `watchingUntil`. A fallback
    * receiver shares the lease (`receiverOwner`) but never the watching
