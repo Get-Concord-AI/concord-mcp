@@ -62,7 +62,7 @@ live-verified.
 | T3 provider         | Concord path                                           | Delivery                                                                                                                                                       |
 | ------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code         | MCP + `concord-relay` plugin (SDK session)             | MCP registration and busy-turn PostToolUse delivery verified; idle `asyncRewake` wake still unverified under T3                                                |
-| Codex               | `[mcp_servers.concord]` + `[[hooks.*]]` in config.toml | MCP registration and hook-derived identity verified; payload-derived inbox delivery verified on a later prompt; managed-host risk remains inferred — see below |
+| Codex               | `[mcp_servers.concord]` + `[[hooks.*]]` in config.toml | MCP registration and hook-derived identity verified; payload-derived inbox delivery verified on a later prompt; embedded threads use hook delivery — see below |
 | OpenCode            | `opencode.json` MCP + request-metadata identity        | MCP registration verified; still not hosted — agent reads its inbox via `inspect_work`                                                                         |
 | Grok Build          | `~/.grok/config.toml` MCP + hooks                      | Hooks while busy; agent-started monitor for idle                                                                                                               |
 | Kiro                | `~/.kiro` user MCP + hooks                             | Next prompt only — Kiro has no mid-turn hook                                                                                                                   |
@@ -116,69 +116,27 @@ message to the registered Claude agent stayed queued, no new T3 run started,
 and no `concord inbox rewake` process was present. Treat idle Claude wake-up
 under T3 as unproven until a positive observation exists.
 
-**Codex.** T3 Code runs `codex app-server` itself and owns the thread's
-writer — but Concord cannot tell. `codexThreadHostable` only excludes
-sessions running under Conductor (`CONDUCTOR_SESSION_ID`), and T3 Code sets
-no equivalent marker. So the `SessionStart` hook in `~/.codex/config.toml`
-launches Concord's managed host (`concord adapters host-codex`) for T3
-threads too: it resumes the thread through `codex app-server proxy` and can
-start turns in Concord's daemon. Those turns write the same rollout from a
-second process that T3's UI never shows — a competing writer, the same
-hazard Conductor is excluded for.
+**Codex.** T3 Code runs its own `codex app-server`, and sets
+`CODEX_INTERNAL_ORIGINATOR_OVERRIDE`. Concord only launches its managed host
+when there is positive evidence that Codex's terminal started the thread:
+a fresh session with a rollout whose first `session_meta` records
+`originator: codex-tui`, and no conflicting originator override. If the rollout
+has not been written yet, the session was resumed, or its owner is otherwise
+unclear, Concord stays with hook delivery. The explicit `concord adapters codex`
+launcher connects to its own managed app-server and remains supported.
 
-The recommended setup for T3 Codex threads is to disable the managed host
-while keeping hook delivery. Of the three hook entries inside the
-`# >>> concord hooks >>>` fence, only the `SessionStart` one launches the
-host (`concord inbox register`); the `PostToolUse` and `Stop` entries are
-drains — they deliver waiting messages into the turn and start nothing. So
-in `~/.codex/config.toml`, delete only the `SessionStart` entry — the
-`[[hooks.SessionStart]]` and `[[hooks.SessionStart.hooks]]` table headers
-with their `type`/`command` lines — and keep the two drain entries, the
-fence markers, and any `[hooks.state]` tables Codex appended inside the
-fence. Deleting the `[hooks.state]` tables erases your trust decisions for
-unrelated hooks and Codex will re-prompt for them. Do this before starting
-T3 Codex sessions if you can, since only a future `SessionStart` can launch
-a host: one already running for a thread is a detached
-`concord adapters host-codex` process that keeps delivering until you end it
-in Task Manager or `ps`/`kill`. Re-running `concord setup` — or the adapter
-self-heal path when `autoAdapters` is on — writes the full block back, so
-the host opt-out is not permanent unless you avoid those.
-
-One consequence matters, and live validation reproduced it: the hook-derived
-Codex identity is separate from any explicit `agent_id` the model chooses. In
-the live T3 run, `start_work` with explicit `codex:t3-live-project` succeeded
-through MCP, while the hooks independently registered `codex:<hash>`; messages
-to the explicit id stayed queued even during a busy turn, while a message to
-the payload-derived id was delivered and read on the next prompt.
-
-With the `SessionStart` entry removed, the model never learns that hook-derived
-id — and it cannot fall back on session-derived identity either, because Codex
-spawns its MCP servers with a scrubbed environment and passes the session id
-only to hook payloads. So treat an explicit `agent_id` as required, not
-optional: choose a unique id per thread and pass it on every workflow call.
-That explicit id is what gives the thread stable task ownership, but it is not
-the inbox the Codex drain hooks empty. Send operational messages to the
-payload-derived id when that is the identity the hooks registered, or read an
-explicit-id inbox with `inspect_work` using the same id. Once the thread has
-made its first tool call, peers can find its `codex:<hash>` id with
-`concord who` or `inspect_work`; until then, target the explicit id and
-expect pull-only delivery. Never reuse one explicit id across threads: two
-threads sharing an id claim as each other.
-Keeping the two drain entries is therefore worth it even though part of the
-delivery becomes pull-based — and removing them as well takes the thread
-fully down to `inspect_work`-only: nothing is pushed into a busy turn at all.
+Keep all three Concord hooks in `~/.codex/config.toml`. The `SessionStart` hook
+registers the session and tells the model its Concord identity; `PostToolUse`
+and `Stop` deliver waiting messages into the active turn. No manual config
+changes are needed for T3 Code. Use the identity reported by SessionStart for
+workflow calls and message delivery; explicit unrelated ids are pull-only.
 
 ## Caveats
 
-- **Codex competing writer.** Concord's managed host attaches to T3 Code Codex
-  threads — T3 sets no embedding-host marker, so `codexThreadHostable` treats
-  them as hostable — and can start turns in its own daemon that T3's UI never
-  shows, writing the same rollout. The recommended setup removes only the
-  `SessionStart` hook entry from `config.toml` — keeping the drain entries,
-  the marker lines, and any `[hooks.state]` trust tables Codex wrote inside
-  the fence — **and** killing any `host-codex` process already running for
-  the thread; `concord setup` writes the block back — see
-  [Message delivery](#message-delivery).
+- **Codex idle delivery.** Embedded or ambiguous threads use hook delivery,
+  not Concord's managed host. An idle thread receives messages when it next runs
+  a hook or checks its inbox. Hosts already running from older releases are
+  not automatically stopped by this change.
 - **Managed provider runtimes.** T3 Code's "Connect with ChatGPT" Codex
   instance and managed Antigravity use T3-managed config directories, not
   `~/.codex` or `~/.gemini/config`. Concord's registrations do not reach them.

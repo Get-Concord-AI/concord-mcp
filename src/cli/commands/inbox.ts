@@ -488,7 +488,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         if (
           options.provider === 'codex' &&
           threadId !== undefined &&
-          codexThreadHostable(process.env) &&
+          codexThreadHostable(process.env, threadId, hookPayload) &&
           !watching(access.runtime, agentId)
         ) {
           launchCodexAdapterHost(access.runtime.repoRoot, agentId, threadId);
@@ -515,7 +515,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (
         options.provider === 'codex' &&
         threadId !== undefined &&
-        codexThreadHostable(process.env) &&
+        codexThreadHostable(process.env, threadId, hookPayload) &&
         !alreadyHosted
       ) {
         launchCodexAdapterHost(context.repoRoot, agentId, threadId);

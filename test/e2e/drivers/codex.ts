@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 
 import { codexConfig, hookCommands, type McpServerSpec } from '../support/installed.js';
@@ -78,6 +80,15 @@ export class CodexSession extends HarnessSession {
 
   async start(): Promise<void> {
     this.sandbox.setCodexAppServer(this.mode);
+    const date = join(this.sandbox.home, '.codex', 'sessions', '2026', '01', '01');
+    mkdirSync(date, { recursive: true });
+    writeFileSync(
+      join(date, `rollout-2026-01-01T00-00-00-${this.sessionId}.jsonl`),
+      JSON.stringify({
+        type: 'session_meta',
+        payload: { id: this.sessionId, originator: 'codex-tui' },
+      }) + '\n',
+    );
     const results = await this.runHooks(
       hookCommands(codexConfig(this.sandbox.home).hooks, 'SessionStart'),
       this.payload('SessionStart', { source: 'startup' }),

@@ -321,9 +321,9 @@ export function registerAdaptersCommand(program: Command): void {
     .requiredOption('--agent <id>')
     .requiredOption('--thread <id>')
     .action(async (options) => {
-      if (!codexThreadHostable(process.env)) {
+      if (!codexThreadHostable(process.env, options.thread)) {
         throw new Error(
-          'This Codex thread runs in another app (Conductor), whose own app-server owns it. ' +
+          'Concord cannot establish terminal ownership of this Codex thread. ' +
             'Concord delivers to it through its hooks instead; no host is needed.',
         );
       }
