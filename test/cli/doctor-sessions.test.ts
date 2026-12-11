@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import * as liveIdentity from '../../src/cli/live-identity.js';
 
 import { observeInboxHook } from '../../src/cli/commands/inbox-hook.js';
 import { registerPullEndpoint, heartbeatReceiver } from '../../src/cli/commands/inbox.js';
@@ -103,6 +105,26 @@ describe('doctor session health', () => {
     }
   });
 
+  it('follows the live session after a resume', () => {
+    const home = mkdtempSync(join(tmpdir(), 'doctor-live-'));
+    const env = { HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'old-session' };
+    const db = openDatabase(':memory:');
+    try {
+      const repos = createRepositories(db);
+      const live = vi
+        .spyOn(liveIdentity, 'resolveLiveAgent')
+        .mockReturnValue({ agentId: 'claude-code:resumed', drifted: true });
+      repos.agents.upsert({ agentId: 'claude-code:resumed', kind: 'claude-code' });
+      const lines = localSessionLines(repos, env, Date.now(), home).join('\n');
+      expect(live).toHaveBeenCalledOnce();
+      expect(lines).toContain('registered   yes    claude-code:resumed');
+    } finally {
+      vi.restoreAllMocks();
+      db.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('reuses one signal file across waiters that die without cleaning up', () => {
     const dir = mkdtempSync(join(tmpdir(), 'doctor-waiters-'));
     try {
@@ -143,14 +165,11 @@ describe('doctor session health', () => {
       PATH: '',
       CONCORD_AGENT_ID: 'test:hook',
     };
-    try {
-      mkdirSync(join(dir, '.concord'));
-      writeFileSync(join(dir, '.concord', 'concord.db'), 'not a database');
-      await observeInboxHook('{}', { provider: 'claude-code' }, env, dir);
-      expect(await runDoctor(dir, env)).toContain('24h): 1; last error: Database error');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    mkdirSync(join(dir, '.concord'));
+    writeFileSync(join(dir, '.concord', 'concord.db'), 'not a database');
+    await observeInboxHook('{}', { provider: 'claude-code' }, env, dir);
+    expect(await runDoctor(dir, env)).toContain('24h): 1; last error: Database error');
+    // Not removed: Windows cannot delete a database whose failed open still holds it.
   });
 
   it('counts recent failures without retaining the raw error', () => {

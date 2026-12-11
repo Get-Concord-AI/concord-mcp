@@ -107,7 +107,12 @@ export async function buildDoctorReport(
     }
   }
 
-  lines.push('', ...localSessionLines(ctx.repos, env), '', hookFailureSummary(env));
+  lines.push(
+    '',
+    ...localSessionLines(ctx.repos, env, Date.now(), ctx.repoRoot),
+    '',
+    hookFailureSummary(env),
+  );
   return `${lines.join('\n')}\n\n${renderAdapterReport(adapters)}`;
 }
 

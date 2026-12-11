@@ -1,4 +1,5 @@
 import { resolveIdentity } from '../../domain/identity.js';
+import { resolveLiveAgent } from '../live-identity.js';
 import { receiverActive } from '../../domain/delivery.js';
 import { isPresent } from '../../domain/presence.js';
 import { CLAIMED_STATUSES } from '../../domain/overlap.js';
@@ -33,26 +34,26 @@ function versionLine(agentId: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function sessionLines(
+  currentAgentId: string | undefined,
   env: NodeJS.ProcessEnv,
   sessions: readonly SessionHealth[],
   now: number,
 ): string[] {
-  const identity = resolveIdentity(env);
-  if (identity !== undefined) {
-    const session = sessions.find((entry) => entry.agentId === identity.agentId);
+  if (currentAgentId !== undefined) {
+    const session = sessions.find((entry) => entry.agentId === currentAgentId);
     const lastSeen = session?.lastSeen;
     return [
       'This session',
       lastSeen === undefined
         ? `  registered   no     ${NO_REGISTRATION}`
-        : `  registered   yes    ${identity.agentId}, seen ${String(Math.max(0, Math.floor((now - Date.parse(lastSeen)) / 1000)))}s ago`,
+        : `  registered   yes    ${currentAgentId}, seen ${String(Math.max(0, Math.floor((now - Date.parse(lastSeen)) / 1000)))}s ago`,
       session !== undefined && session.claims === undefined
         ? '  claimed      unknown; retry doctor when connected'
         : session?.claims?.length
           ? `  claimed      yes    ${session.claims.join(', ')}`
           : `  claimed      no     ${NO_CLAIM}`,
       session?.wakeable ? '  wakeable     yes' : `  wakeable     no     ${NO_WAKE}`,
-      `  version      ${versionLine(identity.agentId, env)}`,
+      `  version      ${versionLine(currentAgentId, env)}`,
     ];
   }
   return [
@@ -66,15 +67,27 @@ export function sessionLines(
   ];
 }
 
+/** The session running doctor, following a `/resume` or `/clear` the environment predates. */
+function currentAgent(
+  repos: Repositories | undefined,
+  env: NodeJS.ProcessEnv,
+  repoRoot: string | undefined,
+): string | undefined {
+  const own = resolveIdentity(env)?.agentId;
+  if (own === undefined || repos === undefined || repoRoot === undefined) return own;
+  return resolveLiveAgent(repos, undefined, env, repoRoot).agentId;
+}
+
 export function localSessionLines(
   repos: Repositories | undefined,
   env: NodeJS.ProcessEnv,
   now = Date.now(),
+  repoRoot?: string,
 ): string[] {
-  const identity = resolveIdentity(env);
+  const current = currentAgent(repos, env, repoRoot);
   const tasks = repos?.tasks.list() ?? [];
   const sessions = (repos?.agents.list() ?? [])
-    .filter((agent) => identity?.agentId === agent.agentId || isPresent(agent, now))
+    .filter((agent) => current === agent.agentId || isPresent(agent, now))
     .map((agent) => ({
       agentId: agent.agentId,
       lastSeen: agent.lastSeen,
@@ -85,5 +98,5 @@ export function localSessionLines(
         receiverActive(repos?.agentEndpoints.getByAgent(agent.agentId), now) ||
         waiterActive(agent.agentId, defaultWaiterDir(env), now),
     }));
-  return sessionLines(env, sessions, now);
+  return sessionLines(current, env, sessions, now);
 }

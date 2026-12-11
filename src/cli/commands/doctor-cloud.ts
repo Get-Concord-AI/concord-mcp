@@ -199,7 +199,7 @@ async function agentLines(
           : `Agent ids: shared by several agents, so messages to them cannot be delivered: ${duplicates
               .map(([agentKey, count]) => `${agentKey} (${String(count)})`)
               .join(', ')}`,
-        ...sessionLines(env, sessions, now),
+        ...sessionLines(ownId, env, sessions, now),
         ...(tasks === undefined
           ? ['  Task claims could not be checked; retry doctor when connected.']
           : []),
