@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path';
 
 import { upsertBlock } from './block.js';
+import { installWarpRules } from './warp-config.js';
 import {
   ANTIGRAVITY_INSTRUCTIONS,
   ANTIGRAVITY_RULE_HEADER,
@@ -73,5 +74,7 @@ export function installConcord(repoRoot: string): string[] {
     : clineRulesIsDir && !existsSync(join(repoRoot, '.cline', 'rules'))
       ? { relPath: CLINE_RULES_LEGACY_TARGET, instructions: CLINE_INSTRUCTIONS }
       : { relPath: CLINE_RULES_TARGET, instructions: CLINE_INSTRUCTIONS };
-  return [...TARGETS, clineRulesTarget].map((target) => writeTarget(repoRoot, target));
+  const written = [...TARGETS, clineRulesTarget].map((target) => writeTarget(repoRoot, target));
+  const warpRules = installWarpRules(repoRoot);
+  return warpRules === undefined ? written : [...written, warpRules];
 }
