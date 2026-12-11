@@ -238,16 +238,20 @@ export function detectStaleClaims(
 /**
  * Build the presence roster from registered agents: live agents first, then by
  * most-recently-seen. This is the "who is here and what are they doing" view
- * that other agents read before or while working. Away and archived agents are omitted
- * — they stay registered forever, they just no longer appear here.
+ * that other agents read before or while working. Older agents are omitted — they
+ * stay registered forever, they just no longer appear here.
  */
 export function buildRoster(
   agents: readonly AgentRecord[],
   now: number,
-  thresholds: PresenceThresholds = DEFAULT_PRESENCE_THRESHOLDS,
+  reachable: ReadonlySet<string> = NONE,
 ): PresenceEntry[] {
-  return presentAgents(agents, now, thresholds)
-    .map((agent) => presenceEntryOf(agent, now, thresholds))
+  return presentAgents(agents, now, reachable)
+    .map((agent) => {
+      const entry = presenceEntryOf(agent, now);
+      // Listed only because something can still wake it: it is idle, not gone.
+      return isPresent(agent, now) ? entry : { ...entry, liveness: 'idle' as const };
+    })
     .sort((a, b) => {
       const byLiveness = LIVENESS_ORDER[a.liveness] - LIVENESS_ORDER[b.liveness];
       if (byLiveness !== 0) {
@@ -257,12 +261,19 @@ export function buildRoster(
     });
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The agents to list by default: those seen recently, and those something can
+ * still wake. A Codex session hosted while idle does nothing that counts as
+ * being seen, yet a message reaches it.
+ */
 export function presentAgents(
   agents: readonly AgentRecord[],
   now: number,
-  thresholds: PresenceThresholds = DEFAULT_PRESENCE_THRESHOLDS,
+  reachable: ReadonlySet<string> = NONE,
 ): AgentRecord[] {
-  return agents.filter((agent) => isPresent(agent, now, thresholds));
+  return agents.filter((agent) => isPresent(agent, now) || reachable.has(agent.agentId));
 }
 
 const cursorSchema = z.tuple([z.string(), z.string()]);
@@ -287,11 +298,13 @@ export function archivedPage(
   agents: readonly AgentRecord[],
   now: number,
   options: ArchivedOptions,
+  reachable: ReadonlySet<string> = NONE,
 ) {
   // Timestamp plus unique ID gives a stable position even if the previous
   // page's final agent has since returned to the present roster.
   const key = (agent: AgentRecord) => JSON.stringify([agent.lastSeen, agent.agentId]);
-  const older = agents.filter((agent) => !isPresent(agent, now));
+  const present = new Set(presentAgents(agents, now, reachable));
+  const older = agents.filter((agent) => !present.has(agent));
   const boundary = options.cursor === undefined ? undefined : decodeCursor(options.cursor);
   const ordered = older
     .filter((agent) => boundary === undefined || key(agent) < boundary)

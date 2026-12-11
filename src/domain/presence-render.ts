@@ -37,9 +37,10 @@ export function whoLines(
   agents: readonly AgentRecord[],
   now: number,
   options: ArchivedOptions,
+  reachable?: ReadonlySet<string>,
 ): string[] {
   if (options.archived === true) {
-    const page = archivedPage(agents, now, options);
+    const page = archivedPage(agents, now, options, reachable);
     return [
       'Older agents',
       ...renderRosterLines(page.presence),
@@ -47,7 +48,7 @@ export function whoLines(
       page.nextCursor === null ? 'End of pages.' : `Next cursor: ${page.nextCursor}`,
     ];
   }
-  const roster = buildRoster(agents, now);
+  const roster = buildRoster(agents, now, reachable);
   return [
     "Who's here",
     ...renderRosterLines(roster),

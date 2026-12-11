@@ -1,4 +1,5 @@
 import type { Repositories } from '../db/index.js';
+import { reachableAgents } from '../domain/delivery.js';
 import { archivedPage } from '../domain/presence.js';
 import type { InspectWorkInput } from '../domain/schemas.js';
 import { handleGetTaskContext, type TaskContextResult } from './get-task-context.js';
@@ -56,12 +57,15 @@ export function handleInspectWork(
     ) {
       throw new Error('agents=older cannot be combined with other inspection scopes.');
     }
+    const now = Date.now();
     return {
       scope: 'archived',
-      ...archivedPage(repos.agents.list(), Date.now(), {
-        limit: input.limit,
-        cursor: input.cursor,
-      }),
+      ...archivedPage(
+        repos.agents.list(),
+        now,
+        { limit: input.limit, cursor: input.cursor },
+        reachableAgents(repos.agentEndpoints.list(), now),
+      ),
     };
   }
   if (input.include_superseded !== undefined && input.task_id === undefined) {

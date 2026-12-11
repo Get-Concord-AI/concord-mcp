@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Command } from '@commander-js/extra-typings';
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { Repositories } from '../../db/index.js';
 import { linkedMachine } from '../../cloud/target.js';
 import {
@@ -18,7 +19,6 @@ import {
 import { receiverActive } from '../../domain/delivery.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { sessionKey } from '../../domain/receipts.js';
-import { buildRoster } from '../../domain/presence.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import type { TelemetryRecorder } from '../../telemetry/events.js';
 import { sessionStartIdentity } from '../agent-identity.js';
@@ -165,9 +165,7 @@ export function handleSessionStart(
   // messages it early gets its message queued rather than rejected.
   registerPullEndpoint(repos, agentId, identity.kind);
 
-  const others = buildRoster(repos.agents.list(), Date.now()).filter(
-    (entry) => entry.agentId !== agentId,
-  );
+  const others = presentRoster(repos).filter((entry) => entry.agentId !== agentId);
   return { agentId, message: sessionStartMessage(agentId, others) };
 }
 
@@ -213,9 +211,7 @@ export function handleAntigravitySessionStart(
   ensureAgentRegistered(repos, identity, workspace);
   registerPullEndpoint(repos, agentId, 'antigravity');
 
-  const others = buildRoster(repos.agents.list(), Date.now()).filter(
-    (entry) => entry.agentId !== agentId,
-  );
+  const others = presentRoster(repos).filter((entry) => entry.agentId !== agentId);
   const msg = antigravitySessionStartMessage(agentId, others);
   return {
     agentId,

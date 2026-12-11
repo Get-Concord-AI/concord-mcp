@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import type { Repositories, TaskRecord, TaskStatus } from '../db/index.js';
 import { effectiveEndpointCapabilities } from '../domain/delivery.js';
 import { detectOverlaps } from '../domain/overlap.js';
-import { endpointPromptable } from '../domain/delivery.js';
+import { endpointPromptable, reachableAgents } from '../domain/delivery.js';
 import { renderRosterLines } from '../domain/presence-render.js';
 import {
   buildRoster,
@@ -96,9 +96,11 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
   // rows out of the hot path so long-lived workspaces do not pay to parse them.
   const tasks = repos.tasks.listByStatuses(STATUS_VIEW_STATUSES);
   const agents = repos.agents.list();
-  const present = presentAgents(agents, now);
+  const endpoints = repos.agentEndpoints.list();
+  const reachable = reachableAgents(endpoints, now);
+  const present = presentAgents(agents, now, reachable);
   const endpointsByAgent = new Map(
-    repos.agentEndpoints.list().map((endpoint) => [endpoint.agentId, endpoint] as const),
+    endpoints.map((endpoint) => [endpoint.agentId, endpoint] as const),
   );
   const activeStatuses = new Set<TaskStatus>(ACTIVE_STATUSES);
   const active = tasks.filter((task) => activeStatuses.has(task.status));
@@ -186,7 +188,7 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
     overlaps,
     reviewReady,
     openQuestions,
-    presence: buildRoster(present, now),
+    presence: buildRoster(present, now, reachable),
     olderAgentCount: agents.length - present.length,
     staleClaims: detectStaleClaims(active, agents, now, undefined, assignmentTimes),
     communications: present.map((agent) => {

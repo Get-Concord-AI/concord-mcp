@@ -88,6 +88,41 @@ describe('handleGetWorkState', () => {
     });
   });
 
+  it('keeps an agent that can still be woken, however long it has been idle', () => {
+    const now = Date.now();
+    repos.agents.upsert(
+      { agentId: 'codex:idle', kind: 'codex' },
+      new Date(now - 48 * 3600_000).toISOString(),
+    );
+    const host = (expiresAt: string) =>
+      repos.agentEndpoints.upsert({
+        endpointId: 'host',
+        agentId: 'codex:idle',
+        provider: 'codex',
+        transport: 'local-ipc',
+        capabilities: ['local-ipc', 'inject', 'idle'],
+        address: 'unused',
+        credentialHash: 'unused',
+        expiresAt,
+      });
+
+    host(new Date(now + 60_000).toISOString());
+    const awake = handleGetWorkState(repos);
+    expect(awake.presence).toMatchObject([{ agentId: 'codex:idle', liveness: 'idle' }]);
+    expect(awake.communications).toMatchObject([{ agentId: 'codex:idle', promptable: true }]);
+    expect(awake.olderAgentCount).toBe(0);
+    expect(handleInspectWork(repos, { agents: 'older' })).toMatchObject({ presence: [] });
+
+    host(new Date(now - 1000).toISOString());
+    const gone = handleGetWorkState(repos);
+    expect(gone.presence).toEqual([]);
+    expect(gone.communications).toEqual([]);
+    expect(gone.olderAgentCount).toBe(1);
+    expect(handleInspectWork(repos, { agents: 'older' })).toMatchObject({
+      presence: [{ agentId: 'codex:idle' }],
+    });
+  });
+
   it('reports active claims and overlaps recomputed live (no shelling out needed)', () => {
     handleClaimWork(repos, {
       task_id: 'TASK-1',

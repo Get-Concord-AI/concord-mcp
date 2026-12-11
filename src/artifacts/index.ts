@@ -2,10 +2,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { HandoffRecord, Repositories, ReviewRecord, TaskRecord } from '../db/index.js';
-import { buildRoster } from '../domain/presence.js';
 import { renderEventsJsonl } from './events-jsonl.js';
 import { renderHandoffMarkdown } from './handoff-md.js';
 import { renderReviewPacketMarkdown } from './review-packet-md.js';
+import { presentRoster } from './roster.js';
 import { renderWorkStateJson } from './work-state-json.js';
 
 export { renderEventsJsonl } from './events-jsonl.js';
@@ -66,7 +66,7 @@ export function writeArtifacts(
 ): void {
   mkdirSync(concordDirPath, { recursive: true });
   const tasks = repos.tasks.list();
-  const roster = buildRoster(repos.agents.list(), Date.parse(generatedAt));
+  const roster = presentRoster(repos, Date.parse(generatedAt));
 
   writeFileSync(
     join(concordDirPath, 'WORK_STATE.json'),

@@ -1,5 +1,6 @@
 import type { Command } from '@commander-js/extra-typings';
 
+import { reachableAgents } from '../../domain/delivery.js';
 import { whoLines } from '../../domain/presence-render.js';
 import type { ArchivedOptions } from '../../domain/presence.js';
 import { openContext } from '../context.js';
@@ -16,7 +17,12 @@ export function runWho(
 
   return [
     `Workspace: ${context.workspaceId} (${context.repoRoot})`,
-    ...whoLines(context.repos.agents.list(), now, options),
+    ...whoLines(
+      context.repos.agents.list(),
+      now,
+      options,
+      reachableAgents(context.repos.agentEndpoints.list(), now),
+    ),
   ].join('\n');
 }
 

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
 import { resolveIdentity, type AgentIdentity } from '../../domain/identity.js';
-import { buildRoster } from '../../domain/presence.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { cloudRoster } from './cloud-hooks.js';
 import { cloudAccess, registerInCloud, HOOK_TIMEOUT_MS } from './cloud-inbox.js';
@@ -82,9 +82,7 @@ export function handleLocalVibeHook(
       observeHookEvent(repos, identity.agentId, rawJson);
       return vibeSessionStartOutput(
         identity.agentId,
-        buildRoster(repos.agents.list(), Date.now()).filter(
-          (peer) => peer.agentId !== identity.agentId,
-        ),
+        presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
       );
     case 'vibe-session-end':
       // Read evidence and unread requeue first, then release the endpoint:
