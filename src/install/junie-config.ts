@@ -6,6 +6,7 @@ import {
   agentKindEnv,
   hasMcpServer,
   isConcordServerOwned,
+  junieServerCommand,
   removeMcpServer,
   upsertMcpServer,
 } from './mcp-config.js';
@@ -46,16 +47,14 @@ export function junieMcpInstalled(env: NodeJS.ProcessEnv): boolean {
 
 export function installJunieMcpConfig(env: NodeJS.ProcessEnv): void {
   const mcpPath = junieMcpPath(env);
-  if (existsSync(mcpPath)) {
-    const existing = readFileSync(mcpPath, 'utf8');
-    if (!hasMcpServer(existing)) {
-      mkdirSync(dirname(mcpPath), { recursive: true });
-      writeFileSync(mcpPath, upsertMcpServer(existing, undefined, junieMcpEnv()));
-    }
-  } else {
-    mkdirSync(dirname(mcpPath), { recursive: true });
-    writeFileSync(mcpPath, upsertMcpServer(undefined, undefined, junieMcpEnv()));
-  }
+  const existing = existsSync(mcpPath) ? readFileSync(mcpPath, 'utf8') : undefined;
+  if (existing !== undefined && hasMcpServer(existing) && !isConcordServerOwned(existing)) return;
+
+  const updated = upsertMcpServer(existing, undefined, junieMcpEnv(), junieServerCommand());
+  if (updated === existing) return;
+
+  mkdirSync(dirname(mcpPath), { recursive: true });
+  writeFileSync(mcpPath, updated);
 }
 
 export function uninstallJunieMcpConfig(env: NodeJS.ProcessEnv): void {

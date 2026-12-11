@@ -15,6 +15,7 @@ import {
   upsertMcpServer,
   hasGrokMcpServer,
   hasUserGrokMcpServer,
+  junieServerCommand,
   removeGrokMcpServer,
 } from '../../src/install/mcp-config.js';
 
@@ -128,6 +129,63 @@ describe('installMcpConfigs', () => {
       .parse(JSON.parse(readFileSync(join(root, '.gemini', 'settings.json'), 'utf8')));
     expect(gemini.tools.shell.backgroundCompletionBehavior).toBe('inject');
     expect(gemini.experimental.modelSteering).toBe(true);
+  });
+
+  it('writes the command Junie can spawn into the Junie project config', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-mcp-config-'));
+
+    installMcpConfigs(root);
+
+    const entry = z
+      .object({
+        mcpServers: z.object({
+          concord: z.object({
+            command: z.string(),
+            env: z.object({ CONCORD_AGENT_KIND: z.string() }),
+          }),
+        }),
+      })
+      .parse(JSON.parse(readFileSync(join(root, '.junie', 'mcp', 'mcp.json'), 'utf8')))
+      .mcpServers.concord;
+    expect(entry.command).toBe(junieServerCommand());
+    expect(entry.env.CONCORD_AGENT_KIND).toBe('junie');
+  });
+
+  it('refreshes a Concord-owned Junie project entry with the current command', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-mcp-config-'));
+    const mcpDir = join(root, '.junie', 'mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    writeFileSync(
+      join(mcpDir, 'mcp.json'),
+      `${JSON.stringify(
+        {
+          mcpServers: {
+            concord: {
+              command: CONCORD_SERVER_COMMAND,
+              env: { CONCORD_REPO_ROOT: root, CONCORD_AGENT_KIND: 'junie' },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    installMcpConfigs(root);
+
+    const entry = z
+      .object({
+        mcpServers: z.object({
+          concord: z.object({
+            command: z.string(),
+            env: z.object({ CONCORD_REPO_ROOT: z.string(), CONCORD_AGENT_KIND: z.string() }),
+          }),
+        }),
+      })
+      .parse(JSON.parse(readFileSync(join(mcpDir, 'mcp.json'), 'utf8'))).mcpServers.concord;
+    expect(entry.command).toBe(junieServerCommand());
+    expect(entry.env.CONCORD_REPO_ROOT).toBe(root);
+    expect(entry.env.CONCORD_AGENT_KIND).toBe('junie');
   });
 
   it('preserves an existing custom user-owned concord server in .agents/mcp_config.json', () => {
