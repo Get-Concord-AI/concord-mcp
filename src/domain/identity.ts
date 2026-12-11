@@ -332,5 +332,11 @@ export function resolveActorId(
         '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
     );
   }
+  if (kind === 'warp') {
+    throw new Error(
+      'Warp does not tell Concord which conversation you are. Pass the same agent_id, such as ' +
+        '"warp:<short name>", on every Concord workflow call in this conversation, and kind: "warp" to start_work.',
+    );
+  }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);
 }

@@ -60,7 +60,7 @@ import {
   isGrokConcordServerOwned,
 } from './mcp-config.js';
 import { vibeHome } from './vibe-config.js';
-import { warpDetected, warpUserMcpPaths } from './warp-config.js';
+import { warpDetected, warpGlobalModePaths, warpUserMcpPaths } from './warp-config.js';
 
 /** What turning global mode on or off changed, and what it could not. */
 export interface GlobalModeReport {
@@ -271,7 +271,8 @@ const USER_FILES: readonly UserFile[] = [
   {
     isDetected: (env) => warpDetected(env, executablePath('warp', env), process.platform),
     registration: { id: 'warp', present: hasMcpServer, owned: isConcordServerOwned },
-    paths: (env) => warpUserMcpPaths(env, process.platform),
+    paths: (env) => warpGlobalModePaths(env, process.platform),
+    installPaths: (env) => warpUserMcpPaths(env, process.platform),
     install: (existing) => upsertMcpServer(existing, undefined, agentKindEnv('warp')),
     uninstall: removeMcpServer,
   },
@@ -318,6 +319,9 @@ function applyFile(
   if (enable && file.supported !== undefined && !file.supported(env)) return;
   const { registration } = file;
   const targets = enable ? (file.installPaths?.(env) ?? paths) : paths;
+  // One registration can cover several files. Dropping it after the first
+  // removal makes mayChange skip the rest, so a later file keeps Concord.
+  let dropRegistration = false;
   for (const path of targets) {
     try {
       const exists = existsSync(path);
@@ -338,7 +342,7 @@ function applyFile(
       }
       if (registration !== undefined) {
         if (enable) owned.add(registration.id);
-        else owned.delete(registration.id);
+        else dropRegistration = true;
       }
     } catch (error) {
       // A parse error already names the file it could not change.
@@ -349,6 +353,7 @@ function applyFile(
       );
     }
   }
+  if (!enable && dropRegistration && registration !== undefined) owned.delete(registration.id);
 }
 
 /** Claude Code's user-scope registration, through its CLI; an existing one is the user's unless owned. */
