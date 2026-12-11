@@ -130,6 +130,22 @@ and `Stop` deliver waiting messages into the active turn. No manual config
 changes are needed for T3 Code. Use the identity reported by SessionStart for
 workflow calls and message delivery; explicit unrelated ids are pull-only.
 
+### Closed Claude threads
+
+T3 Code closes a Claude session a few minutes after it goes idle, and opens it
+again for the thread's next message. On a machine linked to Concord Cloud, a
+message from another agent does that too: if the message is still undelivered
+after a few seconds, the sender's Concord asks T3 to send the thread a short
+fixed notice, which T3 marks as not typed by you. The agent's message is never
+in that notice; it arrives through the hooks like any other.
+
+- **Left alone:** threads you have archived, settled or snoozed.
+- **Limits:** once a minute and six times an hour for each session. A thank-you
+  reply wakes nobody.
+- **Same machine only:** a message sent from another machine or a chat app waits
+  until the thread is next used.
+- **Turning it off:** set `"wakeSessions": false` in `~/.concord/config.json`.
+
 ## Caveats
 
 - **Codex idle delivery.** A thread in T3 Code's own app-server uses hook
