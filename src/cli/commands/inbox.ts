@@ -26,7 +26,7 @@ import { resolveAgentId, resolveInboxOwner } from '../agent-identity.js';
 import { monitorInstanceId, resolveLiveAgent } from '../live-identity.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { launchDetachedConcord } from '../detached-host.js';
-import { codexThreadHostable, startsCodexThread } from '../embedding-host.js';
+import { codexThreadHostable } from '../embedding-host.js';
 import { observeInboxHook, payloadPinnedEnv, workspaceExists } from './inbox-hook.js';
 import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
 import {
@@ -391,12 +391,7 @@ export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): Record<str
   };
 }
 
-function launchCodexAdapterHost(
-  repoRoot: string,
-  agentId: string,
-  threadId: string,
-  freshStart: boolean,
-): void {
+function launchCodexAdapterHost(repoRoot: string, agentId: string, threadId: string): void {
   launchDetachedConcord(repoRoot, [
     'adapters',
     'host-codex',
@@ -404,7 +399,6 @@ function launchCodexAdapterHost(
     agentId,
     '--thread',
     threadId,
-    ...(freshStart ? ['--from-startup'] : []),
   ]);
 }
 
@@ -477,8 +471,6 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         return;
       }
       const hookPayload = options.fromHook === true ? (readHookPayload() ?? '') : undefined;
-      const hook = hookPayload === undefined ? undefined : parseObservedHook(hookPayload);
-      const freshStart = startsCodexThread(hook);
       const agentId = resolveAgentId(options.agent, process.env, {
         kind: options.provider,
         ...(hookPayload === undefined ? {} : { hookPayload }),
@@ -496,10 +488,10 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         if (
           options.provider === 'codex' &&
           threadId !== undefined &&
-          codexThreadHostable(process.env, threadId, freshStart) &&
+          codexThreadHostable(process.env) &&
           !watching(access.runtime, agentId)
         ) {
-          launchCodexAdapterHost(access.runtime.repoRoot, agentId, threadId, freshStart);
+          launchCodexAdapterHost(access.runtime.repoRoot, agentId, threadId);
         }
         process.stdout.write(registeredLine(agentId, options.provider));
         return;
@@ -523,10 +515,10 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (
         options.provider === 'codex' &&
         threadId !== undefined &&
-        codexThreadHostable(process.env, threadId, freshStart) &&
+        codexThreadHostable(process.env) &&
         !alreadyHosted
       ) {
-        launchCodexAdapterHost(context.repoRoot, agentId, threadId, freshStart);
+        launchCodexAdapterHost(context.repoRoot, agentId, threadId);
       }
       // Name the id. Clients whose session Concord can read resolve it on every
       // tool call; clients that scrub their environment (Codex) cannot, and for

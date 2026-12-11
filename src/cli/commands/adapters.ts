@@ -320,11 +320,10 @@ export function registerAdaptersCommand(program: Command): void {
     .command('host-codex', { hidden: true })
     .requiredOption('--agent <id>')
     .requiredOption('--thread <id>')
-    .option('--from-startup', 'Started by a fresh SessionStart hook')
     .action(async (options) => {
-      if (!codexThreadHostable(process.env, options.thread, options.fromStartup === true)) {
+      if (!codexThreadHostable(process.env)) {
         throw new Error(
-          'Concord cannot establish terminal ownership of this Codex thread. ' +
+          'This Codex thread runs in another app (Conductor), whose own app-server owns it. ' +
             'Concord delivers to it through its hooks instead; no host is needed.',
         );
       }

@@ -59,16 +59,16 @@ inferred from each harness's own documentation. Check `concord status` inside
 a thread before relying on a given provider; do not treat an unmarked row as
 live-verified.
 
-| T3 provider         | Concord path                                           | Delivery                                                                                                                                                       |
-| ------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code         | MCP + `concord-relay` plugin (SDK session)             | MCP registration and busy-turn PostToolUse delivery verified; idle `asyncRewake` wake still unverified under T3                                                |
-| Codex               | `[mcp_servers.concord]` + `[[hooks.*]]` in config.toml | MCP registration and hook-derived identity verified; payload-derived inbox delivery verified on a later prompt; embedded threads use hook delivery — see below |
-| OpenCode            | `opencode.json` MCP + request-metadata identity        | MCP registration verified; still not hosted — agent reads its inbox via `inspect_work`                                                                         |
-| Grok Build          | `~/.grok/config.toml` MCP + hooks                      | Hooks while busy; agent-started monitor for idle                                                                                                               |
-| Kiro                | `~/.kiro` user MCP + hooks                             | Next prompt only — Kiro has no mid-turn hook                                                                                                                   |
-| Cursor              | `~/.cursor/mcp.json` MCP                               | Unverified — T3 drives `cursor-agent`, not the `cursor` binary                                                                                                 |
-| Antigravity (`agy`) | `.agents/mcp_config.json` + `~/.gemini/config`         | Unverified under T3 — T3 uses its own Antigravity sign-in/profile, so local `agy` authentication is not evidence of T3 access                                  |
-| ACP agents          | Agent-dependent                                        | Unverified per agent — see below                                                                                                                               |
+| T3 provider         | Concord path                                           | Delivery                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code         | MCP + `concord-relay` plugin (SDK session)             | MCP registration and busy-turn PostToolUse delivery verified; idle `asyncRewake` wake still unverified under T3                                                              |
+| Codex               | `[mcp_servers.concord]` + `[[hooks.*]]` in config.toml | MCP registration and hook-derived identity verified; payload-derived inbox delivery verified on a later prompt; threads in T3's own app-server use hook delivery — see below |
+| OpenCode            | `opencode.json` MCP + request-metadata identity        | MCP registration verified; still not hosted — agent reads its inbox via `inspect_work`                                                                                       |
+| Grok Build          | `~/.grok/config.toml` MCP + hooks                      | Hooks while busy; agent-started monitor for idle                                                                                                                             |
+| Kiro                | `~/.kiro` user MCP + hooks                             | Next prompt only — Kiro has no mid-turn hook                                                                                                                                 |
+| Cursor              | `~/.cursor/mcp.json` MCP                               | Unverified — T3 drives `cursor-agent`, not the `cursor` binary                                                                                                               |
+| Antigravity (`agy`) | `.agents/mcp_config.json` + `~/.gemini/config`         | Unverified under T3 — T3 uses its own Antigravity sign-in/profile, so local `agy` authentication is not evidence of T3 access                                                |
+| ACP agents          | Agent-dependent                                        | Unverified per agent — see below                                                                                                                                             |
 
 ## Identity
 
@@ -116,14 +116,13 @@ message to the registered Claude agent stayed queued, no new T3 run started,
 and no `concord inbox rewake` process was present. Treat idle Claude wake-up
 under T3 as unproven until a positive observation exists.
 
-**Codex.** T3 Code runs its own `codex app-server`, and sets
-`CODEX_INTERNAL_ORIGINATOR_OVERRIDE`. Concord only launches its managed host
-when there is positive evidence that Codex's terminal started the thread:
-a fresh session with a rollout whose first `session_meta` records
-`originator: codex-tui`, and no conflicting originator override. If the rollout
-has not been written yet, the session was resumed, or its owner is otherwise
-unclear, Concord stays with hook delivery. The explicit `concord adapters codex`
-launcher connects to its own managed app-server and remains supported.
+**Codex.** T3 Code runs its own `codex app-server`. Codex lets one process
+write a thread, so Concord's managed host joins a thread only if the app-server
+it connects to already has that thread open. A terminal session, new or
+resumed, normally runs in Codex's shared background server, so it is hosted and
+can be woken while idle. A thread in T3 Code's own server is not; it stays with
+hook delivery. Concord asks Codex rather than deciding by the app's name, so
+this holds for any app.
 
 Keep all three Concord hooks in `~/.codex/config.toml`. The `SessionStart` hook
 registers the session and tells the model its Concord identity; `PostToolUse`
@@ -133,9 +132,9 @@ workflow calls and message delivery; explicit unrelated ids are pull-only.
 
 ## Caveats
 
-- **Codex idle delivery.** Embedded or ambiguous threads use hook delivery,
-  not Concord's managed host. An idle thread receives messages when it next runs
-  a hook or checks its inbox. Hosts already running from older releases are
+- **Codex idle delivery.** A thread in T3 Code's own app-server uses hook
+  delivery, not Concord's managed host. An idle thread receives messages when it
+  next runs a hook or checks its inbox. Hosts left running by older releases are
   not automatically stopped by this change.
 - **Managed provider runtimes.** T3 Code's "Connect with ChatGPT" Codex
   instance and managed Antigravity use T3-managed config directories, not

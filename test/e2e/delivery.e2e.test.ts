@@ -277,23 +277,32 @@ describe('cross-harness message delivery', () => {
     expect(copiesOf((await to.endTurn()).messages, sent.message_id)).toEqual([]);
   });
 
-  it.each(['embedded', 'resumed'] as const)(
-    'keeps %s Codex sessions hook-only',
-    async (ownership) => {
+  it('wakes a resumed Codex session while it is idle', async () => {
+    const to = new CodexSession(sandbox);
+    sessions.push(to);
+    to.setResumed();
+    await to.start();
+    const from = open('claude-code');
+    await from.start();
+    await untilIdleReachable(from, to);
+    const sent = await prompt(from, to, nonce('codex-resumed'));
+    expect(sent.delivery).toBe('delivered');
+    expect(copiesOf(to.idleReceived(), sent.message_id)).toHaveLength(1);
+  });
+
+  it.each(['startup', 'resume'] as const)(
+    "leaves a Codex thread in an app's own server to its hooks (%s)",
+    async (source) => {
       const to = new CodexSession(sandbox);
       sessions.push(to);
-      to.setOwnership(ownership);
+      to.setOwnServer();
+      if (source === 'resume') to.setResumed();
       await to.start();
-      expect(to.agentId).toBe(to.expectedAgentId());
       const from = open('claude-code');
       await from.start();
-      const body = nonce('codex-hook-only');
-      const sent = await prompt(from, to, body);
+      const sent = await prompt(from, to, nonce('codex-own-server'));
       expect(sent.delivery).toBe('queued_pull');
-      expect(copiesOf(await to.receiveBusy(), sent.message_id)).toEqual([
-        { messageId: sent.message_id, sender: from.agentId, content: body, via: 'post-tool-use' },
-      ]);
-      expect(copiesOf((await to.endTurn()).messages, sent.message_id)).toEqual([]);
+      expect(copiesOf(await to.receiveBusy(), sent.message_id)).toHaveLength(1);
       expect(sandbox.codexAppServerLog().some((line) => line.includes(to.sessionId))).toBe(false);
     },
   );

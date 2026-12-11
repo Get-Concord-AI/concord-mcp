@@ -166,7 +166,7 @@ describe('Conductor detection', () => {
 
   it('never hosts a Codex thread whose app-server Conductor owns', () => {
     expect(codexThreadHostable({ CONDUCTOR_SESSION_ID: 'sess-1' })).toBe(false);
-    expect(codexThreadHostable({})).toBe(false);
+    expect(codexThreadHostable({})).toBe(true);
   });
 
   it("flags a session waiting on Conductor's AskUserQuestion replacement", () => {
