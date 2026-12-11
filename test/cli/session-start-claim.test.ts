@@ -22,14 +22,14 @@ import {
   hermesSessionStartMessage,
   kiroSessionStartMessage,
   sessionStartMessage,
-  startupGuidance,
+  CLAIM_GUIDANCE,
   DEVIN_SESSION_IDENTITY,
   JUNIE_SESSION_IDENTITY,
   VIBE_SESSION_IDENTITY,
 } from '../../src/cli/commands/session-start-message.js';
 
 describe('session startup guidance', () => {
-  const claim = startupGuidance().split(' Concord delivers')[0] ?? '';
+  const claim = CLAIM_GUIDANCE;
   it('asks every hook-based harness to claim work and avoids promising idle delivery', () => {
     const messages = [
       registeredLine('claude-code:example', 'claude-code'),
@@ -44,8 +44,26 @@ describe('session startup guidance', () => {
     ];
     for (const message of messages) {
       expect(message).toContain(claim);
-      expect(message).toContain("don't poll or start a monitor");
       expect(message).not.toContain('can receive live messages');
+    }
+  });
+
+  it('says not to poll only where Concord does the delivering', () => {
+    for (const message of [
+      registeredLine('claude-code:example', 'claude-code'),
+      registeredLine('codex:example', 'codex'),
+      sessionStartMessage('example', []),
+    ]) {
+      expect(message).toContain("don't poll or start a monitor");
+    }
+    for (const message of [
+      sessionStartMessage('example', [], DEVIN_SESSION_IDENTITY),
+      hermesSessionStartMessage('example', undefined, []),
+      kiroSessionStartMessage('example', []),
+      clineSessionStartMessage('example', undefined, []),
+    ]) {
+      expect(message).toContain('concord inbox drain');
+      expect(message).not.toContain("don't poll or start a monitor");
     }
   });
 
@@ -96,7 +114,6 @@ describe('post-tool work claim reminder', () => {
     const settings = env();
     const run = (payload: string, claimed: boolean, provider = 'claude-code') =>
       claimReminder(payload, 'one', provider, () => claimed, settings);
-    expect(await run(edit, true)).toBeUndefined();
     expect(
       await run(JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Read' }), false),
     ).toBeUndefined();
@@ -108,6 +125,15 @@ describe('post-tool work claim reminder', () => {
     ).toBeUndefined();
     expect(await run(edit, false, 'grok')).toBeUndefined();
     expect(await run(edit, false)).toBe(CLAIM_REMINDER);
+  });
+
+  it('looks a claim up only once per session', async () => {
+    const settings = env();
+    const claimed = vi.fn(() => true);
+    for (let edits = 0; edits < 3; edits += 1) {
+      expect(await claimReminder(edit, 'one', 'codex', claimed, settings)).toBeUndefined();
+    }
+    expect(claimed).toHaveBeenCalledTimes(1);
   });
 
   it('checks local claims for the actual owner, not just any task', () => {

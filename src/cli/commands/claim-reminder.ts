@@ -2,12 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  listCloudTasks,
-  readAgentState,
-  TASK_PAGE,
-  type CloudRuntime,
-} from '../../cloud/runtime.js';
+import { listCloudTasks, readAgentState, type CloudRuntime } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
 import { CLAIMED_STATUSES } from '../../domain/overlap.js';
 import { userConcordDir } from '../../config/user-config.js';
@@ -19,17 +14,17 @@ export function hasLocalClaim(repos: Repositories, agentId: string): boolean {
   return repos.tasks.listByStatuses([...CLAIMED_STATUSES]).some((task) => task.agentId === agentId);
 }
 
-/** A partial listing or missing identity cannot prove an agent has no claim. */
+/**
+ * A missing identity cannot prove an agent has no claim. The listing is one
+ * page, most recently updated first, so it holds any claim still being worked.
+ */
 export async function hasCloudClaim(runtime: CloudRuntime, agentKey: string): Promise<boolean> {
   const holder = readAgentState(runtime, agentKey)?.agentId;
   if (holder === undefined) return true;
   const tasks = await listCloudTasks(runtime);
-  return (
-    tasks.length >= TASK_PAGE ||
-    tasks.some(
-      (task) =>
-        task.agentId === holder && [...CLAIMED_STATUSES].some((status) => status === task.status),
-    )
+  return tasks.some(
+    (task) =>
+      task.agentId === holder && [...CLAIMED_STATUSES].some((status) => status === task.status),
   );
 }
 
@@ -76,10 +71,13 @@ export async function claimReminder(
       .update(provider + ':' + session)
       .digest('hex');
     const marker = join(dir, key);
-    if (existsSync(marker) || (await hasClaim())) return undefined;
+    if (existsSync(marker)) return undefined;
+    const claimed = await hasClaim();
+    // Settled either way by the first edit: a claimed session would otherwise
+    // look its claim up again, over the network, on every edit it makes.
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
-    return CLAIM_REMINDER;
+    return claimed ? undefined : CLAIM_REMINDER;
   } catch {
     return undefined;
   }

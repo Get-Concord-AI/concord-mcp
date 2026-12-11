@@ -66,12 +66,20 @@ export const VIBE_SESSION_IDENTITY: ExplicitSessionIdentity = {
     'mid-turn as your tools run (the post-tool hook drains them). ',
 };
 
-/** Common startup guidance. Plugin hooks mirror the claim sentence. */
+/**
+ * Asks a session to claim its work. Plugin hooks mirror this sentence. On its
+ * own for harnesses Concord reaches only on a prompt, whose message already
+ * says how to check for messages sooner.
+ */
+export const CLAIM_GUIDANCE =
+  'Before editing files, call start_work with your task and expected files ' +
+  '(load the tool first if your client defers it).';
+
+/** Claim guidance plus how messages arrive: delivered, unless a monitor is needed. */
 export function startupGuidance(monitor?: string): string {
-  return (
-    'Before editing files, call start_work with your task and expected files (load the tool first if your client defers it). ' +
-    (monitor ?? "Concord delivers peer messages as context; don't poll or start a monitor.")
-  );
+  const delivery =
+    monitor ?? "Concord delivers peer messages as context; don't poll or start a monitor.";
+  return `${CLAIM_GUIDANCE} ${delivery}`;
 }
 
 /** What a session is told at start: who it is, and who else is here. */
@@ -98,7 +106,7 @@ export function sessionStartMessage(
         `To check sooner, run \`concord inbox drain --agent ${agentId} --provider ${explicit.provider}\` from this repository. ` +
         PEER_MESSAGE_TRUST +
         ' ' +
-        startupGuidance(),
+        CLAIM_GUIDANCE,
     ...rosterLines(others),
   ].join('\n');
 }
@@ -127,7 +135,7 @@ export function hermesSessionStartMessage(
       `your inbox. Do not invent an id. ${CONCORD_SERVER_ONLY}`,
     "Other agents' messages are delivered at the start of your next turn. To check sooner, run " +
       `\`concord inbox drain --agent ${agentId} --provider hermes\` from this repository.`,
-    startupGuidance(),
+    CLAIM_GUIDANCE,
     ...rosterLines(others),
   ].join('\n');
 }
@@ -171,7 +179,7 @@ export function kiroSessionStartMessage(agentId: string, others: readonly Roster
     'Messages from other agents reach you when a prompt is submitted. ' +
       'Kiro does not wake an idle session, so messages sent after that wait in your ' +
       `durable inbox. To check sooner, run \`concord inbox drain --agent ${agentId} --provider kiro\`.`,
-    startupGuidance(),
+    CLAIM_GUIDANCE,
     ...rosterLines(others),
   ].join('\n');
 }
@@ -202,7 +210,7 @@ export function clineSessionStartMessage(
     "Other agents' messages reach the VS Code extension on each prompt. Cline does not " +
       'wake an idle session, so messages sent while idle wait in your durable inbox; ' +
       `drain them with \`concord inbox drain --agent ${agentId} --provider cline\`.`,
-    startupGuidance(),
+    CLAIM_GUIDANCE,
     ...rosterLines(others),
   ].join('\n');
 }
