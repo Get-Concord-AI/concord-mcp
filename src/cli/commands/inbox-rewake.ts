@@ -38,8 +38,12 @@ export const REWAKE_EXIT_CODE = 2;
 const SUPERSEDED_CHECK_MS = 1_000;
 const WAITER_LEASE_MS = 5_000;
 
-function signalPath(path: string, token: string): string {
-  return `${path}.${createHash('sha256').update(token).digest('hex')}.live`;
+/**
+ * One file per agent, holding the beating waiter's token: a waiter killed
+ * before it can clean up leaves a file the next one reuses.
+ */
+function signalPath(path: string): string {
+  return `${path}.live`;
 }
 
 /** A fresh waiter signal, distinct from the native monitor heartbeat. */
@@ -52,7 +56,8 @@ export function waiterActive(
   const token = readClaim(path);
   if (token === undefined) return false;
   try {
-    return now - statSync(signalPath(path, token)).mtimeMs < WAITER_LEASE_MS;
+    const signal = signalPath(path);
+    return readClaim(signal) === token && now - statSync(signal).mtimeMs < WAITER_LEASE_MS;
   } catch {
     return false;
   }
@@ -153,18 +158,18 @@ export function claimWaiter(
   // deletes the claim: deletion is the one interleaving that could move a
   // newer claim aside, so release below is deliberately a no-op.
   writeFileSync(path, token);
-  const signal = signalPath(path, token);
+  const signal = signalPath(path);
   return {
     beat: () => {
       try {
-        writeFileSync(signal, '', { flag: 'w' });
+        writeFileSync(signal, token);
       } catch {
         // Diagnostics must not interrupt delivery.
       }
     },
     clearSignal: () => {
       try {
-        rmSync(signal, { force: true });
+        if (readClaim(signal) === token) rmSync(signal, { force: true });
       } catch {
         // An abandoned signal expires.
       }

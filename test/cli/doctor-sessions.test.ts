@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -100,6 +100,22 @@ describe('doctor session health', () => {
     } finally {
       db.close();
       rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses one signal file across waiters that die without cleaning up', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'doctor-waiters-'));
+    try {
+      const first = claimWaiter('test:agent', 'token-1', dir);
+      first.beat();
+      const second = claimWaiter('test:agent', 'token-2', dir);
+      expect(waiterActive('test:agent', dir)).toBe(false);
+      second.beat();
+      first.clearSignal();
+      expect(waiterActive('test:agent', dir)).toBe(true);
+      expect(readdirSync(dir).filter((file) => file.endsWith('.live'))).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
