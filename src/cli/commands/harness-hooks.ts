@@ -3,10 +3,10 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
 import { resolveIdentity, resolveSessionId, type AgentIdentity } from '../../domain/identity.js';
-import { buildRoster } from '../../domain/presence.js';
 import {
   renderHookPayload,
   renderInboxBody,
@@ -218,18 +218,14 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         registerPullEndpoint(repos, identity.agentId, spec.kind);
         return sessionStartOutput(
           identity.agentId,
-          buildRoster(repos.agents.list(), Date.now()).filter(
-            (peer) => peer.agentId !== identity.agentId,
-          ),
+          presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
         );
       case events.promptSubmit: {
         const drained = drainInbox(repos, identity.agentId, spec.kind);
         if (needsFirstPromptBriefing(identity.agentId, env, sessionId)) {
           const output = briefedPromptSubmitOutput(
             identity.agentId,
-            buildRoster(repos.agents.list(), Date.now()).filter(
-              (peer) => peer.agentId !== identity.agentId,
-            ),
+            presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
             drained,
           );
           markFirstPromptBriefing(identity.agentId, env, sessionId);

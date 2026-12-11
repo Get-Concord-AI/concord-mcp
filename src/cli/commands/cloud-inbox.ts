@@ -13,6 +13,7 @@ import {
   readAgentState,
   releaseReceiver,
   renewReceiver,
+  running,
   takeDrainKey,
   toDeliverables,
   updateAgentState,
@@ -23,6 +24,8 @@ import { linkedMachine } from '../../cloud/target.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
 import { capabilityFor, encodeCapabilities, monitorCapabilityFor } from '../../domain/delivery.js';
 import type { DeliverableMessage } from '../../domain/pull-inbox.js';
+import type { AncestorProcess } from '../../parent-chain.js';
+import { bindingTargetPids, clientAncestors } from '../session-binding.js';
 
 /**
  * The inbox commands, in a repository linked to Concord Cloud: the same output,
@@ -81,6 +84,27 @@ const RECEIVER_TTL_SECONDS = 90;
 const RETRY_DELAY_MS = 5_000;
 /** How often a paused receiver rechecks whether it may drain again. */
 const PAUSED_ROUND_MS = 1_000;
+/**
+ * How long a fallback waiter holds off its first drain. It is armed by the same
+ * Stop whose own drain hands messages over before the turn ends; racing that
+ * drain could claim one just as the app closes the session, where nothing is
+ * left to read it.
+ */
+export const FALLBACK_HEAD_START_MS = 2_000;
+/** How often a fallback waiter checks that the session which armed it is still there. */
+const ORPHAN_CHECK_MS = 1_000;
+
+/**
+ * A check for whether the client that started this process has ended. Found past
+ * any shell it was started through, which can outlive a client that crashed. A
+ * process with no parent to find, as in a container, is never an orphan.
+ */
+export function clientGone(
+  ancestors: readonly AncestorProcess[] = clientAncestors(),
+): () => boolean {
+  const client = bindingTargetPids(ancestors).at(-1);
+  return () => client !== undefined && !running(client);
+}
 
 /** Whether a running `inbox watch` on this machine holds the agent's receiver. */
 export function watching(runtime: CloudRuntime, agentKey: string): boolean {
@@ -140,18 +164,44 @@ function transient(error: Error): boolean {
   return error instanceof TypeError || error.name === 'TimeoutError';
 }
 
+/** What one drain key yielded. */
+interface TicketDrain {
+  readonly messages: DeliverableMessage[];
+  /** The key was left by a process that ended, so its answer may long predate this call. */
+  readonly replayed: boolean;
+}
+
+/**
+ * Drains until a key has something to show or was asked for the first time.
+ *
+ * A killed process — an app closing its session mid-wait — leaves its key
+ * behind, and the cloud answers a key it has seen with exactly the batch it
+ * gave then, which for a wait that found nothing is empty for good. Taking
+ * that for an empty inbox hides whatever has been sent since, so only a fresh
+ * key's answer counts as one. Each key is finished as it is answered, so this
+ * ends once the ones left behind are gone.
+ */
+async function drainPastReplays(
+  drainTicket: () => Promise<TicketDrain>,
+): Promise<DeliverableMessage[]> {
+  for (;;) {
+    const { messages, replayed } = await drainTicket();
+    if (messages.length > 0 || !replayed) return messages;
+  }
+}
+
 /**
  * Drains once, under a key held until the answer arrives: a drain whose answer
  * was lost — to the network, a timeout, or the process ending — is retried
  * with its key, now or by a later drain, and the cloud replays its batch.
  */
-async function drainOnce(
+async function drainTicket(
   runtime: CloudRuntime,
   agent: CloudAgentRef,
   agentKey: string,
   waitSeconds: number,
   signal?: AbortSignal,
-): Promise<DeliverableMessage[]> {
+): Promise<TicketDrain> {
   const ticket = takeDrainKey(runtime, agentKey);
   let messages: Awaited<ReturnType<typeof drainCloud>>;
   try {
@@ -173,9 +223,23 @@ async function drainOnce(
   // deliver only what it had not shown, then release the marker with it.
   const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
   const shown = readShownIds(markerPath);
-  if (shown === undefined) return batch;
+  if (shown === undefined) return { messages: batch, replayed: ticket.replay };
   rmSync(markerPath, { force: true });
-  return batch.filter((message) => !shown.has(message.messageId));
+  return {
+    messages: batch.filter((message) => !shown.has(message.messageId)),
+    replayed: ticket.replay,
+  };
+}
+
+/** Takes the messages waiting, waiting up to `waitSeconds` for one when none are. */
+function drainOnce(
+  runtime: CloudRuntime,
+  agent: CloudAgentRef,
+  agentKey: string,
+  waitSeconds: number,
+  signal?: AbortSignal,
+): Promise<DeliverableMessage[]> {
+  return drainPastReplays(() => drainTicket(runtime, agent, agentKey, waitSeconds, signal));
 }
 
 /** Takes every message waiting for the session, as a hook does after a tool call. */
@@ -242,43 +306,44 @@ export function drainFromCloudCapped(
   return asCloudAgent(
     runtime,
     { agentKey, kind: provider },
-    async (agent) => {
-      const ticket = takeDrainKey(runtime, agentKey);
-      let raw: Awaited<ReturnType<typeof drainCloud>>;
-      try {
-        raw = await drainCloud(runtime, agent, ticket.key, 0);
-      } catch (error) {
-        if (!(error instanceof Error) || !transient(error)) throw error;
-        raw = await drainCloud(runtime, agent, ticket.key, 0);
-      }
-      const batch = toDeliverables(raw);
-      const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
-      const shown = readShownIds(markerPath) ?? new Set<string>();
-      const unshown = batch.filter((message) => !shown.has(message.messageId));
-      const fitted: DeliverableMessage[] = [];
-      let size = 0;
-      for (const message of unshown) {
-        const next = size + (fitted.length === 0 ? 0 : 2) + measure(message);
-        if (next > capBytes && fitted.length > 0) break;
-        fitted.push(message);
-        size = next;
-      }
-      if (fitted.length < unshown.length) {
-        // Overflow survives: record what rendered and leave the key unfinished,
-        // so the batch replays and the next drain picks up where this one ran
-        // out of budget.
-        const ids = [...shown, ...fitted.map((message) => message.messageId)];
+    (agent) =>
+      drainPastReplays(async () => {
+        const ticket = takeDrainKey(runtime, agentKey);
+        let raw: Awaited<ReturnType<typeof drainCloud>>;
         try {
-          writeFileSync(markerPath, ids.join('\n'));
-        } catch {
-          // A lost marker only means the next prompt re-renders a message.
+          raw = await drainCloud(runtime, agent, ticket.key, 0);
+        } catch (error) {
+          if (!(error instanceof Error) || !transient(error)) throw error;
+          raw = await drainCloud(runtime, agent, ticket.key, 0);
         }
-      } else {
-        ticket.finish();
-        rmSync(markerPath, { force: true });
-      }
-      return fitted;
-    },
+        const batch = toDeliverables(raw);
+        const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
+        const shown = readShownIds(markerPath) ?? new Set<string>();
+        const unshown = batch.filter((message) => !shown.has(message.messageId));
+        const fitted: DeliverableMessage[] = [];
+        let size = 0;
+        for (const message of unshown) {
+          const next = size + (fitted.length === 0 ? 0 : 2) + measure(message);
+          if (next > capBytes && fitted.length > 0) break;
+          fitted.push(message);
+          size = next;
+        }
+        if (fitted.length < unshown.length) {
+          // Overflow survives: record what rendered and leave the key unfinished,
+          // so the batch replays and the next drain picks up where this one ran
+          // out of budget.
+          const ids = [...shown, ...fitted.map((message) => message.messageId)];
+          try {
+            writeFileSync(markerPath, ids.join('\n'));
+          } catch {
+            // A lost marker only means the next prompt re-renders a message.
+          }
+        } else {
+          ticket.finish();
+          rmSync(markerPath, { force: true });
+        }
+        return { messages: fitted, replayed: ticket.replay };
+      }),
     (agent) => advertise(runtime, agent, agentKey, provider, false),
   );
 }
@@ -311,6 +376,14 @@ export async function watchCloud(
      * once this waiter is superseded.
      */
     monitor?: boolean;
+    /** Pause before the first round; defaults to the Stop drain's head start for a fallback. */
+    headStartMs?: number;
+    /**
+     * Whether the session a fallback waiter would wake is gone. A crashed or
+     * force-quit app leaves its hooks running: the waiter would go on showing
+     * the agent as present, and take its messages with nobody to show them to.
+     */
+    orphaned?: () => boolean;
     /** External abort: when set, this watcher stops with it. */
     signal?: AbortSignal;
     /**
@@ -324,6 +397,7 @@ export async function watchCloud(
 ): Promise<void> {
   const replaced = options.replaced ?? (() => false);
   const monitor = options.monitor ?? true;
+  const headStartMs = options.headStartMs ?? (monitor ? 0 : FALLBACK_HEAD_START_MS);
   const signal = options.signal;
   const stop = new AbortController();
   const stopped = (): boolean => stop.signal.aborted;
@@ -332,11 +406,21 @@ export async function watchCloud(
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const name of signals) process.once(name, stopWatching);
+  // Only a fallback is started by the session it serves: a monitor may run
+  // under a wrapper that has every right to exit first.
+  const orphaned = monitor ? undefined : (options.orphaned ?? clientGone());
+  const orphanCheck = setInterval(() => {
+    if (orphaned?.() === true) stopWatching();
+  }, ORPHAN_CHECK_MS);
+  orphanCheck.unref();
   signal?.addEventListener('abort', stopWatching, { once: true });
   if (signal?.aborted === true) stopWatching();
   const receiverOwner = randomUUID();
   let agent: CloudAgentRef | undefined;
   try {
+    if (headStartMs > 0) {
+      await delay(headStartMs, undefined, { signal: stop.signal }).catch(() => undefined);
+    }
     while (!stopped()) {
       if (options.pauseWhile?.() === true) {
         await delay(PAUSED_ROUND_MS, undefined, { signal: stop.signal }).catch(() => undefined);
@@ -367,6 +451,7 @@ export async function watchCloud(
       }
     }
   } finally {
+    clearInterval(orphanCheck);
     signal?.removeEventListener('abort', stopWatching);
     for (const name of signals) process.off(name, stopWatching);
     if (!replaced()) {

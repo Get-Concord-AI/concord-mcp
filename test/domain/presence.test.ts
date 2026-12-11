@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentRecord, TaskRecord } from '../../src/db/index.js';
 import {
+  archivedPage,
   buildRoster,
   DEFAULT_PRESENCE_THRESHOLDS,
   detectStaleClaims,
@@ -147,20 +148,15 @@ describe('buildRoster', () => {
       ],
       NOW,
     );
-    expect(roster.map((entry) => entry.agentId)).toEqual([
-      'live-newer',
-      'live-older',
-      'idle-mid',
-      'away-old',
-    ]);
+    expect(roster.map((entry) => entry.agentId)).toEqual(['live-newer', 'live-older', 'idle-mid']);
   });
 
-  it('omits archived agents (unseen for an hour) without deleting them', () => {
+  it('omits away and archived agents without deleting them', () => {
     const agents = [
       agent({ agentId: 'still-away', lastSeen: ago(45 * 60 * 1000) }),
       agent({ agentId: 'long-gone', lastSeen: ago(3 * 60 * 60 * 1000) }),
     ];
-    expect(buildRoster(agents, NOW).map((entry) => entry.agentId)).toEqual(['still-away']);
+    expect(buildRoster(agents, NOW).map((entry) => entry.agentId)).toEqual([]);
     expect(agents).toHaveLength(2);
   });
 
@@ -366,5 +362,15 @@ describe('detectStaleClaims for assigned tasks', () => {
   it('flags an assigned task that names no assignee', () => {
     const stale = detectStaleClaims([assigned({ assignedAgentId: null })], [assignee], NOW);
     expect(stale.map((claim) => [claim.reason, claim.agentId])).toEqual([['unowned', null]]);
+  });
+});
+
+describe('archivedPage', () => {
+  it('rejects a damaged cursor instead of reporting the end of the list', () => {
+    const agents = [agent({ agentId: 'old', lastSeen: new Date(0).toISOString() })];
+    const notAPosition = Buffer.from('{}').toString('base64url');
+    for (const cursor of ['!', 'abc', notAPosition]) {
+      expect(() => archivedPage(agents, Date.now(), { cursor })).toThrow('Use the cursor returned');
+    }
   });
 });

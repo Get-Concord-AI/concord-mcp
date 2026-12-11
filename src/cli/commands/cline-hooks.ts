@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import { workspaceIdForRoot } from '../../config/paths.js';
 import type { Repositories } from '../../db/index.js';
@@ -9,7 +10,6 @@ import {
   UNRESOLVED_IDENTITY_MESSAGE,
   type AgentIdentity,
 } from '../../domain/identity.js';
-import { buildRoster } from '../../domain/presence.js';
 import {
   renderInboxBody,
   renderPeerMessage,
@@ -200,7 +200,7 @@ function drainInboxForCline(repos: Repositories, agentId: string): DeliverableMe
 }
 
 function rosterOthers(repos: Repositories, agentId: string): RosterLine[] {
-  return buildRoster(repos.agents.list(), Date.now()).filter((peer) => peer.agentId !== agentId);
+  return presentRoster(repos).filter((peer) => peer.agentId !== agentId);
 }
 
 export function handleLocalClineHook(
