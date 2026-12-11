@@ -276,4 +276,25 @@ describe('cross-harness message delivery', () => {
     ]);
     expect(copiesOf((await to.endTurn()).messages, sent.message_id)).toEqual([]);
   });
+
+  it.each(['embedded', 'resumed'] as const)(
+    'keeps %s Codex sessions hook-only',
+    async (ownership) => {
+      const to = new CodexSession(sandbox);
+      sessions.push(to);
+      to.setOwnership(ownership);
+      await to.start();
+      expect(to.agentId).toBe(to.expectedAgentId());
+      const from = open('claude-code');
+      await from.start();
+      const body = nonce('codex-hook-only');
+      const sent = await prompt(from, to, body);
+      expect(sent.delivery).toBe('queued_pull');
+      expect(copiesOf(await to.receiveBusy(), sent.message_id)).toEqual([
+        { messageId: sent.message_id, sender: from.agentId, content: body, via: 'post-tool-use' },
+      ]);
+      expect(copiesOf((await to.endTurn()).messages, sent.message_id)).toEqual([]);
+      expect(sandbox.codexAppServerLog().some((line) => line.includes(to.sessionId))).toBe(false);
+    },
+  );
 });

@@ -51,6 +51,7 @@ export class CodexSession extends HarnessSession {
   readonly mcpKnowsSession = false;
   readonly reach = ['busy', 'idle'] as const;
   private mode: AppServerMode = 'idle';
+  private ownership: 'terminal' | 'embedded' | 'resumed' = 'terminal';
   /** Steers already reported by `receiveBusy`, which, like a hook, hands each over once. */
   private steersSeen = 0;
 
@@ -59,13 +60,19 @@ export class CodexSession extends HarnessSession {
     this.mode = mode;
   }
 
+  setOwnership(ownership: 'embedded' | 'resumed'): void {
+    this.ownership = ownership;
+  }
+
   override prepare(state: ReceiverState): void {
     super.prepare(state);
     this.mode = state;
   }
 
   private env(): NodeJS.ProcessEnv {
-    return this.sandbox.env();
+    return this.sandbox.env(
+      this.ownership === 'embedded' ? { CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'another-app' } : {},
+    );
   }
 
   private payload(event: string, extra: JsonObject = {}): JsonObject {
@@ -86,12 +93,15 @@ export class CodexSession extends HarnessSession {
       join(date, `rollout-2026-01-01T00-00-00-${this.sessionId}.jsonl`),
       JSON.stringify({
         type: 'session_meta',
-        payload: { id: this.sessionId, originator: 'codex-tui' },
+        payload: {
+          id: this.sessionId,
+          originator: this.ownership === 'embedded' ? 'another-app' : 'codex-tui',
+        },
       }) + '\n',
     );
     const results = await this.runHooks(
       hookCommands(codexConfig(this.sandbox.home).hooks, 'SessionStart'),
-      this.payload('SessionStart', { source: 'startup' }),
+      this.payload('SessionStart', { source: this.ownership === 'resumed' ? 'resume' : 'startup' }),
       this.env(),
     );
     const agentId = results.map((result) => registeredAgentId(result.stdout)).find(Boolean);
@@ -99,7 +109,7 @@ export class CodexSession extends HarnessSession {
     this.learnAgentId(agentId);
     // The host SessionStart launched owns the endpoint only once its relay is
     // registered, which happens after it resumes the thread.
-    if (this.mode !== 'down') {
+    if (this.mode !== 'down' && this.ownership === 'terminal') {
       await eventually(async () => {
         const view = await this.call('inspect_work', { agent_id: agentId }, endpointViewSchema);
         return view.promptable && view.capabilities.includes('inject') ? true : undefined;
