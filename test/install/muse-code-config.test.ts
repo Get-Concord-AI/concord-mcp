@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { jsonObjectSchema, jsonValueSchema } from '../../src/install/json-value.js';
 import {
   hasMuseCodeMcpServer,
   installMuseCodeMcpConfig,
@@ -46,11 +47,13 @@ const initialSchema = z.object({
   ),
 });
 
-const legacySchema = z.object({
-  mcp_servers: z.record(z.string(), z.unknown()).optional(),
-  mcpServers: z.record(z.string(), z.unknown()).optional(),
-  other: z.unknown().optional(),
-});
+const legacySchema = z
+  .object({
+    mcp_servers: jsonObjectSchema.optional(),
+    mcpServers: jsonObjectSchema.optional(),
+    other: jsonValueSchema.optional(),
+  })
+  .loose();
 
 describe('Muse Code configuration', () => {
   it('resolves HOME and XDG_CONFIG_HOME paths and ignores MUSE_HOME', () => {
