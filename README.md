@@ -124,6 +124,9 @@ For [Amp](./docs/amp.md), it registers Concord under `amp.mcpServers` in
 `~/.config/amp/settings.json` when Amp is detected.
 For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` and
 lifecycle hooks in `~/.junie/config.json` when detected.
+For [Warp](./docs/warp.md), it writes `~/.warp/.mcp.json` when Warp is
+detected, `.warp/.mcp.json` with the other project MCP files, and the macOS
+CLI file `~/.warp_cli/.mcp.json`. Live Warp delivery is unverified.
 For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
@@ -213,6 +216,7 @@ path.
 | OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
 | JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |
+| Warp                               | [Setup and limits](./docs/warp.md)                 |
 | Mistral Vibe                       | [Setup and delivery](./docs/vibe.md)               |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
