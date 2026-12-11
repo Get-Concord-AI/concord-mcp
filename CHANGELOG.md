@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex idle wake survives a restart of the Codex TUI. The `host-codex` relay
+  now stops when its app-server connection closes, so the next session for the
+  thread starts its own relay instead of finding the endpoint still marked
+  connected ([#473](https://github.com/Get-Concord-AI/concord-mcp/issues/473)).
+
 ## [0.28.0] - 2026-12-08
 
 ### Added

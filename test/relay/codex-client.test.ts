@@ -388,68 +388,131 @@ describe('CodexDaemonClient', () => {
   });
 
   it('keeps the CONCORD_CODEX_APP_SERVER_URL path on the global WebSocket', async () => {
-    const guid = await guidAcceptedByGlobalWebSocket();
-    const methods: string[] = [];
-    const server = createServer((socket: Socket) => {
-      let buffer: Buffer = Buffer.alloc(0);
-      let upgraded = false;
-      socket.on('error', () => undefined);
-      socket.on('data', (chunk: Buffer) => {
-        buffer = Buffer.concat([buffer, chunk]);
-        if (!upgraded) {
-          const headerEnd = buffer.indexOf('\r\n\r\n');
-          if (headerEnd < 0) return;
-          const head = buffer.subarray(0, headerEnd).toString('utf8');
-          const key = /sec-websocket-key:\s*(\S+)/iu.exec(head)?.[1];
-          if (key === undefined) return;
-          socket.write(
-            [
-              'HTTP/1.1 101 Switching Protocols',
-              'Upgrade: websocket',
-              'Connection: Upgrade',
-              `Sec-WebSocket-Accept: ${acceptKey(key, guid)}`,
-              '',
-              '',
-            ].join('\r\n'),
-          );
-          buffer = buffer.subarray(headerEnd + 4);
-          upgraded = true;
-        }
-        const parsed = readTexts(buffer);
-        buffer = parsed.rest;
-        for (const text of parsed.texts) {
-          let value: unknown;
-          try {
-            value = JSON.parse(text);
-          } catch {
-            continue;
-          }
-          const message = rpcSchema.safeParse(value);
-          if (!message.success || message.data.method === undefined) continue;
-          methods.push(message.data.method);
-          if (message.data.id === undefined) continue;
-          socket.write(textFrame(JSON.stringify({ id: message.data.id, result: {} })));
-        }
-      });
-    });
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => {
-        resolve();
-      });
-    });
-    const port = z.object({ port: z.number() }).parse(server.address()).port;
-    const previous = process.env['CONCORD_CODEX_APP_SERVER_URL'];
-    process.env['CONCORD_CODEX_APP_SERVER_URL'] = `ws://127.0.0.1:${String(port)}`;
-    const client = new CodexDaemonClient();
-    stop.push(() => {
-      client.close();
-      server.close();
-      if (previous === undefined) delete process.env['CONCORD_CODEX_APP_SERVER_URL'];
-      else process.env['CONCORD_CODEX_APP_SERVER_URL'] = previous;
-    });
+    const server = await appServer();
+    const client = urlClient(server.port, stop, server.close);
 
     await client.connect();
 
-    expect(methods).toContain('initialize');
+    expect(server.methods).toContain('initialize');
+  });
+
+  it('reports a dropped app-server connection once, and not after close()', async () => {
+    const server = await appServer();
+    const client = urlClient(server.port, stop, server.close);
+    const disconnects = vi.fn();
+    client.onDisconnect(disconnects);
+    await client.connect();
+
+    for (const socket of server.sockets) socket.destroy();
+    await waitUntil(() => disconnects.mock.calls.length > 0);
+    expect(disconnects).toHaveBeenCalledTimes(1);
+
+    const second = await appServer();
+    const closed = urlClient(second.port, stop, second.close);
+    const none = vi.fn();
+    closed.onDisconnect(none);
+    await closed.connect();
+    closed.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it('reports a disconnect that happened before the listener was added', async () => {
+    const server = await appServer();
+    const client = urlClient(server.port, stop, server.close);
+    const first = vi.fn();
+    client.onDisconnect(first);
+    await client.connect();
+    for (const socket of server.sockets) socket.destroy();
+    await waitUntil(() => first.mock.calls.length > 0);
+
+    const late = vi.fn();
+    client.onDisconnect(late);
+    await waitUntil(() => late.mock.calls.length > 0);
+    expect(late).toHaveBeenCalledTimes(1);
   });
 });
+
+/** A ws:// Codex app-server stand-in that answers every request with an empty result. */
+async function appServer(): Promise<{
+  port: number;
+  methods: string[];
+  sockets: Socket[];
+  close: () => void;
+}> {
+  const guid = await guidAcceptedByGlobalWebSocket();
+  const methods: string[] = [];
+  const sockets: Socket[] = [];
+  const server = createServer((socket: Socket) => {
+    sockets.push(socket);
+    let buffer: Buffer = Buffer.alloc(0);
+    let upgraded = false;
+    socket.on('error', () => undefined);
+    socket.on('data', (chunk: Buffer) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (!upgraded) {
+        const headerEnd = buffer.indexOf('\r\n\r\n');
+        if (headerEnd < 0) return;
+        const head = buffer.subarray(0, headerEnd).toString('utf8');
+        const key = /sec-websocket-key:\s*(\S+)/iu.exec(head)?.[1];
+        if (key === undefined) return;
+        socket.write(
+          [
+            'HTTP/1.1 101 Switching Protocols',
+            'Upgrade: websocket',
+            'Connection: Upgrade',
+            `Sec-WebSocket-Accept: ${acceptKey(key, guid)}`,
+            '',
+            '',
+          ].join('\r\n'),
+        );
+        buffer = buffer.subarray(headerEnd + 4);
+        upgraded = true;
+      }
+      const parsed = readTexts(buffer);
+      buffer = parsed.rest;
+      for (const text of parsed.texts) {
+        let value: unknown;
+        try {
+          value = JSON.parse(text);
+        } catch {
+          continue;
+        }
+        const message = rpcSchema.safeParse(value);
+        if (!message.success || message.data.method === undefined) continue;
+        methods.push(message.data.method);
+        if (message.data.id === undefined) continue;
+        socket.write(textFrame(JSON.stringify({ id: message.data.id, result: {} })));
+      }
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve();
+    });
+  });
+  const port = z.object({ port: z.number() }).parse(server.address()).port;
+  return {
+    port,
+    methods,
+    sockets,
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    },
+  };
+}
+
+/** A client on the CONCORD_CODEX_APP_SERVER_URL path, cleaned up with the test. */
+function urlClient(port: number, stop: (() => void)[], closeServer: () => void): CodexDaemonClient {
+  const previous = process.env['CONCORD_CODEX_APP_SERVER_URL'];
+  process.env['CONCORD_CODEX_APP_SERVER_URL'] = `ws://127.0.0.1:${String(port)}`;
+  const client = new CodexDaemonClient();
+  if (previous === undefined) delete process.env['CONCORD_CODEX_APP_SERVER_URL'];
+  else process.env['CONCORD_CODEX_APP_SERVER_URL'] = previous;
+  stop.push(() => {
+    client.close();
+    closeServer();
+  });
+  return client;
+}
