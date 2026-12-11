@@ -18,6 +18,8 @@ describe('Devin user hooks config', () => {
     expect(installed).toContain('"theme_mode": "dark"');
     expect(installed).toContain('echo user');
     expect(installed).toContain('concord hook devin-user-prompt-submit');
+    expect(installed).toContain('concord hook devin-post-tool-use');
+    expect(installed).toContain('concord hook devin-stop');
     expect(upsertDevinUserHooksConfig(installed)).toBe(installed);
     expect(removeDevinUserHooksConfig(installed)).toContain('echo user');
   });
@@ -88,7 +90,13 @@ describe('Devin user hooks config', () => {
       .parse(JSON.parse(installed));
 
     expect(parsed.mcpServers.hooks).toEqual({ command: 'my-hook-server' });
-    expect(Object.keys(parsed.hooks)).toEqual(['SessionStart', 'UserPromptSubmit', 'SessionEnd']);
+    expect(Object.keys(parsed.hooks)).toEqual([
+      'SessionStart',
+      'UserPromptSubmit',
+      'PostToolUse',
+      'Stop',
+      'SessionEnd',
+    ]);
     expect(JSON.parse(removeDevinUserHooksConfig(installed))).toEqual(nested);
 
     const both = JSON.stringify({
@@ -98,7 +106,7 @@ describe('Devin user hooks config', () => {
     const merged = upsertDevinUserHooksConfig(both);
     expect(merged).toContain('{"command":"my-hook-server"}');
     expect(merged).toContain('concord hook devin-session-start');
-    expect(JSON.parse(removeDevinUserHooksConfig(merged))).toEqual(JSON.parse(both));
+    expect(JSON.parse(removeDevinUserHooksConfig(merged))).toEqual(nested);
   });
 });
 

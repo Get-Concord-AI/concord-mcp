@@ -12,7 +12,8 @@ import {
 } from './jsonc-edit.js';
 import { jsonObjectSchema, type JsonObject, type JsonValue } from './json-value.js';
 
-const EVENTS = ['SessionStart', 'UserPromptSubmit', 'SessionEnd'] as const;
+const DEFAULT_EVENTS = ['SessionStart', 'UserPromptSubmit', 'SessionEnd'] as const;
+type HookEvent = 'SessionStart' | 'UserPromptSubmit' | 'SessionEnd' | 'PostToolUse' | 'Stop';
 
 /**
  * Per-harness knobs for the shared lifecycle-hooks machinery: where the
@@ -23,9 +24,15 @@ interface HooksConfigOps {
   configPath(env: NodeJS.ProcessEnv): string;
   commandPrefix: string;
   label: string;
+  /** Lifecycle events to install; the original three remain the default. */
+  events?: readonly HookEvent[];
 }
 
-function commandFor(event: (typeof EVENTS)[number], prefix: string): string {
+function eventsFor(ops: HooksConfigOps): readonly HookEvent[] {
+  return ops.events ?? DEFAULT_EVENTS;
+}
+
+function commandFor(event: HookEvent, prefix: string): string {
   return `concord hook ${prefix}-${event
     .replace(/([A-Z])/gu, '-$1')
     .toLowerCase()
@@ -90,7 +97,7 @@ export function upsertHooksConfig(existing: string | undefined, ops: HooksConfig
   }
   const hooks = jsonObjectSchema.parse(previous ?? {});
   const nextHooks = { ...hooks };
-  for (const event of EVENTS) {
+  for (const event of eventsFor(ops)) {
     const current = hooks[event];
     const entries = Array.isArray(current) ? current : [];
     const command = commandFor(event, ops.commandPrefix);
@@ -120,7 +127,7 @@ export function removeHooksConfig(existing: string, ops: HooksConfigOps): string
   const hooks = current;
   const nextHooks = { ...hooks };
   let changed = false;
-  for (const event of EVENTS) {
+  for (const event of eventsFor(ops)) {
     const entries = hooks[event];
     if (!Array.isArray(entries)) continue;
     const results = entries.map((entry) => removeConcordCommands(entry, ops.commandPrefix));
@@ -176,7 +183,7 @@ export function hooksInstalled(ops: HooksConfigOps, env: NodeJS.ProcessEnv = pro
     const config = parseJsoncObject(readFileSync(path, 'utf8'));
     const hooks = config['hooks'];
     if (hooks === undefined || !isJsonObject(hooks)) return false;
-    return EVENTS.every((event) => {
+    return eventsFor(ops).every((event) => {
       const entries = hooks[event];
       return (
         Array.isArray(entries) &&
