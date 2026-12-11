@@ -142,10 +142,12 @@ Os comandos da CLI e os hooks apoiados pela nuvem não abrem o armazenamento SQL
 | GitHub Copilot CLI                                      | [Configuração e entrega](./docs/github-copilot-cli.md) |
 | Kiro                                                    | [Configuração e entrega](./docs/kiro.md)               |
 | OpenCode                                                | [Configuração e entrega](./docs/opencode.md)           |
-| Devin CLI                                               | Configuração no nível do projeto com `concord setup`   |
+| OpenHands                                               | [Configuração e entrega](./docs/openhands.md)          |
+| Devin CLI                                               | [Configuração e entrega](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)                          | [Configuração e entrega](./docs/conductor.md)          |
 | Aider (sem cliente MCP)                                 | [Configuração só via shell](./docs/aider.md)           |
 | T3 Code                                                 | [Configuração e entrega](./docs/t3-code.md)            |
+| Qwen Code                                               | [Configuração e entrega](./docs/qwen-code.md)          |
 | Qualquer outro agente de programação compatível com MCP | [Configuração manual](./docs/other-mcp-clients.md)     |
 
 > Não existe um comando de barra `/concord` universal — os comandos variam de cliente para cliente. O Concord funciona por meio de ferramentas MCP e das instruções instaladas em qualquer cliente compatível com MCP. Um agente capaz de executar comandos de shell, mas que não pode hospedar um cliente MCP, usa o [`concord work`](#agentes-só-com-shell-concord-work) no lugar.

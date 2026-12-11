@@ -142,10 +142,12 @@ CLI-команды и хуки, работающие через облако, н
 | GitHub Copilot CLI                         | [Настройка и доставка](./docs/github-copilot-cli.md) |
 | Kiro                                       | [Настройка и доставка](./docs/kiro.md)               |
 | OpenCode                                   | [Настройка и доставка](./docs/opencode.md)           |
-| Devin CLI                                  | Настройка на уровне проекта через `concord setup`    |
+| OpenHands                                  | [Настройка и доставка](./docs/openhands.md)          |
+| Devin CLI                                  | [Настройка и доставка](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)             | [Настройка и доставка](./docs/conductor.md)          |
 | Aider (без MCP-клиента)                    | [Настройка только через shell](./docs/aider.md)      |
 | T3 Code                                    | [Настройка и доставка](./docs/t3-code.md)            |
+| Qwen Code                                  | [Настройка и доставка](./docs/qwen-code.md)          |
 | Любой другой кодинг-агент с поддержкой MCP | [Ручная настройка](./docs/other-mcp-clients.md)      |
 
 > Универсальной слэш-команды `/concord` не существует: команды зависят от клиента. Concord работает через MCP-инструменты и установленные инструкции в любом клиенте с поддержкой MCP. Агент, способный выполнять shell-команды, но не способный разместить MCP-клиент, использует [`concord work`](#агенты-работающие-только-через-shell-concord-work).

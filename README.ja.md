@@ -128,25 +128,27 @@ concord --version
 
 ## 対応エージェント
 
-| エージェント                              | 連携ガイド                                           |
-| ----------------------------------------- | ---------------------------------------------------- |
-| Claude Code                               | [セットアップと配信](./docs/claude-code.md)          |
-| Codex                                     | [セットアップと配信](./docs/codex.md)                |
-| Cursor                                    | [セットアップと配信](./docs/cursor.md)               |
-| Gemini CLI                                | [セットアップと配信](./docs/gemini-cli.md)           |
-| Grok Build                                | [セットアップと配信](./docs/grok-build.md)           |
-| Goose                                     | [セットアップと配信](./docs/goose.md)                |
-| OpenClaw                                  | [セットアップと配信](./docs/openclaw.md)             |
-| DeepSeek Harness                          | [セットアップと配信](./docs/deepseek.md)             |
-| Google Antigravity                        | [セットアップと配信](./docs/antigravity.md)          |
-| GitHub Copilot CLI                        | [セットアップと配信](./docs/github-copilot-cli.md)   |
-| Kiro                                      | [セットアップと配信](./docs/kiro.md)                 |
-| OpenCode                                  | [セットアップと配信](./docs/opencode.md)             |
-| Devin CLI                                 | `concord setup` によるプロジェクト単位のセットアップ |
-| Conductor（Claude Code、Codex）           | [セットアップと配信](./docs/conductor.md)            |
-| Aider（MCP クライアントなし）             | [シェルのみのセットアップ](./docs/aider.md)          |
-| T3 Code                                   | [セットアップと配信](./docs/t3-code.md)              |
-| その他の MCP 対応コーディングエージェント | [手動セットアップ](./docs/other-mcp-clients.md)      |
+| エージェント                              | 連携ガイド                                         |
+| ----------------------------------------- | -------------------------------------------------- |
+| Claude Code                               | [セットアップと配信](./docs/claude-code.md)        |
+| Codex                                     | [セットアップと配信](./docs/codex.md)              |
+| Cursor                                    | [セットアップと配信](./docs/cursor.md)             |
+| Gemini CLI                                | [セットアップと配信](./docs/gemini-cli.md)         |
+| Grok Build                                | [セットアップと配信](./docs/grok-build.md)         |
+| Goose                                     | [セットアップと配信](./docs/goose.md)              |
+| OpenClaw                                  | [セットアップと配信](./docs/openclaw.md)           |
+| DeepSeek Harness                          | [セットアップと配信](./docs/deepseek.md)           |
+| Google Antigravity                        | [セットアップと配信](./docs/antigravity.md)        |
+| GitHub Copilot CLI                        | [セットアップと配信](./docs/github-copilot-cli.md) |
+| Kiro                                      | [セットアップと配信](./docs/kiro.md)               |
+| OpenCode                                  | [セットアップと配信](./docs/opencode.md)           |
+| OpenHands                                 | [セットアップと配信](./docs/openhands.md)          |
+| Devin CLI                                 | [セットアップと配信](./docs/devin-cli.md)          |
+| Conductor（Claude Code、Codex）           | [セットアップと配信](./docs/conductor.md)          |
+| Aider（MCP クライアントなし）             | [シェルのみのセットアップ](./docs/aider.md)        |
+| T3 Code                                   | [セットアップと配信](./docs/t3-code.md)            |
+| Qwen Code                                 | [セットアップと配信](./docs/qwen-code.md)          |
+| その他の MCP 対応コーディングエージェント | [手動セットアップ](./docs/other-mcp-clients.md)    |
 
 > 共通の `/concord` スラッシュコマンドはありません。コマンドはクライアントごとに異なります。Concord は、MCP に対応したどのクライアントでも、MCP ツールとインストール済みの手順を通じて動作します。シェルコマンドは実行できるが MCP クライアントをホストできないエージェントは、代わりに [`concord work`](#シェルのみのエージェントconcord-work) を使ってください。
 

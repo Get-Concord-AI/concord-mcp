@@ -142,10 +142,12 @@ concord --version
 | GitHub Copilot CLI                | [설정 및 전달](./docs/github-copilot-cli.md) |
 | Kiro                              | [설정 및 전달](./docs/kiro.md)               |
 | OpenCode                          | [설정 및 전달](./docs/opencode.md)           |
-| Devin CLI                         | `concord setup`을 통한 프로젝트 수준 설정    |
+| OpenHands                         | [설정 및 전달](./docs/openhands.md)          |
+| Devin CLI                         | [설정 및 전달](./docs/devin-cli.md)          |
 | Conductor (Claude Code, Codex)    | [설정 및 전달](./docs/conductor.md)          |
 | Aider (MCP 클라이언트 없음)       | [셸 전용 설정](./docs/aider.md)              |
 | T3 Code                           | [설정 및 전달](./docs/t3-code.md)            |
+| Qwen Code                         | [설정 및 전달](./docs/qwen-code.md)          |
 | MCP를 지원하는 기타 코딩 에이전트 | [수동 설정](./docs/other-mcp-clients.md)     |
 
 > 범용 `/concord` 슬래시 명령은 없으며, 명령은 클라이언트마다 다릅니다. Concord는 MCP를 지원하는 모든 클라이언트에서 MCP 도구와 설치된 지침을 통해 작동합니다. 셸 명령은 실행할 수 있지만 MCP 클라이언트를 호스팅할 수 없는 에이전트는 대신 [`concord work`](#셸-전용-에이전트-concord-work)를 사용합니다.
