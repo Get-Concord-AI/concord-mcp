@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type { AgentExecutionStatus, AgentRecord, AgentStatus, TaskRecord } from '../db/index.js';
 
 /**
@@ -263,6 +265,18 @@ export function presentAgents(
   return agents.filter((agent) => isPresent(agent, now, thresholds));
 }
 
+const cursorSchema = z.tuple([z.string(), z.string()]);
+
+/** A damaged cursor must not read as the end of the list. */
+function decodeCursor(cursor: string): string {
+  try {
+    const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+    return JSON.stringify(cursorSchema.parse(JSON.parse(decoded)));
+  } catch {
+    throw new Error('Use the cursor returned with the previous page of older agents.');
+  }
+}
+
 export interface ArchivedOptions {
   archived?: boolean;
   limit?: number | undefined;
@@ -278,10 +292,7 @@ export function archivedPage(
   // page's final agent has since returned to the present roster.
   const key = (agent: AgentRecord) => JSON.stringify([agent.lastSeen, agent.agentId]);
   const older = agents.filter((agent) => !isPresent(agent, now));
-  const boundary =
-    options.cursor === undefined
-      ? undefined
-      : Buffer.from(options.cursor, 'base64url').toString('utf8');
+  const boundary = options.cursor === undefined ? undefined : decodeCursor(options.cursor);
   const ordered = older
     .filter((agent) => boundary === undefined || key(agent) < boundary)
     .sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));

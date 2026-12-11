@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentRecord, TaskRecord } from '../../src/db/index.js';
 import {
+  archivedPage,
   buildRoster,
   DEFAULT_PRESENCE_THRESHOLDS,
   detectStaleClaims,
@@ -361,5 +362,15 @@ describe('detectStaleClaims for assigned tasks', () => {
   it('flags an assigned task that names no assignee', () => {
     const stale = detectStaleClaims([assigned({ assignedAgentId: null })], [assignee], NOW);
     expect(stale.map((claim) => [claim.reason, claim.agentId])).toEqual([['unowned', null]]);
+  });
+});
+
+describe('archivedPage', () => {
+  it('rejects a damaged cursor instead of reporting the end of the list', () => {
+    const agents = [agent({ agentId: 'old', lastSeen: new Date(0).toISOString() })];
+    const notAPosition = Buffer.from('{}').toString('base64url');
+    for (const cursor of ['!', 'abc', notAPosition]) {
+      expect(() => archivedPage(agents, Date.now(), { cursor })).toThrow('Use the cursor returned');
+    }
   });
 });
