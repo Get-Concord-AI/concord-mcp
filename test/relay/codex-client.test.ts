@@ -12,7 +12,20 @@ import { CodexDaemonClient } from '../../src/relay/codex-client.js';
 /** RFC 6455 magic. The proxy client and a standards-compliant daemon both use it. */
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
-const rpcSchema = z.object({ id: z.number().optional(), method: z.string().optional() }).loose();
+type JsonValue = z.infer<ReturnType<typeof z.json>>;
+
+const rpcSchema = z
+  .object({
+    id: z.number().optional(),
+    method: z.string().optional(),
+    params: z.record(z.string(), z.json()).optional(),
+  })
+  .loose();
+
+interface CapturedRequest {
+  method: string;
+  params: Record<string, JsonValue> | undefined;
+}
 
 const PROXY = `import { writeFileSync } from 'node:fs';
 import net from 'node:net';
@@ -92,6 +105,7 @@ function running(pid: number): boolean {
 interface ProxyFixture {
   client: CodexDaemonClient;
   methods: string[];
+  requests: CapturedRequest[];
   upgraded: () => boolean;
   pid: () => number;
   drop: () => void;
@@ -105,6 +119,7 @@ async function proxyFixture(
   results: (method: string, params: unknown) => object = () => ({}),
 ): Promise<ProxyFixture> {
   const methods: string[] = [];
+  const requests: CapturedRequest[] = [];
   const sockets: Socket[] = [];
   let upgraded = false;
   let buffer: Buffer = Buffer.alloc(0);
@@ -145,8 +160,9 @@ async function proxyFixture(
         const message = rpcSchema.safeParse(value);
         if (!message.success || message.data.method === undefined) continue;
         methods.push(message.data.method);
+        requests.push({ method: message.data.method, params: message.data.params });
         if (!reply || message.data.id === undefined) continue;
-        const result = results(message.data.method, message.data['params']);
+        const result = results(message.data.method, message.data.params);
         socket.write(textFrame(JSON.stringify({ id: message.data.id, result })));
       }
     });
@@ -165,6 +181,7 @@ async function proxyFixture(
   return {
     client,
     methods,
+    requests,
     upgraded: () => upgraded,
     pid: () => Number(readFileSync(pidPath, 'utf8')),
     drop: () => {
@@ -297,6 +314,20 @@ describe('CodexDaemonClient', () => {
     expect(fixture.methods).toContain('initialize');
   });
 
+  it('resumes threads without requesting turn history', async () => {
+    const fixture = await proxyFixture(true, true, (method) =>
+      method === 'thread/loaded/list' ? { data: ['t-1'], nextCursor: null } : {},
+    );
+    stop.push(fixture.stop);
+
+    await fixture.client.connect();
+    await fixture.client.resumeThread('t-1');
+
+    expect(fixture.requests.filter((request) => request.method === 'thread/resume')).toEqual([
+      { method: 'thread/resume', params: { threadId: 't-1', excludeTurns: true } },
+    ]);
+  });
+
   it('rejects a silent daemon at 10000ms, drops the pending call, and kills the child', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const fixture = await proxyFixture(false);
@@ -329,7 +360,9 @@ describe('CodexDaemonClient', () => {
     await fixture.client.connect();
     await fixture.client.resumeThread('t-2');
 
-    expect(fixture.methods).toContain('thread/resume');
+    expect(fixture.requests.filter((request) => request.method === 'thread/resume')).toEqual([
+      { method: 'thread/resume', params: { threadId: 't-2', excludeTurns: true } },
+    ]);
     expect(running(fixture.pid())).toBe(true);
   });
 
