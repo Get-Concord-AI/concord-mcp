@@ -283,7 +283,11 @@ describe('cloud runtime', () => {
     writeFileSync(join(runtime.repoRoot, '.concord'), 'blocked');
 
     expect(() => {
-      updateAgentState(runtime, REGISTRATION.agentKey, { monitorNudgedAt: Date.now() });
+      updateAgentState(runtime, REGISTRATION.agentKey, {
+        agentId: 'a-uuid',
+        machineId: 'm-uuid',
+        monitorNudgedAt: Date.now(),
+      });
     }).not.toThrow();
   });
 });
