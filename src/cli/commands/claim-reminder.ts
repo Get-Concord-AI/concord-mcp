@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { listCloudTasks, readAgentState, type CloudRuntime } from '../../cloud/runtime.js';
@@ -30,6 +30,21 @@ export async function hasCloudClaim(runtime: CloudRuntime, agentKey: string): Pr
 
 export const CLAIM_REMINDER =
   'Concord: you edited files without a work claim. Call start_work with your task and expected files (load the tool first if needed).';
+
+const MARKER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Drops the markers of sessions too old to still be editing. */
+function pruneMarkers(dir: string): void {
+  try {
+    const cutoff = Date.now() - MARKER_RETENTION_MS;
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).mtimeMs < cutoff) rmSync(path, { force: true });
+    }
+  } catch {
+    // Another hook may be pruning too; a leftover marker is harmless.
+  }
+}
 
 /** Fail open, including concurrent post-tool invocations. Only explicit file
  * editing tools count; arbitrary shell commands are not reliable edit evidence.
@@ -77,6 +92,7 @@ export async function claimReminder(
     // look its claim up again, over the network, on every edit it makes.
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
+    pruneMarkers(dir);
     return claimed ? undefined : CLAIM_REMINDER;
   } catch {
     return undefined;

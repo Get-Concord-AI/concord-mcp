@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -108,6 +108,18 @@ describe('post-tool work claim reminder', () => {
     expect(results.filter(Boolean)).toEqual([CLAIM_REMINDER]);
     expect(await run('one')).toBeUndefined();
     expect(await run('two')).toBe(CLAIM_REMINDER);
+  });
+
+  it('drops the markers of long-gone sessions', async () => {
+    const settings = env();
+    const dir = join(settings['HOME'] ?? '', '.concord', 'claim-reminders');
+    await claimReminder(edit, 'old', 'codex', () => false, settings);
+    const [old] = readdirSync(dir);
+    const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+    utimesSync(join(dir, old ?? ''), longAgo, longAgo);
+    await claimReminder(edit, 'new', 'codex', () => false, settings);
+    expect(readdirSync(dir)).toHaveLength(1);
+    expect(readdirSync(dir)).not.toContain(old);
   });
 
   it('skips claimed work, subagents, non-edits, and unsafe hook channels', async () => {
