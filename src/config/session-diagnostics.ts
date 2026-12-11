@@ -5,12 +5,16 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 
 import { userConcordDir } from './user-config.js';
 import { VERSION } from '../version.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const VERSION_RETENTION_MS = 30 * DAY_MS;
 
 function directory(env: NodeJS.ProcessEnv): string {
   return join(userConcordDir(env), 'diagnostics');
@@ -24,6 +28,16 @@ function versionPath(agentId: string, env: NodeJS.ProcessEnv, source: 'server' |
   );
 }
 
+/** Drops the versions of sessions too old to still be running. */
+function pruneVersions(env: NodeJS.ProcessEnv): void {
+  const cutoff = Date.now() - VERSION_RETENTION_MS;
+  for (const name of readdirSync(directory(env))) {
+    if (!/\.(?:hook-)?version$/u.test(name)) continue;
+    const path = join(directory(env), name);
+    if (statSync(path).mtimeMs < cutoff) rmSync(path, { force: true });
+  }
+}
+
 export function recordSessionVersion(
   agentId: string,
   env = process.env,
@@ -32,6 +46,7 @@ export function recordSessionVersion(
   try {
     mkdirSync(directory(env), { recursive: true });
     writeFileSync(versionPath(agentId, env, source), VERSION);
+    pruneVersions(env);
   } catch {
     // Diagnostics never prevent a session from starting.
   }
@@ -49,8 +64,6 @@ export function sessionVersion(
     return undefined;
   }
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function failuresPath(env: NodeJS.ProcessEnv, day: number): string {
   return join(directory(env), `hook-failures-${String(day)}.log`);

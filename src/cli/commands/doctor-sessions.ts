@@ -87,16 +87,21 @@ export function localSessionLines(
   const current = currentAgent(repos, env, repoRoot);
   const tasks = repos?.tasks.list() ?? [];
   const sessions = (repos?.agents.list() ?? [])
-    .filter((agent) => current === agent.agentId || isPresent(agent, now))
     .map((agent) => ({
+      agent,
+      wakeable:
+        receiverActive(repos?.agentEndpoints.getByAgent(agent.agentId), now) ||
+        waiterActive(agent.agentId, defaultWaiterDir(env), now),
+    }))
+    // A session something can still wake is here, however long it has been idle.
+    .filter(({ agent, wakeable }) => current === agent.agentId || wakeable || isPresent(agent, now))
+    .map(({ agent, wakeable }) => ({
       agentId: agent.agentId,
       lastSeen: agent.lastSeen,
       claims: tasks
         .filter((task) => task.agentId === agent.agentId && CLAIMED_STATUSES.has(task.status))
         .map((task) => task.taskId),
-      wakeable:
-        receiverActive(repos?.agentEndpoints.getByAgent(agent.agentId), now) ||
-        waiterActive(agent.agentId, defaultWaiterDir(env), now),
+      wakeable,
     }));
   return sessionLines(current, env, sessions, now);
 }

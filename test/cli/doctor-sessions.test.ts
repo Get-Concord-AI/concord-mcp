@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -101,6 +109,54 @@ describe('doctor session health', () => {
       ).toContain('wakeable     yes');
     } finally {
       db.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('lists a session that can still be woken after a long idle', () => {
+    const home = mkdtempSync(join(tmpdir(), 'doctor-idle-'));
+    const env = { HOME: home, USERPROFILE: home };
+    const db = openDatabase(':memory:');
+    try {
+      const repos = createRepositories(db);
+      const now = Date.now();
+      for (const agentId of ['codex:hosted', 'codex:closed']) {
+        repos.agents.upsert({ agentId, kind: 'codex' }, new Date(now - 3 * 3600_000).toISOString());
+      }
+      repos.agentEndpoints.upsert({
+        endpointId: 'host',
+        agentId: 'codex:hosted',
+        provider: 'codex',
+        transport: 'local-ipc',
+        capabilities: ['local-ipc', 'inject', 'idle'],
+        address: 'unused',
+        credentialHash: 'unused',
+        expiresAt: new Date(now + 60_000).toISOString(),
+      });
+      const lines = localSessionLines(repos, env, now).join('\n');
+      expect(lines).toMatch(/codex:hosted .*wakeable {3}version/u);
+      expect(lines).not.toContain('codex:closed');
+    } finally {
+      db.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('drops the recorded versions of long-gone sessions', () => {
+    const home = mkdtempSync(join(tmpdir(), 'doctor-versions-'));
+    const env = { HOME: home, USERPROFILE: home };
+    const dir = join(home, '.concord', 'diagnostics');
+    try {
+      recordSessionVersion('test:old', env);
+      recordSessionVersion('test:old', env, 'hook');
+      const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+      const old = readdirSync(dir);
+      expect(old).toHaveLength(2);
+      for (const name of old) utimesSync(join(dir, name), longAgo, longAgo);
+      recordSessionVersion('test:new', env);
+      expect(readdirSync(dir)).toHaveLength(1);
+      expect(old).not.toContain(readdirSync(dir)[0]);
+    } finally {
       rmSync(home, { recursive: true, force: true });
     }
   });
