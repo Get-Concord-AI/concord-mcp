@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { runGeminiMonitorHook } from '../../src/cli/commands/gemini-monitor-hook.js';
-import { LISTENER_NUDGE_COOLDOWN_MS } from '../../src/cli/commands/listener-nudge-cooldown.js';
+import {
+  LISTENER_NUDGE_COOLDOWN_MS,
+  takeListenerNudge,
+} from '../../src/cli/commands/listener-nudge-cooldown.js';
 import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
 import { openContext } from '../../src/cli/context.js';
 import { monitorCapabilityFor } from '../../src/domain/delivery.js';
@@ -70,6 +73,18 @@ describe('Gemini BeforeAgent listener recovery', () => {
     const later = asked + LISTENER_NUDGE_COOLDOWN_MS;
     expect(await runGeminiMonitorHook(payload, cwd, env, later - 1)).toBe('{}');
     expect(await runGeminiMonitorHook(payload, cwd, env, later)).toBe(first);
+  });
+
+  it('keeps no record once its cooldown is over', () => {
+    const { env } = fixture();
+    const dir = join(env['HOME'] ?? '', '.concord', 'listener-nudges');
+    expect(takeListenerNudge('gemini:old', env)).toBe(true);
+    const [old] = readdirSync(dir);
+    const before = new Date(Date.now() - LISTENER_NUDGE_COOLDOWN_MS - 60_000);
+    utimesSync(join(dir, old ?? ''), before, before);
+    expect(takeListenerNudge('gemini:new', env)).toBe(true);
+    expect(readdirSync(dir)).toHaveLength(1);
+    expect(readdirSync(dir)).not.toContain(old);
   });
 
   it('does not nudge outside a workspace or inside a subagent', async () => {

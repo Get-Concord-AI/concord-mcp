@@ -1,11 +1,24 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { userConcordDir } from '../../config/user-config.js';
 
 /** How long an unanswered listener reminder stays quiet before it is repeated. */
 export const LISTENER_NUDGE_COOLDOWN_MS = 10 * 60 * 1000;
+
+/** Drops the records whose cooldown is over: they no longer hold anything back. */
+function pruneRecords(dir: string): void {
+  try {
+    const cutoff = Date.now() - LISTENER_NUDGE_COOLDOWN_MS;
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).mtimeMs < cutoff) rmSync(path, { force: true });
+    }
+  } catch {
+    // Another hook may be pruning too; a leftover record is harmless.
+  }
+}
 
 /**
  * Whether this agent may be asked to start its listener now, recording the ask.
@@ -29,6 +42,7 @@ export function takeListenerNudge(
   try {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path, String(now));
+    pruneRecords(dir);
     return true;
   } catch {
     return false;
