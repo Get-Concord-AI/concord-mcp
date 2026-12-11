@@ -174,10 +174,14 @@ export function updateAgentState(
   const parsed = cacheSchema.safeParse(next);
   if (!parsed.success) return;
   const path = agentCachePath(runtime.repoRoot, agentKey);
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(parsed.data, null, 2)}\n`);
-  renameSync(temp, path);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const temp = `${path}.${String(process.pid)}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(parsed.data, null, 2)}\n`);
+    renameSync(temp, path);
+  } catch {
+    return;
+  }
 }
 
 /** A drain's key, held from before it asks until its answer has arrived. */

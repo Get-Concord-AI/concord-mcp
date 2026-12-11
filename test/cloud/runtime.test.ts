@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, renameSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -276,5 +276,14 @@ describe('cloud runtime', () => {
       agentId: 'a-uuid',
       watchingUntil: 5,
     });
+  });
+
+  it('does not throw when the agent state cache cannot be written', () => {
+    const runtime = runtimeWith(fakeCloud(registering).fetch);
+    writeFileSync(join(runtime.repoRoot, '.concord'), 'blocked');
+
+    expect(() => {
+      updateAgentState(runtime, REGISTRATION.agentKey, { monitorNudgedAt: Date.now() });
+    }).not.toThrow();
   });
 });
