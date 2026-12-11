@@ -1,3 +1,4 @@
+import { removeImportedCursorHooks } from '../../install/codex-imported-hooks.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -134,6 +135,9 @@ export async function runDoctorCommand(
   const isEphemeral = options.isEphemeral ?? isEphemeralPath;
   const broken = brokenAdapterLinks(moduleUrl, env, isEphemeral);
   const preface: string[] = [];
+  if (options.fix === true && removeImportedCursorHooks(env) !== undefined) {
+    preface.push('Removed imported Concord Cursor hooks from Codex.', '');
+  }
   if (broken.length > 0) {
     const approved =
       options.fix === true || (options.confirm !== undefined && (await options.confirm(broken)));
