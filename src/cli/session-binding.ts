@@ -64,9 +64,9 @@ const BINDINGLESS_KINDS: ReadonlySet<string> = new Set(['codex', 'hermes']);
  * Record that this hook's client hosts `identity` — the client pid and any
  * wrapper shells below it, so a shell between client and hook still leaves
  * the binding where the client's MCP servers can see it. The rows are
- * rewritten on every session-start fire: rows this agent left for older hook
- * shells (a returning session after A → B → A) are dropped first, so only
- * the current client's lineage points at it.
+ * rewritten on every client hook fire that records one: rows this agent left
+ * for older hook shells (a returning session after A → B → A) are dropped
+ * first, so only the current client's lineage points at it.
  */
 export function recordClientBinding(
   repos: Repositories,

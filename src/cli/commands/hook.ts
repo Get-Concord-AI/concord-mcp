@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { presentRoster } from '../../artifacts/roster.js';
 import type { Repositories } from '../../db/index.js';
+import type { AncestorProcess } from '../../parent-chain.js';
 import { linkedMachine } from '../../cloud/target.js';
 import {
   agentIdForSession,
@@ -194,6 +195,7 @@ export function handleAntigravitySessionStart(
   repos: Repositories,
   rawJson: string,
   workspace: string = process.cwd(),
+  ancestors?: readonly AncestorProcess[],
 ): { agentId: string | undefined; output: string } {
   const sessionId = hookSessionId(rawJson);
   if (sessionId === undefined) {
@@ -211,6 +213,7 @@ export function handleAntigravitySessionStart(
   };
   const agentId = identity.agentId;
   ensureAgentRegistered(repos, identity, workspace);
+  recordClientBinding(repos, identity, ancestors);
   registerPullEndpoint(repos, agentId, 'antigravity');
 
   const others = presentRoster(repos).filter((entry) => entry.agentId !== agentId);
@@ -249,6 +252,7 @@ export function handleAntigravityPreInvocation(
   repos: Repositories,
   rawJson: string,
   workspace: string = process.cwd(),
+  ancestors?: readonly AncestorProcess[],
 ): { output: string } {
   const sessionId = hookSessionId(rawJson);
   if (sessionId === undefined) {
@@ -261,6 +265,7 @@ export function handleAntigravityPreInvocation(
   };
   const agentId = identity.agentId;
   ensureAgentRegistered(repos, identity, workspace);
+  recordClientBinding(repos, identity, ancestors);
 
   const messages = observeThenDrain(repos, agentId, rawJson, sessionId);
   const watching = receiverActive(repos.agentEndpoints.getByAgent(agentId));
