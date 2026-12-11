@@ -114,6 +114,8 @@ const cacheSchema = cachedAgent.extend({
   machineKey: z.string(),
   /** Until when a running `inbox watch` holds this agent's receiver, in ms. */
   watchingUntil: z.number().optional(),
+  /** When this session was first asked to start its monitor, in ms. */
+  monitorNudgedAt: z.number().optional(),
   /**
    * Token of the monitor that last heartbeated `watchingUntil`. A fallback
    * receiver shares the lease (`receiverOwner`) but never the watching
@@ -172,10 +174,14 @@ export function updateAgentState(
   const parsed = cacheSchema.safeParse(next);
   if (!parsed.success) return;
   const path = agentCachePath(runtime.repoRoot, agentKey);
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.${String(process.pid)}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(parsed.data, null, 2)}\n`);
-  renameSync(temp, path);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const temp = `${path}.${String(process.pid)}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(parsed.data, null, 2)}\n`);
+    renameSync(temp, path);
+  } catch {
+    return;
+  }
 }
 
 /** A drain's key, held from before it asks until its answer has arrived. */
