@@ -110,6 +110,12 @@ function codexAppServer() {
           turn += 1;
           result = { turn: { id: `turn-${String(turn)}` } };
         }
+        // Threads sessions under test opened here; an app's own server has others.
+        if (frame.method === 'thread/loaded/list') {
+          const openPath = join(shimDir, 'codex-open-threads');
+          const open = existsSync(openPath) ? readFileSync(openPath, 'utf8') : '';
+          result = { data: open.split('\n').filter(Boolean), nextCursor: null };
+        }
         if (frame.method === 'turn/steer')
           result = { turnId: frame.params?.expectedTurnId ?? null };
         ws.send(JSON.stringify({ id: frame.id, result }));
