@@ -54,7 +54,9 @@ describe('session startup guidance', () => {
       registeredLine('codex:example', 'codex'),
       sessionStartMessage('example', []),
     ]) {
-      expect(message).toContain("don't poll or start a monitor");
+      expect(message).toContain("don't poll for them");
+      // A running monitor can be what keeps an idle session open.
+      expect(message).not.toContain('monitor');
     }
     for (const message of [
       sessionStartMessage('example', [], DEVIN_SESSION_IDENTITY),
@@ -63,7 +65,7 @@ describe('session startup guidance', () => {
       clineSessionStartMessage('example', undefined, []),
     ]) {
       expect(message).toContain('concord inbox drain');
-      expect(message).not.toContain("don't poll or start a monitor");
+      expect(message).not.toContain("don't poll for them");
     }
   });
 
@@ -72,12 +74,12 @@ describe('session startup guidance', () => {
       const message = registeredLine('example', provider);
       expect(message).toContain(claim);
       expect(message).toContain('--provider ' + provider);
-      expect(message).not.toContain("don't poll or start a monitor");
+      expect(message).not.toContain("don't poll for them");
     }
     const message = antigravitySessionStartMessage('example', []);
     expect(message).toContain(claim);
     expect(message).toContain('--provider antigravity');
-    expect(message).not.toContain("don't poll or start a monitor");
+    expect(message).not.toContain("don't poll for them");
     for (const path of [
       'plugin/cursor/concord-relay/cursor-hook.mjs',
       'plugin/gemini/concord-relay/hooks/session-register.mjs',

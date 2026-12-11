@@ -75,10 +75,13 @@ export const CLAIM_GUIDANCE =
   'Before editing files, call start_work with your task and expected files ' +
   '(load the tool first if your client defers it).';
 
-/** Claim guidance plus how messages arrive: delivered, unless a monitor is needed. */
+/**
+ * Claim guidance plus how messages arrive: delivered, unless a monitor is
+ * needed. It never discourages a monitor: some apps close an idle session
+ * unless one is running.
+ */
 export function startupGuidance(monitor?: string): string {
-  const delivery =
-    monitor ?? "Concord delivers peer messages as context; don't poll or start a monitor.";
+  const delivery = monitor ?? "Concord delivers peer messages as context; don't poll for them.";
   return `${CLAIM_GUIDANCE} ${delivery}`;
 }
 
