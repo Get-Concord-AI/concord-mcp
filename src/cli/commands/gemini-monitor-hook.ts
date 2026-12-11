@@ -5,15 +5,17 @@ import { resolveAgentId } from '../agent-identity.js';
 import { cloudAccess, HOOK_TIMEOUT_MS, watching } from './cloud-inbox.js';
 import { workspaceExists } from './inbox-hook.js';
 import { eventName, isSubagentHook, parseObservedHook } from './inbox-observe.js';
+import { takeListenerNudge } from './listener-nudge-cooldown.js';
 
 /** Gemini's BeforeAgent hook runs once per prompt and adds tagged hook context.
- * A live receiver lease suppresses reminders; an expired one lets the next
- * prompt recover a dead monitor. No idle wake is possible without that monitor.
+ * A live receiver lease suppresses reminders; an expired one lets a later
+ * prompt recover a dead monitor, at most once per cooldown. No idle wake is possible without that monitor.
  */
 export async function runGeminiMonitorHook(
   payload: string,
   cwd = process.cwd(),
   env = process.env,
+  now = Date.now(),
 ): Promise<string> {
   const hook = parseObservedHook(payload);
   if (
@@ -28,10 +30,19 @@ export async function runGeminiMonitorHook(
   if (access.kind === 'unusable') return '{}';
   if (access.kind === 'local' && !workspaceExists(cwd, env)) return '{}';
   const agentId = resolveAgentId(undefined, env, { kind: 'gemini', hookPayload: payload });
-  if (access.kind === 'cloud') {
-    return geminiMonitorContext(agentId, watching(access.runtime, agentId));
-  }
+  const receiverIsActive =
+    access.kind === 'cloud'
+      ? watching(access.runtime, agentId)
+      : await localReceiverActive(cwd, env, agentId);
+  if (receiverIsActive || !takeListenerNudge(agentId, env, now)) return '{}';
+  return geminiMonitorContext(agentId, false);
+}
+
+async function localReceiverActive(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  agentId: string,
+): Promise<boolean> {
   const { openContext } = await import('../context.js');
-  const endpoint = openContext(cwd, env).repos.agentEndpoints.getByAgent(agentId);
-  return geminiMonitorContext(agentId, receiverActive(endpoint));
+  return receiverActive(openContext(cwd, env).repos.agentEndpoints.getByAgent(agentId));
 }

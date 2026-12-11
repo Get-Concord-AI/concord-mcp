@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { runGeminiMonitorHook } from '../../src/cli/commands/gemini-monitor-hook.js';
+import { LISTENER_NUDGE_COOLDOWN_MS } from '../../src/cli/commands/listener-nudge-cooldown.js';
 import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
 import { openContext } from '../../src/cli/context.js';
 import { monitorCapabilityFor } from '../../src/domain/delivery.js';
@@ -23,7 +24,8 @@ const response = z.object({
 
 function fixture(): { cwd: string; env: NodeJS.ProcessEnv } {
   const cwd = mkdtempSync(join(tmpdir(), 'concord-gemini-hook-'));
-  return { cwd, env: { ...process.env, CONCORD_REPO_ROOT: cwd } };
+  const home = mkdtempSync(join(tmpdir(), 'concord-gemini-home-'));
+  return { cwd, env: { ...process.env, HOME: home, USERPROFILE: home, CONCORD_REPO_ROOT: cwd } };
 }
 
 describe('Gemini BeforeAgent listener recovery', () => {
@@ -34,7 +36,8 @@ describe('Gemini BeforeAgent listener recovery', () => {
     const endpoint = repos.agentEndpoints.getByAgent(AGENT);
     if (endpoint === undefined) throw new Error('Missing endpoint');
 
-    const first = await runGeminiMonitorHook(payload, cwd, env);
+    const asked = Date.now();
+    const first = await runGeminiMonitorHook(payload, cwd, env, asked);
     const parsed = response.parse(JSON.parse(first));
     expect(parsed.hookSpecificOutput.additionalContext).toContain(
       `concord inbox watch --agent ${AGENT} --provider gemini --once`,
@@ -53,7 +56,20 @@ describe('Gemini BeforeAgent listener recovery', () => {
       endpoint.endpointId,
       new Date(Date.now() - 1).toISOString(),
     );
-    expect(await runGeminiMonitorHook(payload, cwd, env)).toBe(first);
+    const later = asked + LISTENER_NUDGE_COOLDOWN_MS;
+    expect(await runGeminiMonitorHook(payload, cwd, env, later)).toBe(first);
+  });
+
+  it('does not repeat an ignored reminder on every prompt', async () => {
+    const { cwd, env } = fixture();
+    openContext(cwd, env);
+    const asked = Date.now();
+    const first = await runGeminiMonitorHook(payload, cwd, env, asked);
+    expect(first).not.toBe('{}');
+    expect(await runGeminiMonitorHook(payload, cwd, env, asked + 1)).toBe('{}');
+    const later = asked + LISTENER_NUDGE_COOLDOWN_MS;
+    expect(await runGeminiMonitorHook(payload, cwd, env, later - 1)).toBe('{}');
+    expect(await runGeminiMonitorHook(payload, cwd, env, later)).toBe(first);
   });
 
   it('does not nudge outside a workspace or inside a subagent', async () => {
