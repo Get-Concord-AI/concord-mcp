@@ -60,6 +60,7 @@ import {
   isGrokConcordServerOwned,
 } from './mcp-config.js';
 import { vibeHome } from './vibe-config.js';
+import { warpDetected, warpUserMcpPaths } from './warp-config.js';
 
 /** What turning global mode on or off changed, and what it could not. */
 export interface GlobalModeReport {
@@ -265,6 +266,13 @@ const USER_FILES: readonly UserFile[] = [
     },
     path: clineMcpSettingsPath,
     install: (existing) => upsertMcpServer(existing, undefined, clineManagedEnv()),
+    uninstall: removeMcpServer,
+  },
+  {
+    isDetected: (env) => warpDetected(env, executablePath('warp', env), process.platform),
+    registration: { id: 'warp', present: hasMcpServer, owned: isConcordServerOwned },
+    paths: (env) => warpUserMcpPaths(env, process.platform),
+    install: (existing) => upsertMcpServer(existing, undefined, agentKindEnv('warp')),
     uninstall: removeMcpServer,
   },
 ];

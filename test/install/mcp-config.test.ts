@@ -96,6 +96,7 @@ describe('installMcpConfigs', () => {
       join('.github', 'mcp.json'),
       join('.kiro', 'settings', 'mcp.json'),
       join('.junie', 'mcp', 'mcp.json'),
+      join('.warp', '.mcp.json'),
       join('.qwen', 'settings.json'),
       join('.gemini', 'settings.json'),
       join('.grok', 'config.toml'),
@@ -118,6 +119,7 @@ describe('installMcpConfigs', () => {
         .CONCORD_AGENT_KIND;
     expect(pinnedKind(join('.agents', 'mcp_config.json'))).toBe('antigravity');
     expect(pinnedKind(join('.github', 'mcp.json'))).toBe('copilot-cli');
+    expect(pinnedKind(join('.warp', '.mcp.json'))).toBe('warp');
     // Read by more than one harness, so each resolves its own session instead.
     expect(pinnedKind('.mcp.json')).toBeUndefined();
     const gemini = z
