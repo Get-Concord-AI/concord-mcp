@@ -16,7 +16,17 @@ const responseSchema = z
   })
   .loose();
 
+const loadedThreadsSchema = z
+  .object({ data: z.array(z.string()), nextCursor: z.string().nullish() })
+  .loose();
+
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 10_000;
+
+/**
+ * How often to ping the proxy. `codex app-server proxy` outlives the server it
+ * relays to and only notices that server is gone when asked to write to it.
+ */
+const PROXY_PING_MS = 15_000;
 
 interface PendingRequest {
   resolve(value: unknown): void;
@@ -134,8 +144,41 @@ export class CodexDaemonClient {
     this.notify('initialized', {});
   }
 
+  /**
+   * Join a thread this app-server already has open, or disconnect and throw.
+   *
+   * Codex lets one process write a thread. A thread open here is safe to join,
+   * whichever app shows it and whether it is new or resumed: its turns run in
+   * the one process that writes it. Any other thread belongs to another
+   * process, such as an app running its own `codex app-server`. Resuming that
+   * one would at best be refused and at worst take it over.
+   */
   async resumeThread(threadId: string): Promise<void> {
-    await this.request('thread/resume', { threadId, excludeTurns: true });
+    try {
+      if (!(await this.hasOpenThread(threadId))) {
+        throw new Error(
+          `Codex thread ${threadId} is not open in this app-server; another process runs it. ` +
+            'Concord delivers to it through its hooks instead.',
+        );
+      }
+      await this.request('thread/resume', { threadId, excludeTurns: true });
+    } catch (error) {
+      // Otherwise the open connection keeps a host that serves nothing running.
+      this.close();
+      throw error;
+    }
+  }
+
+  private async hasOpenThread(threadId: string): Promise<boolean> {
+    let cursor: string | undefined;
+    do {
+      const page = loadedThreadsSchema.parse(
+        await this.request('thread/loaded/list', cursor === undefined ? {} : { cursor }),
+      );
+      if (page.data.includes(threadId)) return true;
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    return false;
   }
 
   request(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
@@ -243,6 +286,13 @@ export class CodexDaemonClient {
         settled = true;
         clearTimeout(timer);
         this.socket = socket;
+        const pinging = setInterval(() => {
+          if (socket.readyState === WsWebSocket.OPEN) socket.ping();
+        }, PROXY_PING_MS);
+        pinging.unref();
+        socket.once('close', () => {
+          clearInterval(pinging);
+        });
         resolve();
       });
       socket.once('error', (error: Error) => {

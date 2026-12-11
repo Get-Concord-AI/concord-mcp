@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import { listCloudAgents } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
@@ -10,7 +11,7 @@ import {
   resolveIdentity,
   UNRESOLVED_IDENTITY_MESSAGE,
 } from '../../domain/identity.js';
-import { buildRoster, deriveLiveness } from '../../domain/presence.js';
+import { deriveLiveness } from '../../domain/presence.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { launchDetachedConcord } from '../detached-host.js';
@@ -113,9 +114,7 @@ export function localCopilotBackend(repos: Repositories, repoRoot: string): Copi
       return Promise.resolve();
     },
     roster: (agentId) =>
-      Promise.resolve(
-        buildRoster(repos.agents.list(), Date.now()).filter((entry) => entry.agentId !== agentId),
-      ),
+      Promise.resolve(presentRoster(repos).filter((entry) => entry.agentId !== agentId)),
     drain: (agentId, rawJson) => {
       // A live host is the session's single consumer: it pushes, and sweeps up
       // anything a push missed. Draining here too could show a message twice.

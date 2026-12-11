@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,9 +15,11 @@ import {
 } from '../../src/cloud/runtime.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import {
+  clientGone,
   cloudAccess,
   drainFromCloud,
   drainFromCloudCapped,
+  FALLBACK_HEAD_START_MS,
   registerInCloud,
   watchCloud,
   watching,
@@ -45,6 +48,19 @@ function message(content: string) {
   };
 }
 
+/** Above any pid a system hands out, so no process can ever hold it. */
+const DEAD_PID = 2 ** 30;
+
+function drainKeys(cloud: ReturnType<typeof fakeCloud>): string[] {
+  return cloud.requests
+    .filter((request) => request.path === '/v1/messages/drain')
+    .map((request) => z.object({ drainKey: z.string() }).parse(request.body).drainKey);
+}
+
+function lastDrainKey(cloud: ReturnType<typeof fakeCloud>): string {
+  return drainKeys(cloud).at(-1) ?? '';
+}
+
 describe('cloud inbox', () => {
   let repoRoot: string;
 
@@ -62,6 +78,15 @@ describe('cloud inbox', () => {
       checkoutRoot: repoRoot,
       fetch,
     };
+  }
+
+  /** A drain key left by a process that was killed before its answer arrived. */
+  function leaveDrainBehind(agentKey: string): string {
+    const dir = agentCachePath(repoRoot, agentKey).replace(/\.json$/, '.drains');
+    const key = randomUUID();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${key}.${String(DEAD_PID)}`), '');
+    return key;
   }
 
   it('works through the cloud on a linked machine, whatever the repository holds', () => {
@@ -262,7 +287,7 @@ describe('cloud inbox', () => {
         // monitor's renewal and strip it: safer to let the lease expire.
         updateAgentState(runtime, AGENT, { watchingUntil });
       },
-      { monitor: false },
+      { monitor: false, headStartMs: 0 },
     );
 
     const calls = cloud.requests.map((request) => `${request.method} ${request.path}`);
@@ -288,7 +313,7 @@ describe('cloud inbox', () => {
       () => {
         watchingDuring = watching(runtime, AGENT);
       },
-      { monitor: false },
+      { monitor: false, headStartMs: 0 },
     );
 
     // It still receives — the receiver lease is renewed and released — but it
@@ -357,6 +382,127 @@ describe('cloud inbox', () => {
     expect(drained.map((entry) => entry.content)).toEqual(['late']);
     // Answered, so the next drain starts afresh.
     expect(takeDrainKey(runtime, AGENT).replay).toBe(false);
+  });
+
+  it('asks afresh when the key a dead session left behind replays an empty answer', async () => {
+    const left = leaveDrainBehind(AGENT);
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => ok({ messages: lastDrainKey(cloud) === left ? [] : [message('waiting')] }),
+      ],
+    ]);
+
+    const drained = await drainFromCloud(runtimeWith(cloud.fetch), AGENT, 'claude-code');
+
+    // The old key's answer was settled before this message was sent, so it can
+    // never carry it: stopping there tells the session it has no messages.
+    expect(drained.map((entry) => entry.content)).toEqual(['waiting']);
+    expect(drainKeys(cloud)).toEqual([left, expect.not.stringMatching(left)]);
+    expect(takeDrainKey(runtimeWith(cloud.fetch), AGENT).replay).toBe(false);
+  });
+
+  it('works through every key dead sessions left behind', async () => {
+    const left = [leaveDrainBehind(AGENT), leaveDrainBehind(AGENT)];
+    const cloud = fakeCloud([
+      ...registering,
+      [
+        'POST /v1/messages/drain',
+        () => ok({ messages: left.includes(lastDrainKey(cloud)) ? [] : [message('waiting')] }),
+      ],
+    ]);
+
+    const drained = await drainFromCloud(runtimeWith(cloud.fetch), AGENT, 'claude-code');
+
+    expect(drained.map((entry) => entry.content)).toEqual(['waiting']);
+    expect(drainKeys(cloud)).toHaveLength(3);
+  });
+
+  it('stops at a replay that still holds messages, leaving the rest for the next drain', async () => {
+    leaveDrainBehind(AGENT);
+    const cloud = fakeCloud([
+      ...registering,
+      ['POST /v1/messages/drain', () => ok({ messages: [message('lost batch')] })],
+    ]);
+
+    const drained = await drainFromCloud(runtimeWith(cloud.fetch), AGENT, 'claude-code');
+
+    expect(drained.map((entry) => entry.content)).toEqual(['lost batch']);
+    expect(drainKeys(cloud)).toHaveLength(1);
+  });
+
+  it('gives the Stop drain a head start over the fallback waiter armed beside it', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+      ['POST /v1/messages/drain', () => ok({ messages: [message('wake up')] })],
+    ]);
+    vi.useFakeTimers();
+    try {
+      let woke = false;
+      const waiter = watchCloud(
+        runtimeWith(cloud.fetch),
+        AGENT,
+        'claude-code',
+        true,
+        () => {
+          woke = true;
+        },
+        { monitor: false },
+      );
+      await vi.advanceTimersByTimeAsync(FALLBACK_HEAD_START_MS - 1);
+      // An app may close the session the moment Stop's hooks are done, taking
+      // a message this waiter claimed with it.
+      expect(cloud.requests).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await waiter;
+      expect(woke).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stands a fallback waiter down, lease and all, once its session is gone', async () => {
+    const cloud = fakeCloud([
+      ...registering,
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({ receiverExpiresAt: NOW })],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ({ status: 204, json: {} })],
+    ]);
+    let gone = false;
+    // A long poll with nothing to say, until the waiter gives up on it.
+    const polling: CloudRuntime['fetch'] = (input, init) => {
+      if (!input.endsWith('/v1/messages/drain')) return cloud.fetch(input, init);
+      gone = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    await watchCloud(runtimeWith(polling), AGENT, 'claude-code', true, () => undefined, {
+      monitor: false,
+      headStartMs: 0,
+      orphaned: () => gone,
+    });
+
+    expect(cloud.requests.map((request) => `${request.method} ${request.path}`)).toContain(
+      'DELETE /v1/agents/a-uuid/endpoint/receiver',
+    );
+  });
+
+  it('knows its client has ended, even while the shell it was started through lives on', () => {
+    const shell = { pid: process.pid, name: '/bin/zsh' };
+    const alive = { pid: process.pid, name: 'claude' };
+    const ended = { pid: DEAD_PID, name: 'claude' };
+    expect(clientGone([shell, alive])()).toBe(false);
+    expect(clientGone([shell, ended])()).toBe(true);
+    expect(clientGone([ended])()).toBe(true);
+    // What started the client is no part of the session.
+    expect(clientGone([alive, ended])()).toBe(false);
+    expect(clientGone([])()).toBe(false);
   });
 
   it('advertises the endpoint when a hook drain is the first to register the session', async () => {
@@ -508,6 +654,23 @@ describe('drainFromCloudCapped', () => {
     const third = await drainFromCloudCapped(runtime, AGENT, 'cline', 10, measure);
     expect(third).toEqual([]);
     expect(keys).toHaveLength(2);
+  });
+
+  it('asks afresh when the batch left behind has nothing more to show', async () => {
+    const replies = [[message('aaaa'), message('bbbb')], [message('aaaa')], [message('new')]];
+    const cloud = fakeCloud([
+      ...registering,
+      ['POST /v1/messages/drain', () => ok({ messages: replies.shift() ?? [] })],
+    ]);
+    const runtime = runtimeWithFetch(cloud.fetch);
+
+    const first = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(first.map((entry) => entry.content)).toEqual(['aaaa']);
+
+    // What this key still holds was shown already, so it says nothing about
+    // what has been sent since.
+    const second = await drainFromCloudCapped(runtime, AGENT, 'cline', 5, measure);
+    expect(second.map((entry) => entry.content)).toEqual(['new']);
   });
 
   it('filters shown ids on the replayed batch but not after a requeue under a new key', async () => {

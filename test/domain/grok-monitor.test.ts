@@ -32,6 +32,15 @@ describe('grokMonitorNudge', () => {
     expect(grokMonitorNudge(stop({ backgroundTasks: tasks }), AGENT, false)).toBeDefined();
   });
 
+  it('asks again at the next turn after a running monitor dies', () => {
+    const empty = stop({ backgroundTasks: [] });
+    const running = stop({ backgroundTasks: [{ command: grokMonitorCommand(AGENT) }] });
+    expect(grokMonitorNudge(empty, AGENT, false)).toBeDefined();
+    expect(grokMonitorNudge(running, AGENT, true)).toBeUndefined();
+    expect(grokMonitorNudge(empty, AGENT, true)).toBeUndefined();
+    expect(grokMonitorNudge(empty, AGENT, false)).toBeDefined();
+  });
+
   it('ignores unrelated monitors', () => {
     const tasks = [{ id: 't1', type: 'monitor', status: 'running', description: 'tail -f log' }];
     expect(grokMonitorNudge(stop({ backgroundTasks: tasks }), AGENT, false)).toBeDefined();

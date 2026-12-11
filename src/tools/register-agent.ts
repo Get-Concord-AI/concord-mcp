@@ -1,7 +1,8 @@
+import { presentRoster } from '../artifacts/roster.js';
 import type { AgentRecord, Repositories } from '../db/index.js';
 import type { AgentIdentity } from '../domain/identity.js';
 import type { RegisterAgentInput } from '../domain/operations.js';
-import { buildRoster, type PresenceEntry } from '../domain/presence.js';
+import type { PresenceEntry } from '../domain/presence.js';
 
 export interface RegisterAgentResult {
   agent: AgentRecord;
@@ -47,7 +48,7 @@ export function handleRegisterAgent(
     status: input.status,
   });
 
-  return { agent, firstRegistration, roster: buildRoster(repos.agents.list(), now) };
+  return { agent, firstRegistration, roster: presentRoster(repos, now) };
 }
 
 /**
