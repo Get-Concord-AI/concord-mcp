@@ -13,6 +13,8 @@ import { createServer } from '../../src/server.js';
 
 /** A server whose session Concord can see, as in any Claude Code session. */
 const SESSION = { agentId: 'test-agent:abcd1234', kind: 'test-agent', origin: 'session' } as const;
+import { handleInspectWork } from '../../src/tools/inspect-work.js';
+import { renderStatusText } from '../../src/artifacts/work-state-view.js';
 import { handleClaimWork } from '../../src/tools/claim-work.js';
 import { handleGetWorkState, WORK_STATE_URI } from '../../src/tools/get-work-state.js';
 import { WorkspaceManager } from '../../src/workspaces/manager.js';
@@ -35,6 +37,55 @@ describe('handleGetWorkState', () => {
     expect(view.overlaps).toEqual([]);
     expect(view.reviewReady).toEqual([]);
     expect(view.openQuestions).toEqual([]);
+  });
+
+  it('keeps default views bounded while preserving older agent lookup', () => {
+    repos.agents.upsert({ agentId: 'present-agent', kind: 'test' });
+    const old = new Date(Date.now() - 48 * 3600_000).toISOString();
+    for (let i = 0; i < 1000; i++) {
+      repos.agents.upsert(
+        { agentId: `older-agent-${String(i).padStart(4, '0')}`, kind: 'test' },
+        old,
+      );
+    }
+    repos.agentEndpoints.upsert({
+      endpointId: 'old-endpoint',
+      agentId: 'older-agent-0000',
+      provider: 'codex',
+      transport: 'local-ipc',
+      capabilities: ['local-ipc'],
+      address: 'unused',
+      credentialHash: 'unused',
+    });
+    const view = handleGetWorkState(repos);
+    expect(view.presence.map((entry) => entry.agentId)).toEqual(['present-agent']);
+    expect(view.communications.map((entry) => entry.agentId)).toEqual(['present-agent']);
+    expect(view.olderAgentCount).toBe(1000);
+    expect(renderStatusText(view)).not.toContain('older-agent-');
+    expect(handleInspectWork(repos, {})).toMatchObject({
+      scope: 'workspace',
+      state: {
+        olderAgentCount: 1000,
+        presence: [{ agentId: 'present-agent' }],
+        communications: [{ agentId: 'present-agent' }],
+      },
+    });
+    const first = handleInspectWork(repos, { agents: 'older', limit: 2 });
+    if (first.scope !== 'archived' || first.nextCursor === null)
+      throw new Error('Expected older page');
+    expect(first.presence.map((entry) => entry.agentId)).toEqual([
+      'older-agent-0999',
+      'older-agent-0998',
+    ]);
+    const next = handleInspectWork(repos, { agents: 'older', limit: 2, cursor: first.nextCursor });
+    expect(next).toMatchObject({
+      scope: 'archived',
+      presence: [{ agentId: 'older-agent-0997' }, { agentId: 'older-agent-0996' }],
+    });
+    expect(handleInspectWork(repos, { agent_id: 'older-agent-0000' })).toMatchObject({
+      scope: 'agent',
+      communication: { agentId: 'older-agent-0000', promptable: true },
+    });
   });
 
   it('reports active claims and overlaps recomputed live (no shelling out needed)', () => {

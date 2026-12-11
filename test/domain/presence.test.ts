@@ -147,20 +147,15 @@ describe('buildRoster', () => {
       ],
       NOW,
     );
-    expect(roster.map((entry) => entry.agentId)).toEqual([
-      'live-newer',
-      'live-older',
-      'idle-mid',
-      'away-old',
-    ]);
+    expect(roster.map((entry) => entry.agentId)).toEqual(['live-newer', 'live-older', 'idle-mid']);
   });
 
-  it('omits archived agents (unseen for an hour) without deleting them', () => {
+  it('omits away and archived agents without deleting them', () => {
     const agents = [
       agent({ agentId: 'still-away', lastSeen: ago(45 * 60 * 1000) }),
       agent({ agentId: 'long-gone', lastSeen: ago(3 * 60 * 60 * 1000) }),
     ];
-    expect(buildRoster(agents, NOW).map((entry) => entry.agentId)).toEqual(['still-away']);
+    expect(buildRoster(agents, NOW).map((entry) => entry.agentId)).toEqual([]);
     expect(agents).toHaveLength(2);
   });
 

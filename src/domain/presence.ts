@@ -236,7 +236,7 @@ export function detectStaleClaims(
 /**
  * Build the presence roster from registered agents: live agents first, then by
  * most-recently-seen. This is the "who is here and what are they doing" view
- * that other agents read before or while working. Archived agents are omitted
+ * that other agents read before or while working. Away and archived agents are omitted
  * — they stay registered forever, they just no longer appear here.
  */
 export function buildRoster(
@@ -244,9 +244,8 @@ export function buildRoster(
   now: number,
   thresholds: PresenceThresholds = DEFAULT_PRESENCE_THRESHOLDS,
 ): PresenceEntry[] {
-  return agents
+  return presentAgents(agents, now, thresholds)
     .map((agent) => presenceEntryOf(agent, now, thresholds))
-    .filter((entry) => entry.liveness !== 'archived')
     .sort((a, b) => {
       const byLiveness = LIVENESS_ORDER[a.liveness] - LIVENESS_ORDER[b.liveness];
       if (byLiveness !== 0) {
@@ -254,4 +253,52 @@ export function buildRoster(
       }
       return b.lastSeen.localeCompare(a.lastSeen);
     });
+}
+
+export function presentAgents(
+  agents: readonly AgentRecord[],
+  now: number,
+  thresholds: PresenceThresholds = DEFAULT_PRESENCE_THRESHOLDS,
+): AgentRecord[] {
+  return agents.filter((agent) => isPresent(agent, now, thresholds));
+}
+
+export interface ArchivedOptions {
+  archived?: boolean;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+export function archivedPage(
+  agents: readonly AgentRecord[],
+  now: number,
+  options: ArchivedOptions,
+) {
+  // Timestamp plus unique ID gives a stable position even if the previous
+  // page's final agent has since returned to the present roster.
+  const key = (agent: AgentRecord) => JSON.stringify([agent.lastSeen, agent.agentId]);
+  const older = agents.filter((agent) => !isPresent(agent, now));
+  const boundary =
+    options.cursor === undefined
+      ? undefined
+      : Buffer.from(options.cursor, 'base64url').toString('utf8');
+  const ordered = older
+    .filter((agent) => boundary === undefined || key(agent) < boundary)
+    .sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
+  const limit = options.limit ?? 20;
+  const page = ordered.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    presence: page.map((agent) => presenceEntryOf(agent, now)),
+    olderAgentCount: older.length,
+    limit,
+    nextCursor:
+      ordered.length > limit && last !== undefined
+        ? Buffer.from(key(last)).toString('base64url')
+        : null,
+  };
+}
+
+export function rosterCount(present: number, older: number): string {
+  return `${String(present)} present (${String(older)} older; use --archived to list them)`;
 }
