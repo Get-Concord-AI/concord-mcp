@@ -300,5 +300,5 @@ export function archivedPage(
 }
 
 export function rosterCount(present: number, older: number): string {
-  return `${String(present)} present (${String(older)} older; use --archived to list them)`;
+  return `${String(present)} present (${String(older)} older; use 'concord who --archived' to list them)`;
 }
