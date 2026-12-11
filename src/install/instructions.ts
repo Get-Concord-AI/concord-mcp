@@ -11,6 +11,7 @@ export const CONCORD_SERVER_INSTRUCTIONS = `Concord coordinates coding agents th
 - Use transfer_work for assignment, acceptance, decline, release, reassignment, evidence-bearing handoff offers, and reopening.
 - Call finish_work before finishing, review, or closure with changed files, tests, assumptions, decisions, risks, and provenance.
 - In OpenClaw, pass your configured agent id as \`agent_id: "openclaw:<id>"\` on workflow writes and \`kind: "openclaw"\` to \`start_work\`.
+- In Warp, pass a stable \`agent_id: "warp:<name>"\` on workflow writes and \`kind: "warp"\` to \`start_work\`. Warp does not provide a session id.
 Keep claims small and resolve reported overlaps before editing.
 ${RELAYED_MESSAGE_GUIDANCE}`;
 
@@ -26,7 +27,9 @@ This project uses Concord MCP. Keep coordination to the five workflow tools:
   appropriate, claims the scope, and returns overlap warnings. Concord derives
   your \`agent_id\` from your session. In OpenClaw, pass your own
   \`agent_id: "openclaw:<id>"\` on workflow writes and \`kind: "openclaw"\` to
-  \`start_work\`. Otherwise omit \`agent_id\` unless your client told you one.
+  \`start_work\`. In Warp, pass a stable \`agent_id: "warp:<name>"\` on workflow
+  writes and \`kind: "warp"\` to \`start_work\`: Warp does not provide a session
+  id. Otherwise omit \`agent_id\` unless your client told you one.
 - Use \`inspect_work\` to read the workspace, one task, one agent, or one message
   thread. Use \`update_work\` for durable progress and for live prompts/replies
   to another promptable workspace agent, including while that agent is busy.

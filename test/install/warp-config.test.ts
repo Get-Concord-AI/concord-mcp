@@ -250,6 +250,7 @@ describe('Warp config precedence', () => {
     expect(twice).toBe(once);
     expect(twice).toContain('# Keep this');
     expect(twice).toContain('start_work');
+    expect(twice).toContain('warp:<name>');
   });
 
   it('reports pull only for an auto-started file, and withholds it for project config alone', () => {
@@ -358,5 +359,15 @@ describe('Warp adapter wiring', () => {
     const warned = applyGlobalMode({ ...broken.env, PATH: brokenBin }, true);
     expect(warned.warnings.some((warning) => warning.includes(brokenPath))).toBe(true);
     expect(readFileSync(brokenPath, 'utf8')).toBe('{');
+  });
+
+  it('removes the macOS CLI file when global mode drops the shared registration', () => {
+    const { env } = home('concord-warp-global-off-');
+    installWarpUserConfigs(env, 'darwin', 'warp');
+    const cli = warpCliMcpPath(env, 'darwin');
+    if (cli === undefined) throw new Error('macOS CLI MCP path is documented');
+    applyGlobalMode(env, false, { registrations: ['warp'] });
+    expect(readFileSync(warpAppGlobalMcpPath(env), 'utf8')).not.toContain('concord-mcp');
+    expect(readFileSync(cli, 'utf8')).not.toContain('concord-mcp');
   });
 });

@@ -57,6 +57,18 @@ export function warpUserMcpPaths(env: NodeJS.ProcessEnv, platform: NodeJS.Platfo
   return paths;
 }
 
+/**
+ * Files global mode may edit. Install still uses {@link warpUserMcpPaths}.
+ * Disable also sees a CLI file that is already on disk, so turning global
+ * mode off removes a macOS registration even when this process is not on macOS.
+ */
+export function warpGlobalModePaths(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
+  const paths = warpUserMcpPaths(env, platform);
+  const cli = join(userHome(env), '.warp_cli', '.mcp.json');
+  if (!paths.includes(cli) && existsSync(cli)) paths.push(cli);
+  return paths;
+}
+
 /** `warp` on PATH, an existing `~/.warp` directory, or macOS `~/.warp_cli`. */
 export function warpDetected(
   env: NodeJS.ProcessEnv,
