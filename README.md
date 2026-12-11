@@ -209,6 +209,7 @@ path.
 | GitHub Copilot CLI                 | [Setup and delivery](./docs/github-copilot-cli.md) |
 | Kiro                               | [Setup and delivery](./docs/kiro.md)               |
 | Cline                              | [Setup and delivery](./docs/cline.md)              |
+| Muse Code                          | [Setup and delivery](./docs/muse-code.md)          |
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
 | OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |

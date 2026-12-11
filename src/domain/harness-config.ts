@@ -26,6 +26,7 @@ export const harnessNames = [
   'vibe',
   'amp',
   'junie',
+  'muse-code',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -452,6 +453,25 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
+  },
+  'muse-code': {
+    name: 'muse-code',
+    executable: 'muse',
+    minimumVersion: [1, 2, 1],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Concord MCP server is registered with Muse Code; session-level presence and work-state are active.',
+    unsupportedDetail:
+      'Muse Code must be v1.2.1 or newer so stdio MCP servers receive MUSE_SESSION_ID.',
   },
 };
 
