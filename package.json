@@ -78,6 +78,7 @@
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.0.1",
     "eslint": "^10.8.0",
+    "eslint-plugin-reliability": "5.1.1",
     "globals": "^17.9.0",
     "ink-testing-library": "4.0.0",
     "prettier": "^3.9.6",

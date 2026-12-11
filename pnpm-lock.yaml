@@ -69,6 +69,9 @@ importers:
       eslint:
         specifier: ^10.8.0
         version: 10.15.0
+      eslint-plugin-reliability:
+        specifier: 5.1.1
+        version: 5.1.1(eslint@10.15.0)(typescript@5.9.3)
       globals:
         specifier: ^17.9.0
         version: 17.14.0
@@ -202,6 +205,21 @@ packages:
   '@humanwhocodes/retry@0.4.3':
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
+
+  '@interlace/eslint-devkit@2.5.4':
+    resolution: {integrity: sha512-IJAQo0QQfaAk45pohhSVpve0zJSQFHn8aS2U/61Qb3uDYkIoJPQc0P4+d2RG/hHsxaArqDgLG/lGu4vzK/+YsQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+    peerDependencies:
+      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
+      oxc-resolver: ^11.24.2
+      typescript: '>=4.8.4'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+      oxc-resolver:
+        optional: true
+      typescript:
+        optional: true
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -684,6 +702,15 @@ packages:
   escape-string-regexp@4.0.0:
     resolution: {integrity: sha512-TtpcNJ3XAzx3Gq8sWRzJaVajRs0uVxA2YAkdb1jm2YkPz4G6egUFAyA3n5vtEIZefPk5Wa4UXbKuS5fKkJWdgA==}
     engines: {node: '>=10'}
+
+  eslint-plugin-reliability@5.1.1:
+    resolution: {integrity: sha512-2C89fRbT9iEg2MG7nKtSkJpoVOPqy9pFNvV6Aby6J66pQQlulyP7jBJPbp7e5yzWamS+eOmMnRKmUhX5L754yg==}
+    engines: {node: '>=22.13.0'}
+    peerDependencies:
+      eslint: ^8.40.0 || ^9.0.0 || ^10.0.0
+    peerDependenciesMeta:
+      eslint:
+        optional: true
 
   eslint-scope@9.1.2:
     resolution: {integrity: sha512-xS90H51cKw0jltxmvmHy2Iai1LIqrfbw57b79w/J7MfvDfkIkFZ+kj6zC3BjtUwh150HsSSdxXZcsuv72miDFQ==}
@@ -1642,6 +1669,11 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
+  '@interlace/eslint-devkit@2.5.4(eslint@10.15.0)(typescript@5.9.3)':
+    optionalDependencies:
+      eslint: 10.15.0
+      typescript: 5.9.3
+
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@jridgewell/resolve-uri@3.1.2': {}
@@ -2083,6 +2115,15 @@ snapshots:
   escape-string-regexp@2.0.0: {}
 
   escape-string-regexp@4.0.0: {}
+
+  eslint-plugin-reliability@5.1.1(eslint@10.15.0)(typescript@5.9.3):
+    dependencies:
+      '@interlace/eslint-devkit': 2.5.4(eslint@10.15.0)(typescript@5.9.3)
+    optionalDependencies:
+      eslint: 10.15.0
+    transitivePeerDependencies:
+      - oxc-resolver
+      - typescript
 
   eslint-scope@9.1.2:
     dependencies:
