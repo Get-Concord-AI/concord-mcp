@@ -210,6 +210,7 @@ path.
 | Kiro                               | [Setup and delivery](./docs/kiro.md)               |
 | Cline                              | [Setup and delivery](./docs/cline.md)              |
 | OpenCode                           | [Setup and delivery](./docs/opencode.md)           |
+| Pi                                 | [Setup and delivery](./docs/pi.md)                 |
 | OpenHands                          | [Setup and delivery](./docs/openhands.md)          |
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
 | JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |

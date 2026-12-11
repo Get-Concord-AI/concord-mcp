@@ -26,6 +26,7 @@ export const harnessNames = [
   'vibe',
   'amp',
   'junie',
+  'pi',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -453,6 +454,24 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
+  },
+  pi: {
+    name: 'pi',
+    executable: 'pi',
+    minimumVersion: [1, 5, 2],
+    defaultCapability: busyPull,
+    monitorCapability: idleInject,
+    monitor: {
+      kind: 'native-monitor',
+      lifecycle: 'persistent',
+      completion: 'native',
+      background: true,
+      verified: true,
+    },
+    installedCapabilities: ['pull', 'inject', 'steer', 'busy', 'idle'],
+    installedDetail:
+      'Pi extension installed. In interactive and RPC sessions the inbox monitor can steer a busy turn or start an idle turn.',
+    unsupportedDetail: 'Concord requires Pi 1.5.2 or newer with built-in MCP enabled.',
   },
 };
 

@@ -332,6 +332,8 @@ export async function watchCloud(
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const name of signals) process.once(name, stopWatching);
+  if (process.connected) process.once('disconnect', stopWatching);
+  if (process.send !== undefined && !process.connected) stopWatching();
   signal?.addEventListener('abort', stopWatching, { once: true });
   if (signal?.aborted === true) stopWatching();
   const receiverOwner = randomUUID();
@@ -369,6 +371,7 @@ export async function watchCloud(
   } finally {
     signal?.removeEventListener('abort', stopWatching);
     for (const name of signals) process.off(name, stopWatching);
+    process.off('disconnect', stopWatching);
     if (!replaced()) {
       // The lease may have been taken over by another receiver since — the
       // session's real monitor starting while this fallback was draining,
