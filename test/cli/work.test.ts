@@ -180,7 +180,7 @@ describe('concord work', () => {
     const merged: NodeJS.ProcessEnv = { ...env, ...extraEnv };
     if (checkUpdates) delete merged['CONCORD_NO_UPDATE_CHECK'];
     const stdin = { isTTY: () => false, read: noStdin };
-    return runWork(action, input, { env: merged, cwd: repo, stdin });
+    return runWork(action, input, { env: merged, cwd: repo, stdin, ancestors: () => [] });
   }
 
   function writeInput(name: string, content: string | Uint8Array): string {
@@ -222,133 +222,119 @@ describe('concord work', () => {
     temporary = [];
   });
 
-  // A full CLI round trip measured at ~30s on Windows against the 30s
-  // per-platform default (it has timed out repeatedly under parallel load
-  // there, see #440), versus ~100ms on macOS. Windows gets the budget this
-  // file already uses for the built-CLI symlink test; elsewhere a real hang
-  // still surfaces at the 15s default.
-  it(
-    'runs start, inspect, update, and finish against the store and writes artifacts',
-    { timeout: process.platform === 'win32' ? 120_000 : 15_000 },
-    async () => {
-      writeInput(
-        'start.json',
-        JSON.stringify({ task_id: 'cli-1', title: 'From JSON', expected_files: ['old.ts'] }),
-      );
-      const started = parsed(
-        await run('start', {
-          jsonPath: 'start.json',
-          flags: { agent: 'alpha:1', kind: 'cursor', title: 'Round trip', files: ['work.ts'] },
-        }),
-        taskSchema,
-      );
-      expect(started).toEqual({ task_id: 'cli-1', status: 'active', version: 1 });
+  it('runs start, inspect, update, and finish against the store and writes artifacts', async () => {
+    writeInput(
+      'start.json',
+      JSON.stringify({ task_id: 'cli-1', title: 'From JSON', expected_files: ['old.ts'] }),
+    );
+    const started = parsed(
+      await run('start', {
+        jsonPath: 'start.json',
+        flags: { agent: 'alpha:1', kind: 'cursor', title: 'Round trip', files: ['work.ts'] },
+      }),
+      taskSchema,
+    );
+    expect(started).toEqual({ task_id: 'cli-1', status: 'active', version: 1 });
 
-      const inspected = parsed(
-        await run('inspect', { flags: { agent: 'alpha:1', task: 'cli-1' } }),
-        z.object({
-          task: z.object({ taskId: z.string(), status: z.string(), version: z.number() }),
-        }),
-      );
-      expect(inspected.task).toEqual({ taskId: 'cli-1', status: 'active', version: 1 });
+    const inspected = parsed(
+      await run('inspect', { flags: { agent: 'alpha:1', task: 'cli-1' } }),
+      z.object({
+        task: z.object({ taskId: z.string(), status: z.string(), version: z.number() }),
+      }),
+    );
+    expect(inspected.task).toEqual({ taskId: 'cli-1', status: 'active', version: 1 });
 
-      const updated = parsed(
-        await run('update', {
-          flags: { agent: 'alpha:1', task: 'cli-1', type: 'progress', content: 'Halfway' },
+    const updated = parsed(
+      await run('update', {
+        flags: { agent: 'alpha:1', task: 'cli-1', type: 'progress', content: 'Halfway' },
+      }),
+      z.object({ task_id: z.string(), kind: z.string() }),
+    );
+    expect(updated).toEqual({ task_id: 'cli-1', kind: 'progress' });
+
+    const finished = parsed(
+      await run('finish', {
+        flags: {
+          agent: 'alpha:1',
+          task: 'cli-1',
+          outcome: 'complete',
+          summary: 'Added concord work',
+          expectedVersion: inspected.task.version,
+        },
+      }),
+      taskSchema,
+    );
+    expect(finished).toMatchObject({ task_id: 'cli-1', status: 'complete' });
+
+    const state = workStateSchema.parse(
+      JSON.parse(readFileSync(join(repo, '.concord', 'WORK_STATE.json'), 'utf8')),
+    );
+    expect(state.tasks).toEqual([
+      { task_id: 'cli-1', title: 'Round trip', status: 'complete', expected_files: ['work.ts'] },
+    ]);
+    expect(readFileSync(join(repo, '.concord', 'HANDOFF.md'), 'utf8')).toContain(
+      'Added concord work',
+    );
+  });
+
+  it('shares one store with an MCP server held open on the same repository', async () => {
+    const opened: Repositories[] = [];
+    const manager = WorkspaceManager.fromEnvironment(repo, env, {
+      open: (databasePath, project) => {
+        const repos = openRepositories(databasePath, project);
+        opened.push(repos);
+        return repos;
+      },
+    });
+    const server = createServer(manager.current().repos, {
+      workspaceManager: manager,
+      identity: { agentId: 'mcp:1', kind: 'cursor', origin: 'operator' },
+      ancestors: () => [],
+    });
+    const client = new Client({ name: 'work-test', version: '0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const viaMcp = z.object({ structuredContent: taskSchema }).parse(
+        await client.callTool({
+          name: 'start_work',
+          arguments: { task_id: 'mixed', title: 'Both doors', kind: 'cursor' },
         }),
-        z.object({ task_id: z.string(), kind: z.string() }),
+      ).structuredContent;
+
+      const viaCli = parsed(
+        await run('inspect', { flags: { agent: 'mcp:1', task: 'mixed' } }),
+        z.object({ task: z.object({ taskId: z.string(), version: z.number() }) }),
       );
-      expect(updated).toEqual({ task_id: 'cli-1', kind: 'progress' });
+      expect(viaCli.task).toMatchObject({ taskId: 'mixed', version: viaMcp.version });
 
       const finished = parsed(
         await run('finish', {
           flags: {
-            agent: 'alpha:1',
-            task: 'cli-1',
-            outcome: 'complete',
-            summary: 'Added concord work',
-            expectedVersion: inspected.task.version,
+            agent: 'mcp:1',
+            task: 'mixed',
+            summary: 'Finished from the shell',
+            expectedVersion: viaMcp.version,
           },
         }),
         taskSchema,
       );
-      expect(finished).toMatchObject({ task_id: 'cli-1', status: 'complete' });
+      expect(finished.status).toBe('complete');
 
-      const state = workStateSchema.parse(
-        JSON.parse(readFileSync(join(repo, '.concord', 'WORK_STATE.json'), 'utf8')),
-      );
-      expect(state.tasks).toEqual([
-        { task_id: 'cli-1', title: 'Round trip', status: 'complete', expected_files: ['work.ts'] },
-      ]);
-      expect(readFileSync(join(repo, '.concord', 'HANDOFF.md'), 'utf8')).toContain(
-        'Added concord work',
-      );
-    },
-  );
-
-  // Same shape as the round-trip case: ~23s on Windows under load where it
-  // can exceed the 30s default (#440), versus ~60ms on macOS.
-  it(
-    'shares one store with an MCP server held open on the same repository',
-    { timeout: process.platform === 'win32' ? 120_000 : 15_000 },
-    async () => {
-      const opened: Repositories[] = [];
-      const manager = WorkspaceManager.fromEnvironment(repo, env, {
-        open: (databasePath, project) => {
-          const repos = openRepositories(databasePath, project);
-          opened.push(repos);
-          return repos;
+      const stale = await client.callTool({
+        name: 'finish_work',
+        arguments: {
+          task_id: 'mixed',
+          what_changed: 'Too late',
+          expected_version: viaMcp.version,
         },
       });
-      const server = createServer(manager.current().repos, {
-        workspaceManager: manager,
-        identity: { agentId: 'mcp:1', kind: 'cursor', origin: 'operator' },
-      });
-      const client = new Client({ name: 'work-test', version: '0' });
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      try {
-        const viaMcp = z.object({ structuredContent: taskSchema }).parse(
-          await client.callTool({
-            name: 'start_work',
-            arguments: { task_id: 'mixed', title: 'Both doors', kind: 'cursor' },
-          }),
-        ).structuredContent;
-
-        const viaCli = parsed(
-          await run('inspect', { flags: { agent: 'mcp:1', task: 'mixed' } }),
-          z.object({ task: z.object({ taskId: z.string(), version: z.number() }) }),
-        );
-        expect(viaCli.task).toMatchObject({ taskId: 'mixed', version: viaMcp.version });
-
-        const finished = parsed(
-          await run('finish', {
-            flags: {
-              agent: 'mcp:1',
-              task: 'mixed',
-              summary: 'Finished from the shell',
-              expectedVersion: viaMcp.version,
-            },
-          }),
-          taskSchema,
-        );
-        expect(finished.status).toBe('complete');
-
-        const stale = await client.callTool({
-          name: 'finish_work',
-          arguments: {
-            task_id: 'mixed',
-            what_changed: 'Too late',
-            expected_version: viaMcp.version,
-          },
-        });
-        expect(stale.isError).toBe(true);
-      } finally {
-        await Promise.allSettled([client.close(), server.close()]);
-        for (const repos of opened) repos.db.close();
-      }
-    },
-  );
+      expect(stale.isError).toBe(true);
+    } finally {
+      await Promise.allSettled([client.close(), server.close()]);
+      for (const repos of opened) repos.db.close();
+    }
+  });
 
   it('acts as --agent over an agent_id in the JSON and registers only that agent', async () => {
     const jsonPath = writeInput(
@@ -548,7 +534,7 @@ describe('concord work', () => {
       await runWork(
         'start',
         { jsonPath: '-', flags: { agent: 'alpha:1' } },
-        { env, cwd: repo, stdin: pipedStdin(stdin) },
+        { env, cwd: repo, stdin: pipedStdin(stdin), ancestors: () => [] },
       ),
       taskSchema,
     );
