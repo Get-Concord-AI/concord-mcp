@@ -15,6 +15,7 @@ import {
 } from '../../src/cloud/runtime.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import {
+  clientGone,
   cloudAccess,
   drainFromCloud,
   drainFromCloudCapped,
@@ -22,7 +23,6 @@ import {
   registerInCloud,
   watchCloud,
   watching,
-  watchParent,
 } from '../../src/cli/commands/cloud-inbox.js';
 import type { DeliverableMessage } from '../../src/domain/pull-inbox.js';
 import { fakeCloud, ok, type Route } from '../cloud/fake-cloud.js';
@@ -493,10 +493,16 @@ describe('cloud inbox', () => {
     );
   });
 
-  it('knows its parent is gone by a new parent, or by the old one having ended', () => {
-    expect(watchParent(process.ppid)()).toBe(false);
-    expect(watchParent(process.ppid, () => 1)()).toBe(true);
-    expect(watchParent(DEAD_PID, () => DEAD_PID)()).toBe(true);
+  it('knows its client has ended, even while the shell it was started through lives on', () => {
+    const shell = { pid: process.pid, name: '/bin/zsh' };
+    const alive = { pid: process.pid, name: 'claude' };
+    const ended = { pid: DEAD_PID, name: 'claude' };
+    expect(clientGone([shell, alive])()).toBe(false);
+    expect(clientGone([shell, ended])()).toBe(true);
+    expect(clientGone([ended])()).toBe(true);
+    // What started the client is no part of the session.
+    expect(clientGone([alive, ended])()).toBe(false);
+    expect(clientGone([])()).toBe(false);
   });
 
   it('advertises the endpoint when a hook drain is the first to register the session', async () => {

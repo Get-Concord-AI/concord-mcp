@@ -24,6 +24,8 @@ import { linkedMachine } from '../../cloud/target.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
 import { capabilityFor, encodeCapabilities, monitorCapabilityFor } from '../../domain/delivery.js';
 import type { DeliverableMessage } from '../../domain/pull-inbox.js';
+import type { AncestorProcess } from '../../parent-chain.js';
+import { bindingTargetPids, clientAncestors } from '../session-binding.js';
 
 /**
  * The inbox commands, in a repository linked to Concord Cloud: the same output,
@@ -93,14 +95,15 @@ export const FALLBACK_HEAD_START_MS = 2_000;
 const ORPHAN_CHECK_MS = 1_000;
 
 /**
- * A check for whether the process that started this one has ended. Elsewhere an
- * orphan is handed to a new parent; on Windows it keeps the old one's id.
+ * A check for whether the client that started this process has ended. Found past
+ * any shell it was started through, which can outlive a client that crashed. A
+ * process with no parent to find, as in a container, is never an orphan.
  */
-export function watchParent(
-  parent: number = process.ppid,
-  now: () => number = () => process.ppid,
+export function clientGone(
+  ancestors: readonly AncestorProcess[] = clientAncestors(),
 ): () => boolean {
-  return () => now() !== parent || !running(parent);
+  const client = bindingTargetPids(ancestors).at(-1);
+  return () => client !== undefined && !running(client);
 }
 
 /** Whether a running `inbox watch` on this machine holds the agent's receiver. */
@@ -403,9 +406,9 @@ export async function watchCloud(
   };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const name of signals) process.once(name, stopWatching);
-  // Only a fallback's parent is the session: a monitor may be started by a
-  // wrapper that has every right to exit first.
-  const orphaned = monitor ? undefined : (options.orphaned ?? watchParent());
+  // Only a fallback is started by the session it serves: a monitor may run
+  // under a wrapper that has every right to exit first.
+  const orphaned = monitor ? undefined : (options.orphaned ?? clientGone());
   const orphanCheck = setInterval(() => {
     if (orphaned?.() === true) stopWatching();
   }, ORPHAN_CHECK_MS);
