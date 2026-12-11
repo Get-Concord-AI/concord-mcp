@@ -57,6 +57,20 @@ function terminalRollout(env: NodeJS.ProcessEnv, threadId: string): boolean {
 }
 
 /**
+ * Whether a SessionStart hook reports a thread its own process just created,
+ * so the rollout's originator names the current owner. `/clear` starts a new
+ * thread with a new rollout; a resume reuses one another app may have created.
+ */
+export function startsCodexThread(
+  hook: { hook_event_name?: string | undefined; source?: string | undefined } | undefined,
+): boolean {
+  return (
+    hook?.hook_event_name === 'SessionStart' &&
+    (hook.source === 'startup' || hook.source === 'clear')
+  );
+}
+
+/**
  * Whether Concord's managed Codex app-server may host this Codex thread.
  *
  * The host resumes the thread in Concord's own daemon and starts turns there.

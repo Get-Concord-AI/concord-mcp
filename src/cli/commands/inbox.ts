@@ -26,7 +26,7 @@ import { resolveAgentId, resolveInboxOwner } from '../agent-identity.js';
 import { monitorInstanceId, resolveLiveAgent } from '../live-identity.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { launchDetachedConcord } from '../detached-host.js';
-import { codexThreadHostable } from '../embedding-host.js';
+import { codexThreadHostable, startsCodexThread } from '../embedding-host.js';
 import { observeInboxHook, payloadPinnedEnv, workspaceExists } from './inbox-hook.js';
 import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
 import {
@@ -478,7 +478,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       }
       const hookPayload = options.fromHook === true ? (readHookPayload() ?? '') : undefined;
       const hook = hookPayload === undefined ? undefined : parseObservedHook(hookPayload);
-      const freshStart = hook?.hook_event_name === 'SessionStart' && hook.source === 'startup';
+      const freshStart = startsCodexThread(hook);
       const agentId = resolveAgentId(options.agent, process.env, {
         kind: options.provider,
         ...(hookPayload === undefined ? {} : { hookPayload }),
