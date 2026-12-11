@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import { listCloudTasks, readAgentState, type CloudRuntime } from '../../cloud/runtime.js';
+import { repoRelative } from '../../cloud/session.js';
+import { findRepoRoot, resolveCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
 import type { Repositories } from '../../db/index.js';
 import { CLAIMED_STATUSES } from '../../domain/overlap.js';
 import { userConcordDir } from '../../config/user-config.js';
-import { eventName, isSubagentHook, parseObservedHook } from './inbox-observe.js';
+import {
+  eventName,
+  isSubagentHook,
+  parseObservedHook,
+  type ObservedHook,
+} from './inbox-observe.js';
 
 export const REMINDER_FORMATS: readonly string[] = ['post-tool-use', 'gemini-after-tool', 'vibe'];
 
@@ -46,6 +53,22 @@ function pruneMarkers(dir: string): void {
   }
 }
 
+/**
+ * Whether the hook names an edited file outside this project, such as a scratch
+ * file. An edit that names none counts as inside, as does one in another
+ * worktree of the same repository.
+ */
+function editsElsewhere(hook: ObservedHook, cwd: string, env: NodeJS.ProcessEnv): boolean {
+  const file = hook.tool_input?.file_path ?? hook.tool_input?.notebook_path;
+  if (file === undefined || !isAbsolute(file)) return false;
+  const repoRoot = resolveRepoRoot(cwd, env);
+  const checkoutRoot = resolveCheckoutRoot(cwd, env);
+  return (
+    isAbsolute(repoRelative({ repoRoot, checkoutRoot }, file)) &&
+    findRepoRoot(dirname(file)) !== repoRoot
+  );
+}
+
 /** Fail open, including concurrent post-tool invocations. Only explicit file
  * editing tools count; arbitrary shell commands are not reliable edit evidence.
  */
@@ -55,6 +78,7 @@ export async function claimReminder(
   provider: string,
   hasClaim: () => boolean | Promise<boolean>,
   env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
 ): Promise<string | undefined> {
   try {
     // Grok presents hook output as user messages, not trusted hook context.
@@ -81,6 +105,8 @@ export async function claimReminder(
       ].includes(hook.tool_name ?? '')
     )
       return undefined;
+    // It must not use up the one reminder the project's own edits get.
+    if (editsElsewhere(hook, cwd, env)) return undefined;
     const dir = join(userConcordDir(env), 'claim-reminders');
     const key = createHash('sha256')
       .update(provider + ':' + session)

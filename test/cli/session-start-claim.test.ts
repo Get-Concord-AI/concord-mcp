@@ -1,4 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -110,6 +118,42 @@ describe('post-tool work claim reminder', () => {
     expect(results.filter(Boolean)).toEqual([CLAIM_REMINDER]);
     expect(await run('one')).toBeUndefined();
     expect(await run('two')).toBe(CLAIM_REMINDER);
+  });
+
+  it('ignores scratch files, keeping the reminder for the project itself', async () => {
+    const settings = env();
+    const root = settings['HOME'] ?? '';
+    const repo = join(root, 'repo');
+    const worktree = join(root, 'worktree');
+    const scratch = join(root, 'scratch');
+    const gitDir = join(repo, '.git', 'worktrees', 'worktree');
+    for (const dir of [gitDir, worktree, scratch, join(repo, 'src')]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    writeFileSync(join(worktree, '.git'), `gitdir: ${gitDir}\n`);
+    writeFileSync(join(gitDir, 'commondir'), '../..\n');
+    const run = (session: string, tool: string, input: Record<string, unknown>) =>
+      claimReminder(
+        JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: tool, tool_input: input }),
+        session,
+        'claude-code',
+        () => false,
+        settings,
+        repo,
+      );
+    const inside = join(repo, 'src', 'index.ts');
+    const outside = join(scratch, 'notes.md');
+
+    expect(await run('one', 'Write', { file_path: outside })).toBeUndefined();
+    expect(await run('one', 'NotebookEdit', { notebook_path: outside })).toBeUndefined();
+    expect(await run('one', 'Edit', { file_path: inside })).toBe(CLAIM_REMINDER);
+    expect(await run('one', 'Edit', { file_path: inside })).toBeUndefined();
+    expect(await run('two', 'Edit', { file_path: 'src/index.ts' })).toBe(CLAIM_REMINDER);
+    expect(await run('three', 'Edit', { file_path: join(worktree, 'index.ts') })).toBe(
+      CLAIM_REMINDER,
+    );
+    // A payload shaped unlike Claude Code's still counts as an edit.
+    expect(await run('four', 'Edit', { file_path: ['a'] })).toBe(CLAIM_REMINDER);
   });
 
   it('drops the markers of long-gone sessions', async () => {

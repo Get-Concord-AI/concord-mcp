@@ -40,6 +40,12 @@ const observedHookSchema = z
     prompt: z.string().optional(),
     /** PreToolUse: the tool about to run. */
     tool_name: z.string().optional(),
+    /** PostToolUse: the file an editing tool changed, where the harness names one. */
+    tool_input: z
+      .object({ file_path: z.string().optional(), notebook_path: z.string().optional() })
+      .loose()
+      .optional()
+      .catch(undefined),
     /** Notification: why the harness is asking for the user's attention. */
     notification_type: z.string().optional(),
     /** The session's conversation so far, where the harness exposes one. */
