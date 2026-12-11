@@ -20,6 +20,18 @@ function importedCursorHook(value: JsonValue): boolean {
 export function removeImportedCursorHooks(env: NodeJS.ProcessEnv): string | undefined {
   const path = join(codexHome(env), 'hooks.json');
   if (!existsSync(path)) return undefined;
+  try {
+    return cleanImportedCursorHooks(path);
+  } catch {
+    // An optional migration must not block setup or unrelated doctor repairs.
+    process.stderr.write(
+      `Could not remove imported Cursor hooks from ${path}: invalid or inaccessible hooks configuration.\n`,
+    );
+    return undefined;
+  }
+}
+
+function cleanImportedCursorHooks(path: string): string | undefined {
   const config = jsonObjectSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
   const hooks = config['hooks'];
   if (!isJsonObject(hooks)) return undefined;

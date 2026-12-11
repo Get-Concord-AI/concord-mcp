@@ -98,6 +98,13 @@ it('cleans imported hooks during setup and only during doctor --fix', async () =
     await runDoctorCommand(repo, env, { fix: true });
     expect(readFileSync(path, 'utf8')).not.toContain('cursor-hook.mjs');
     expect(readFileSync(path, 'utf8')).toContain('concord inbox drain');
+    const damaged = '{not-json';
+    writeFileSync(path, damaged);
+    await runSetup(repo, { env, adapters: false });
+    expect(readFileSync(path, 'utf8')).toBe(damaged);
+    const doctor = await runDoctorCommand(repo, env, { fix: true });
+    expect(doctor.output).toBeTruthy();
+    expect(readFileSync(path, 'utf8')).toBe(damaged);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
