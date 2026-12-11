@@ -34,7 +34,7 @@ prebuilds on install; its node-gyp build is skipped (listed in
 | `pnpm test`      | Run the Vitest suite. `pnpm test:watch` while developing. |
 | `pnpm build`     | Emit `dist/`.                                             |
 
-Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` before opening a PR.
+Run `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build` before opening a PR.
 
 ## Submitting a change
 
