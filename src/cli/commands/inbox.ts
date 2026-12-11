@@ -1,3 +1,4 @@
+import { recordSessionVersion } from '../../config/session-diagnostics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -478,6 +479,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (access.kind === 'cloud') {
         try {
           await registerInCloud(access.runtime, agentId, options.provider, process.cwd());
+          recordSessionVersion(agentId, process.env, 'hook');
         } catch (error) {
           reportCloudFailure(error instanceof Error ? error.message : String(error));
           return;
@@ -502,6 +504,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       const existing =
         options.provider === 'codex' ? context.repos.agentEndpoints.getByAgent(agentId) : undefined;
       registerPullEndpoint(context.repos, agentId, options.provider);
+      recordSessionVersion(agentId, process.env, 'hook');
       // A SessionStart payload says whether this is a fresh session, which
       // takes back what an earlier session was handed but never read.
       if (hookPayload !== undefined) {

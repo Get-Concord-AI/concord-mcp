@@ -6,6 +6,7 @@ import { cloudSessionFor, connectCloud, createCloudProxyServer } from './cloud/p
 import { LINKED_MACHINE_MESSAGE, linkedMachine } from './cloud/target.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from './config/paths.js';
 import { resolveOpenCodeRequestIdentity, resolveServerIdentity } from './domain/identity.js';
+import { recordSessionVersion } from './config/session-diagnostics.js';
 import { VERSION } from './version.js';
 
 async function main(): Promise<void> {
@@ -14,6 +15,7 @@ async function main(): Promise<void> {
   // this agent's identity is known before the transport connects — and it is the
   // same id the relay CLI derives for the same session.
   const identity = resolveServerIdentity(process.env);
+  if (identity !== undefined) recordSessionVersion(identity.agentId);
   // OpenCode passes its session id on each MCP request, not in the environment.
   const requestIdentity =
     process.env['CONCORD_AGENT_KIND']?.trim() === 'opencode'

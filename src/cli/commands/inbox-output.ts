@@ -1,3 +1,4 @@
+import { recordHookFailure } from '../../config/session-diagnostics.js';
 import {
   renderGeminiAfterAgent,
   renderGeminiAfterTool,
@@ -64,5 +65,6 @@ export function writeMonitorNudge(reason: string): void {
 
 /** A cloud failure in a hook: said once on stderr, never failing the session's turn. */
 export function reportCloudFailure(detail: string): void {
+  recordHookFailure(detail);
   process.stderr.write(`Concord Cloud could not be reached: ${detail}\n`);
 }

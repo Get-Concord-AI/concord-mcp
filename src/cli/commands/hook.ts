@@ -1,3 +1,4 @@
+import { recordHookFailure, recordSessionVersion } from '../../config/session-diagnostics.js';
 import { readFileSync } from 'node:fs';
 
 import type { Command } from '@commander-js/extra-typings';
@@ -157,6 +158,7 @@ export function handleSessionStart(
   const agentId = identity.agentId;
 
   ensureAgentRegistered(repos, identity, payload.cwd ?? null);
+  recordSessionVersion(agentId, env, 'hook');
   // The hook sees the session as it is now; on a /resume the id has changed
   // and every MCP server spawned earlier still names the abandoned one.
   recordClientBinding(repos, identity);
@@ -397,6 +399,7 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
       const access = cloudAccess(workspace, { timeoutMs: HOOK_TIMEOUT_MS });
       if (access.kind === 'unusable') {
         // Never a local workspace in its place, and never a blocked edit or session.
+        recordHookFailure(access.reason);
         process.stderr.write(`Concord Cloud could not be reached: ${access.reason}\n`);
         if (isAntigravity) {
           if (event === 'session-start' || event === 'pre-invocation') {
@@ -545,8 +548,11 @@ async function runCloudHook(
   if (event === 'session-start') {
     const message = await handleCloudSessionStart(runtime, readStdin()).then(
       (result) => result.message,
-      (error: unknown) =>
-        `Concord Cloud could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+      (error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        recordHookFailure(detail);
+        return `Concord Cloud could not be reached: ${detail}`;
+      },
     );
     process.stdout.write(`${message}\n`);
     return;

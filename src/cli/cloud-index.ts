@@ -7,6 +7,7 @@ import type { CloudRuntime } from '../cloud/runtime.js';
 import { resolveRepoRoot } from '../config/paths.js';
 import { createTelemetryClient } from '../telemetry/client.js';
 import { notifyIfUpdateAvailable } from '../update-notifier.js';
+import { recordHookFailure } from '../config/session-diagnostics.js';
 import { VERSION } from '../version.js';
 import { configureCliWorkspace, parseCliWorkspaceOptions } from './workspace-options.js';
 import { cloudAccess } from './commands/cloud-inbox.js';
@@ -35,6 +36,7 @@ function cloudRuntime(): CloudRuntime {
 
 const program = new Command();
 let workspaceRoot = resolveRepoRoot(process.cwd(), process.env);
+const diagnostics = { hookAction: false };
 let activeCommand: { name: string; startedAt: number } | undefined;
 const backgroundCommands = new Set(['drain', 'watch', 'hook']);
 const CLOUD_SERVED = new Set(['status', 'who', 'tasks', 'export']);
@@ -61,6 +63,10 @@ program.hook('preAction', (command, actionCommand) => {
     process.stderr.write(`Concord workspace: ${selected.workspaceId} (${selected.repoRoot})\n`);
   }
   const parent = actionCommand.parent?.name();
+  diagnostics.hookAction =
+    actionCommand.name() === 'hook' ||
+    (parent === 'inbox' &&
+      ['drain', 'observe', 'register', 'rewake'].includes(actionCommand.name()));
   const nonLocal =
     parent === 'cloud' ||
     ((parent === 'inbox' || CLOUD_SERVED.has(actionCommand.name())) &&
@@ -74,6 +80,8 @@ program.hook('preAction', (command, actionCommand) => {
 });
 
 program.hook('postAction', (_command, actionCommand) => {
+  if (diagnostics.hookAction && process.exitCode === 1) recordHookFailure('Hook execution failed');
+  diagnostics.hookAction = false;
   if (activeCommand?.name === actionCommand.name()) {
     if (!backgroundCommands.has(activeCommand.name)) {
       telemetry?.recordOperation(
@@ -130,6 +138,8 @@ try {
   await notifyIfUpdateAvailable(VERSION);
   await program.parseAsync();
 } catch (error) {
+  if (diagnostics.hookAction)
+    recordHookFailure(error instanceof Error ? error.message : String(error));
   if (activeCommand !== undefined) {
     if (!backgroundCommands.has(activeCommand.name)) {
       telemetry?.recordOperation(
