@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- On machines linked to Concord Cloud, a message to a Claude Code session that
+  T3 Code has closed opens that session again, once it is clear it will not be
+  received otherwise. Threads that are archived, settled or snoozed are left
+  alone, and a session is woken at most six times an hour. Only messages sent
+  from the same machine do this. Set `"wakeSessions": false` in
+  `~/.concord/config.json` to turn it off.
+
 ### Fixed
 
 - On machines linked to Concord Cloud, messages sent to a session its app had

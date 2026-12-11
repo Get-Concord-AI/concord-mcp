@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { startBackgroundAdapterCheck } from './adapter-check.js';
 import { cloudSessionFor, connectCloud, createCloudProxyServer } from './cloud/proxy.js';
 import { LINKED_MACHINE_MESSAGE, linkedMachine } from './cloud/target.js';
+import { recordWakeAddress } from './cloud/wake-address.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from './config/paths.js';
 import {
   resolveOpenCodeRequestIdentity,
@@ -42,6 +43,7 @@ async function main(): Promise<void> {
   // Adapter repair is an independent child command and runs in either mode.
   const adapterCheck = startBackgroundAdapterCheck(identity, process.env);
   if (cloud !== undefined) {
+    recordWakeAddress(process.env, identity);
     const proxy = createCloudProxyServer(cloud, connectCloud);
     await proxy.connect(new StdioServerTransport());
     return;

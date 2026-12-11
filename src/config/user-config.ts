@@ -20,6 +20,7 @@ const userConfigSchema = z
     globalOpenclawFiles: z.array(z.string()).optional(),
     autoAdapters: z.boolean().optional(),
     cloudLink: z.boolean().optional(),
+    wakeSessions: z.boolean().optional(),
   })
   .loose();
 /** The whole file as JSON, so settings this version does not know survive a write. */
@@ -39,6 +40,8 @@ export interface UserConfig {
    * or true, a signed-in machine works through Concord Cloud.
    */
   readonly cloudLink?: boolean;
+  /** False to leave closed sessions closed when another agent messages them (`cloud/wake.ts`). */
+  readonly wakeSessions?: boolean;
 }
 
 /** `~/.concord/`, home to the machine-wide store and the user's settings. */
@@ -72,6 +75,7 @@ export function readUserConfig(env: NodeJS.ProcessEnv): UserConfig {
         : { globalOpenclawFiles: parsed.globalOpenclawFiles }),
       ...(parsed.autoAdapters === undefined ? {} : { autoAdapters: parsed.autoAdapters }),
       ...(parsed.cloudLink === undefined ? {} : { cloudLink: parsed.cloudLink }),
+      ...(parsed.wakeSessions === undefined ? {} : { wakeSessions: parsed.wakeSessions }),
     };
   } catch {
     return {};

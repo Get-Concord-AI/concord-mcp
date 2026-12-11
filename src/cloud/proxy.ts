@@ -26,6 +26,7 @@ import { VERSION } from '../version.js';
 import { HttpClientTransport } from './http-transport.js';
 import { repoRelative, type CloudSession } from './session.js';
 import { cloudProjectKeyForRoot } from './target.js';
+import { messageToWakeFor, stillWaiting, wakeRecipient, type WakeDeps } from './wake.js';
 
 export { cloudSessionFor, repoRelative, type CloudSession } from './session.js';
 
@@ -181,6 +182,8 @@ export function createCloudProxyServer(
   session: CloudSession,
   connect: (session: CloudSession) => Promise<Client>,
   env: NodeJS.ProcessEnv = process.env,
+  /** Told of each message sent, to wake a recipient whose app has closed it. */
+  wake: typeof wakeRecipient = wakeRecipient,
 ): McpServer {
   const server = new McpServer(
     { name: 'concord-mcp', version: VERSION },
@@ -225,6 +228,18 @@ export function createCloudProxyServer(
     }
   };
 
+  const wakeDeps = (projectKey: string): WakeDeps => ({
+    env,
+    waiting: async (messageId) => {
+      const client = await clientFor(projectKey);
+      const shown = await client.callTool({
+        name: 'inspect_work',
+        arguments: { message_id: messageId },
+      });
+      return stillWaiting(shown.structuredContent, messageId);
+    },
+  });
+
   server.server.setRequestHandler(ListToolsRequestSchema, async () => {
     const attempt = clientFor(session.projectKey);
     try {
@@ -249,9 +264,8 @@ export function createCloudProxyServer(
       const attempt = clientFor(route.projectKey);
       try {
         const requestMeta = parseOpenCodeRequestIdentityMetadata(request.params._meta);
-        return await (
-          await attempt
-        ).callTool({
+        const client = await attempt;
+        const result = await client.callTool({
           name,
           arguments: forwardedArguments(
             name,
@@ -260,6 +274,10 @@ export function createCloudProxyServer(
             requestMeta,
           ),
         });
+        const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
+        // Not awaited: the message is sent, and its sender has work to do.
+        if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
+        return result;
       } catch (error) {
         forget(route.projectKey, attempt);
         throw error;
