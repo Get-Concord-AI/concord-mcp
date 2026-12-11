@@ -33,6 +33,12 @@ describe('parseJsoncObject', () => {
   });
 });
 
+describe('parseJsoncObject with a byte order mark', () => {
+  it('parses a document whose first character is a mark', () => {
+    expect(parseJsoncObject('﻿{ "a": 1 }')).toEqual({ a: 1 });
+  });
+});
+
 describe('isJsonObject', () => {
   it('accepts plain objects only', () => {
     expect(isJsonObject({})).toBe(true);
