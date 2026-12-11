@@ -32,10 +32,10 @@ mkdir -p "${BIN_DIR}"
 
 fetch() {
   local url="$1" sha="$2" out="$3" fallback="${4:-}"
-  if ! curl -fsSL --retry 3 -o "${out}" "${url}"; then
+  if ! curl -fsSL --retry 5 --retry-delay 10 --retry-max-time 120 -o "${out}" "${url}"; then
     if [[ -n "${fallback}" ]]; then
       echo "Primary download failed; trying fallback URL ${fallback}..." >&2
-      curl -fsSL --retry 3 -o "${out}" "${fallback}"
+      curl -fsSL --retry 5 --retry-delay 10 --retry-max-time 120 -o "${out}" "${fallback}"
     else
       return 1
     fi
@@ -64,7 +64,7 @@ install -m 0755 "${WORK}/goose" "${BIN_DIR}/goose"
 
 # Hermes is installed from an immutable upstream release commit, into the runner's
 # disposable HOME. Its MCP config and gateway state are isolated per sandbox.
-curl -fsSL --retry 3 -o "${WORK}/hermes-install.sh" \
+curl -fsSL --retry 5 --retry-delay 10 --retry-max-time 120 -o "${WORK}/hermes-install.sh" \
   "https://raw.githubusercontent.com/NousResearch/hermes-agent/${HERMES_COMMIT}/scripts/install.sh"
 HERMES_HOME="${HOME}/.hermes"
 HERMES_INSTALL_DIR="${HERMES_HOME}/hermes-agent"
