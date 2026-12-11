@@ -4,7 +4,8 @@ import { z } from 'zod';
 
 import { readUserConfig } from '../config/user-config.js';
 import { t3Thread, type T3Thread } from './t3-thread.js';
-import { readWakeAddress, writeWakeAddress, type WakeAddress } from './wake-address.js';
+import { readWakeAddress, type WakeAddress } from './wake-address.js';
+import { claimWake } from './wake-limit.js';
 
 /**
  * Waking a session its app has closed, when another agent messages it. The
@@ -27,10 +28,6 @@ export const WAKE_TEXT =
  * before it does.
  */
 const CHECKS_MS = [8_000, 60_000, 300_000];
-const MIN_GAP_MS = 60_000;
-const HOUR_MS = 3_600_000;
-/** Two agents answering each other must run out of wakes, not run all night. */
-const MAX_PER_HOUR = 6;
 
 /** A message as `update_work` reports having sent it. */
 const sentMessage = z.object({
@@ -51,12 +48,14 @@ export function messageToWakeFor(structuredContent: unknown): SentMessage | unde
   return sent.recipient_agent_id === sent.sender_agent_id ? undefined : sent;
 }
 
-/** Whether a message is still waiting, from `inspect_work`'s answer about it. */
+const messageThread = z.object({
+  thread: z.array(z.object({ messageId: z.string(), status: z.string() })),
+});
+
+/** Whether a message is still waiting, from `inspect_work`'s answer about it; throws without one. */
 export function stillWaiting(structuredContent: unknown, messageId: string): boolean {
-  const { data } = z
-    .object({ thread: z.array(z.object({ messageId: z.string(), status: z.string() })) })
-    .safeParse(structuredContent);
-  return data?.thread.some((m) => m.messageId === messageId && m.status === 'sent') ?? false;
+  const { thread } = messageThread.parse(structuredContent);
+  return thread.some((m) => m.messageId === messageId && m.status === 'sent');
 }
 
 export type WakeOutcome = 'woken' | 'not needed' | 'cannot' | 'off' | 'gave up';
@@ -66,39 +65,42 @@ export interface WakeDeps {
   /** Whether the message is still undelivered. */
   readonly waiting: (messageId: string) => Promise<boolean>;
   readonly thread?: (address: WakeAddress) => T3Thread;
-  readonly wait?: (ms: number) => Promise<unknown>;
-  readonly now?: () => number;
+  readonly wait?: (ms: number) => Promise<void>;
 }
 
-function withinLimit(wokenAt: readonly number[], now: number): boolean {
-  const last = wokenAt.at(-1);
-  return wokenAt.length < MAX_PER_HOUR && (last === undefined || now - last >= MIN_GAP_MS);
+/** How to wake an agent, or why not to. */
+function wakeable(env: NodeJS.ProcessEnv, agentId: string): WakeAddress | 'cannot' | 'off' {
+  if (readUserConfig(env).wakeSessions === false) return 'off';
+  return readWakeAddress(env, agentId) ?? 'cannot';
+}
+
+/** One look at a message, waking its recipient if the time is right. */
+async function look(sent: SentMessage, deps: WakeDeps): Promise<WakeOutcome | 'not yet'> {
+  if (!(await deps.waiting(sent.message_id))) return 'not needed';
+  // Read now: by the last look, what was true of it is minutes old.
+  const address = wakeable(deps.env, sent.recipient_agent_id);
+  if (typeof address === 'string') return address;
+  const thread = (deps.thread ?? (({ cli, threadId }) => t3Thread(cli, threadId)))(address);
+  const state = await thread.state();
+  if (state === 'dismissed') return 'cannot';
+  // Claimed before sending, so a wake that fails is not tried without end.
+  if (state === 'busy' || !claimWake(deps.env, sent.recipient_agent_id)) return 'not yet';
+  await thread.send(WAKE_TEXT);
+  return 'woken';
 }
 
 /** Wakes the message's recipient, unless it receives it first or must be left alone. */
 export async function wakeRecipient(sent: SentMessage, deps: WakeDeps): Promise<WakeOutcome> {
-  const { env, waiting, now = Date.now } = deps;
   // Unreferenced: a server whose session ends must not stay up to wake another.
   const wait = deps.wait ?? ((ms) => delay(ms, undefined, { ref: false }));
-  if (readUserConfig(env).wakeSessions === false) return 'off';
-  if (readWakeAddress(env, sent.recipient_agent_id) === undefined) return 'cannot';
+  const now = wakeable(deps.env, sent.recipient_agent_id);
+  if (typeof now === 'string') return now;
 
   for (const ms of CHECKS_MS) {
     await wait(ms);
-    if (!(await waiting(sent.message_id))) return 'not needed';
-    // Read again: it may have been reopened, or woken by someone else, since.
-    const address = readWakeAddress(env, sent.recipient_agent_id);
-    if (address === undefined) return 'cannot';
-    const thread = (deps.thread ?? (({ cli, threadId }) => t3Thread(cli, threadId)))(address);
-    const state = await thread.state();
-    if (state === 'dismissed') return 'cannot';
-    if (state === 'busy') continue;
-    const wokenAt = address.wokenAt.filter((at) => now() - at < HOUR_MS);
-    if (!withinLimit(wokenAt, now())) continue;
-    // Before sending, so a wake that fails is not tried without end.
-    writeWakeAddress(env, { ...address, wokenAt: [...wokenAt, now()] });
-    await thread.send(WAKE_TEXT);
-    return 'woken';
+    // Failing to look, or to wake it, may pass; there is nobody to tell of it.
+    const outcome = await look(sent, deps).catch(() => 'not yet' as const);
+    if (outcome !== 'not yet') return outcome;
   }
   return 'gave up';
 }

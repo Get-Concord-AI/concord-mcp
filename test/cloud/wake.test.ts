@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,8 +8,10 @@ import { t3Thread, type ThreadState } from '../../src/cloud/t3-thread.js';
 import {
   readWakeAddress,
   recordWakeAddress,
+  wakePath,
   writeWakeAddress,
 } from '../../src/cloud/wake-address.js';
+import { claimWake } from '../../src/cloud/wake-limit.js';
 import {
   messageToWakeFor,
   stillWaiting,
@@ -58,15 +60,6 @@ describe('recordWakeAddress', () => {
     recordWakeAddress({ ...t3(), ...change }, identity);
     expect(readWakeAddress(env, RECIPIENT)).toBeUndefined();
   });
-
-  it('keeps count of its wakes when it reopens', () => {
-    recordWakeAddress(t3(), IDENTITY);
-    const address = readWakeAddress(env, RECIPIENT);
-    if (address === undefined) throw new Error('not recorded');
-    writeWakeAddress(env, { ...address, wokenAt: [1, 2] });
-    recordWakeAddress(t3(), IDENTITY);
-    expect(readWakeAddress(env, RECIPIENT)?.wokenAt).toEqual([1, 2]);
-  });
 });
 
 describe('messageToWakeFor', () => {
@@ -86,64 +79,114 @@ describe('messageToWakeFor', () => {
   });
 });
 
-it('reads whether a message is waiting from inspect_work, and anything else as not', () => {
+it('reads whether a message is waiting from inspect_work, and refuses to guess', () => {
   const thread = (status: string) => ({ thread: [{ messageId: 'm-1', status }] });
   expect(stillWaiting(thread('sent'), 'm-1')).toBe(true);
   expect(stillWaiting(thread('delivered'), 'm-1')).toBe(false);
   expect(stillWaiting(thread('sent'), 'm-2')).toBe(false);
-  expect(stillWaiting({ error: 'gone' }, 'm-1')).toBe(false);
+  // A failed call answers with no thread, which says nothing about the message.
+  expect(() => stillWaiting({ error: 'gone' }, 'm-1')).toThrow();
+  expect(() => stillWaiting(undefined, 'm-1')).toThrow();
+});
+
+/** Makes each wake so far look this much older than it is. */
+function age(ms: number): void {
+  const dir = wakePath(env, RECIPIENT);
+  for (const wake of readdirSync(dir)) {
+    const at = new Date(Date.now() - ms);
+    utimesSync(join(dir, wake), at, at);
+  }
+}
+
+describe('claimWake', () => {
+  it('allows one wake a minute', () => {
+    expect(claimWake(env, RECIPIENT)).toBe(true);
+    expect(claimWake(env, RECIPIENT)).toBe(false);
+    expect(claimWake(env, 'claude-code:cccc3333')).toBe(true);
+    age(MINUTE);
+    expect(claimWake(env, RECIPIENT)).toBe(true);
+  });
+
+  it('allows six an hour, and drops those it no longer counts', () => {
+    for (let wake = 0; wake < 6; wake += 1) {
+      expect(claimWake(env, RECIPIENT)).toBe(true);
+      age(MINUTE);
+    }
+    expect(claimWake(env, RECIPIENT)).toBe(false);
+    age(60 * MINUTE);
+    expect(claimWake(env, RECIPIENT)).toBe(true);
+    expect(readdirSync(wakePath(env, RECIPIENT))).toEqual(['7']);
+  });
+
+  it('refuses when it cannot count', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'concord-wake-')), 'file');
+    writeFileSync(file, '');
+    expect(claimWake({ HOME: file }, RECIPIENT)).toBe(false);
+  });
 });
 
 describe('wakeRecipient', () => {
-  /** Runs a wake against a thread in these states, one per check, reporting what it did. */
+  interface Run {
+    readonly outcome: WakeOutcome;
+    readonly sent: string[];
+    readonly waited: number[];
+  }
+
+  /** Runs a wake against a thread in these states, one per look, reporting what it did. */
   async function wake(
     options: {
-      readonly states?: readonly ThreadState[];
-      readonly deliveredAfter?: number;
-      readonly now?: number;
+      readonly states?: readonly (ThreadState | 'unreadable')[];
+      readonly waiting?: (looks: number) => boolean;
       readonly sendFails?: boolean;
+      readonly onWait?: () => void;
     } = {},
-  ): Promise<{ outcome: WakeOutcome | 'failed'; sent: string[]; waited: number[] }> {
-    const { states = ['resting'], deliveredAfter = Infinity, now = 10 * MINUTE } = options;
+  ): Promise<Run> {
+    const { states = ['resting'], waiting = () => true } = options;
     const sent: string[] = [];
     const waited: number[] = [];
     let checked = 0;
     const outcome = await wakeRecipient(SENT, {
       env,
-      now: () => now,
-      wait: (ms) => Promise.resolve(waited.push(ms)),
-      waiting: () => Promise.resolve(waited.length <= deliveredAfter),
+      wait: (ms) => {
+        waited.push(ms);
+        options.onWait?.();
+        return Promise.resolve();
+      },
+      waiting: async () => Promise.resolve(waiting(waited.length)),
       thread: () => ({
-        state: () => Promise.resolve(states[checked++] ?? states.at(-1) ?? 'resting'),
+        state: () => {
+          const state = states[checked++] ?? states.at(-1) ?? 'resting';
+          return state === 'unreadable'
+            ? Promise.reject(new Error('T3 is restarting'))
+            : Promise.resolve(state);
+        },
         send: (text) => {
           if (options.sendFails === true) return Promise.reject(new Error('refused'));
           sent.push(text);
           return Promise.resolve();
         },
       }),
-    }).catch(() => 'failed' as const);
+    });
     return { outcome, sent, waited };
   }
 
-  const closedInT3 = (wokenAt: number[] = []): void => {
+  const closedInT3 = (): void => {
     writeWakeAddress(env, {
       agentId: RECIPIENT,
       app: 't3-code',
       threadId: 'thread-1',
       cli: '/t3',
-      wokenAt,
     });
   };
 
   it('wakes a closed session, and never with what the other agent wrote', async () => {
     closedInT3();
     expect(await wake()).toMatchObject({ outcome: 'woken', sent: [WAKE_TEXT] });
-    expect(readWakeAddress(env, RECIPIENT)?.wokenAt).toEqual([10 * MINUTE]);
   });
 
   it('leaves a running session to receive it by itself', async () => {
     closedInT3();
-    expect(await wake({ deliveredAfter: 0 })).toMatchObject({ outcome: 'not needed', sent: [] });
+    expect(await wake({ waiting: () => false })).toMatchObject({ outcome: 'not needed', sent: [] });
   });
 
   it('waits on a busy one, waking it only if it closes without receiving it', async () => {
@@ -163,26 +206,47 @@ describe('wakeRecipient', () => {
     expect(await wake()).toEqual({ outcome: 'cannot', sent: [], waited: [] });
   });
 
-  it('stays off when the user says so', async () => {
+  it('stays off when the user says so, even while one is waiting', async () => {
     closedInT3();
-    writeUserConfig(env, { wakeSessions: false });
-    expect(await wake()).toMatchObject({ outcome: 'off', sent: [] });
+    const turnOff = (): void => {
+      writeUserConfig(env, { wakeSessions: false });
+    };
+    expect(await wake({ onWait: turnOff })).toMatchObject({ outcome: 'off', sent: [] });
+    expect(await wake()).toEqual({ outcome: 'off', sent: [], waited: [] });
   });
 
-  it('wakes a session at most once a minute, and six times an hour', async () => {
-    const now = 100 * MINUTE;
-    closedInT3([now - MINUTE / 2]);
-    expect(await wake({ now })).toMatchObject({ outcome: 'gave up', sent: [] });
-    closedInT3([6, 5, 4, 3, 2, 1].map((ago) => now - ago * MINUTE));
-    expect(await wake({ now })).toMatchObject({ outcome: 'gave up', sent: [] });
-    // Those have aged out an hour on.
-    expect(await wake({ now: now + 60 * MINUTE })).toMatchObject({ outcome: 'woken' });
+  it('sends one notice for messages from several agents at once', async () => {
+    closedInT3();
+    const runs = await Promise.all([wake(), wake(), wake()]);
+    expect(runs.flatMap(({ sent }) => sent)).toEqual([WAKE_TEXT]);
+    expect(runs.map(({ outcome }) => outcome).sort()).toEqual(['gave up', 'gave up', 'woken']);
+  });
+
+  it('keeps count of wakes when the session reopens', async () => {
+    closedInT3();
+    await wake();
+    recordWakeAddress(
+      { ...env, CLAUDE_CODE_ENTRYPOINT: 't3-code', T3CODE_THREAD_ID: 'thread-1' },
+      IDENTITY,
+    );
+    expect(await wake()).toMatchObject({ outcome: 'gave up', sent: [] });
+  });
+
+  it('looks again after failing to read the thread or the message', async () => {
+    closedInT3();
+    expect(await wake({ states: ['unreadable', 'resting'] })).toMatchObject({ outcome: 'woken' });
+    age(MINUTE);
+    const offline = (looks: number): boolean => {
+      if (looks === 1) throw new Error('offline');
+      return true;
+    };
+    expect(await wake({ waiting: offline })).toMatchObject({ outcome: 'woken' });
   });
 
   it('counts a wake that failed, so a broken one is not tried without end', async () => {
     closedInT3();
-    expect(await wake({ sendFails: true })).toMatchObject({ outcome: 'failed' });
-    expect(readWakeAddress(env, RECIPIENT)?.wokenAt).toHaveLength(1);
+    expect(await wake({ sendFails: true })).toMatchObject({ outcome: 'gave up', sent: [] });
+    expect(readdirSync(wakePath(env, RECIPIENT))).toEqual(['1']);
   });
 });
 

@@ -49,8 +49,9 @@ async function connectFakeCloud(): Promise<Client> {
 
 async function harnessFor(
   wake: (sent: SentMessage, deps: WakeDeps) => Promise<'woken'>,
+  connect = connectFakeCloud,
 ): Promise<Client> {
-  const proxy = createCloudProxyServer(SESSION, connectFakeCloud, {}, wake);
+  const proxy = createCloudProxyServer(SESSION, connect, {}, wake);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await proxy.connect(serverSide);
   const harness = new Client({ name: 'harness', version: '0.0.0' });
@@ -83,6 +84,28 @@ describe('waking the recipient of a message sent through the proxy', () => {
       arguments: { operation: 'prompt' },
     });
     expect(sent.structuredContent).toEqual(PROMPTED);
+    await harness.close();
+  });
+
+  it('connects afresh to check on a message once its connection is lost', async () => {
+    const clients: Client[] = [];
+    const checks: WakeDeps[] = [];
+    const harness = await harnessFor(
+      (_sent, deps) => {
+        checks.push(deps);
+        return Promise.resolve('woken');
+      },
+      async () => {
+        const client = await connectFakeCloud();
+        clients.push(client);
+        return client;
+      },
+    );
+    await harness.callTool({ name: 'update_work', arguments: { operation: 'prompt' } });
+    await clients[0]?.close();
+
+    await expect(checks[0]?.waiting('m-1')).rejects.toThrow();
+    expect(await checks[0]?.waiting('m-1')).toBe(true);
     await harness.close();
   });
 });

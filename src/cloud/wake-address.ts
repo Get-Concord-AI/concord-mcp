@@ -20,14 +20,17 @@ const addressSchema = z.object({
   threadId: z.string(),
   /** T3's command line, by its absolute path. */
   cli: z.string().refine(isAbsolute),
-  /** When it was last woken, in epoch milliseconds, oldest first. */
-  wokenAt: z.array(z.number()).default([]),
 });
 export type WakeAddress = z.infer<typeof addressSchema>;
 
-function addressPath(env: NodeJS.ProcessEnv, agentId: string): string {
+/** Where what is known about waking an agent is kept, before any extension. */
+export function wakePath(env: NodeJS.ProcessEnv, agentId: string): string {
   const name = createHash('sha256').update(agentId).digest('hex').slice(0, 16);
-  return join(userConcordDir(env), 'wake', `${name}.json`);
+  return join(userConcordDir(env), 'wake', name);
+}
+
+function addressPath(env: NodeJS.ProcessEnv, agentId: string): string {
+  return `${wakePath(env, agentId)}.json`;
 }
 
 export function readWakeAddress(env: NodeJS.ProcessEnv, agentId: string): WakeAddress | undefined {
@@ -79,8 +82,6 @@ export function recordWakeAddress(
       app: 't3-code',
       threadId,
       cli: env['T3CODE_CLI_PATH'] ?? join(userHome(env), '.t3', 'bin', 't3'),
-      // Kept, or a session could be woken without limit by reopening it.
-      wokenAt: readWakeAddress(env, identity.agentId)?.wokenAt ?? [],
     });
   } catch {
     // Not recorded, so not woken: its messages wait, as they always did.

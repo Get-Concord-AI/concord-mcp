@@ -209,6 +209,18 @@ export function createCloudProxyServer(
     });
     return attempt;
   };
+  const withClient = async <T>(
+    projectKey: string,
+    use: (client: Client) => Promise<T>,
+  ): Promise<T> => {
+    const attempt = clientFor(projectKey);
+    try {
+      return await use(await attempt);
+    } catch (error) {
+      forget(projectKey, attempt);
+      throw error;
+    }
+  };
   const closeClients = async (): Promise<void> => {
     const attempts = [...clients.values()];
     clients.clear();
@@ -231,24 +243,16 @@ export function createCloudProxyServer(
   const wakeDeps = (projectKey: string): WakeDeps => ({
     env,
     waiting: async (messageId) => {
-      const client = await clientFor(projectKey);
-      const shown = await client.callTool({
-        name: 'inspect_work',
-        arguments: { message_id: messageId },
-      });
+      const shown = await withClient(projectKey, (client) =>
+        client.callTool({ name: 'inspect_work', arguments: { message_id: messageId } }),
+      );
       return stillWaiting(shown.structuredContent, messageId);
     },
   });
 
-  server.server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const attempt = clientFor(session.projectKey);
-    try {
-      return await (await attempt).listTools();
-    } catch (error) {
-      forget(session.projectKey, attempt);
-      throw error;
-    }
-  });
+  server.server.setRequestHandler(ListToolsRequestSchema, () =>
+    withClient(session.projectKey, (client) => client.listTools()),
+  );
 
   server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
@@ -261,27 +265,21 @@ export function createCloudProxyServer(
           content: [{ type: 'text', text: 'denied' in route ? route.denied : route.error }],
         };
       }
-      const attempt = clientFor(route.projectKey);
-      try {
-        const requestMeta = parseOpenCodeRequestIdentityMetadata(request.params._meta);
-        const client = await attempt;
-        const result = await client.callTool({
+      const result = await withClient(route.projectKey, (client) =>
+        client.callTool({
           name,
           arguments: forwardedArguments(
             name,
             args,
             { ...session, repoRoot: route.repoRoot, checkoutRoot: route.checkoutRoot },
-            requestMeta,
+            parseOpenCodeRequestIdentityMetadata(request.params._meta),
           ),
-        });
-        const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
-        // Not awaited: the message is sent, and its sender has work to do.
-        if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
-        return result;
-      } catch (error) {
-        forget(route.projectKey, attempt);
-        throw error;
-      }
+        }),
+      );
+      const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
+      // Not awaited: the message is sent, and its sender has work to do.
+      if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
+      return result;
     } catch (error) {
       return failure(error instanceof Error ? error.message : String(error));
     }
