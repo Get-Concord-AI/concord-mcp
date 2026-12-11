@@ -162,7 +162,7 @@ async function proxyFixture(
         methods.push(message.data.method);
         requests.push({ method: message.data.method, params: message.data.params });
         if (!reply || message.data.id === undefined) continue;
-        const result = results(message.data.method, message.data['params']);
+        const result = results(message.data.method, message.data.params);
         socket.write(textFrame(JSON.stringify({ id: message.data.id, result })));
       }
     });
