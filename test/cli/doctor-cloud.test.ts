@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -18,6 +18,7 @@ import {
   findLeftovers,
   moveAsideCommands,
 } from '../../src/cli/commands/doctor-cloud.js';
+import { agentCachePath } from '../../src/cloud/runtime.js';
 import { REQUIRED_CAPABILITIES } from '../../src/cloud/client.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import { openDatabase } from '../../src/db/connection.js';
@@ -82,6 +83,52 @@ describe('doctor on a linked machine', () => {
     expect(result.healthy).toBe(true);
     expect(existsSync(join(repo, '.concord'))).toBe(false);
     expect(existsSync(join(home, '.concord', 'global.db'))).toBe(false);
+  });
+
+  it('reports a present cached session with a live listener and project claim', async () => {
+    const present = { ...agent('claude-code:11112222'), lastSeenAt: new Date().toISOString() };
+    const stale = agent('claude-code:33334444');
+    const remote = { ...agent('claude-code:55556666'), lastSeenAt: present.lastSeenAt };
+    for (const entry of [present, stale]) {
+      const path = agentCachePath(repo, entry.agentKey);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(
+        path,
+        JSON.stringify({
+          apiUrl: API,
+          machineKey: 'machine-1',
+          machineId: 'machine-id',
+          agentId: entry.id,
+          watchingUntil: Date.now() + 60000,
+        }),
+      );
+    }
+    const { fetch } = fakeCloud([
+      ['GET /v1/meta', () => ok(META)],
+      ['GET /v1/machines', () => ok({ machines: [] })],
+      ['GET /v1/agents', () => ok({ agents: [present, stale, remote] })],
+      [
+        'GET /v1/tasks',
+        () =>
+          ok({
+            tasks: [
+              {
+                taskKey: 'TASK-1',
+                title: 'Test',
+                status: 'active',
+                version: 1,
+                agentId: present.id,
+                assignedAgentId: null,
+                updatedAt: present.lastSeenAt,
+              },
+            ],
+          }),
+      ],
+    ]);
+    const output = (await report(fetch)).output;
+    expect(output).toContain('claude-code:11112222   registered   TASK-1   wakeable');
+    expect(output).not.toContain(stale.agentKey);
+    expect(output).not.toContain(remote.agentKey);
   });
 
   it('reports agent ids that name several agents, which cannot be messaged', async () => {

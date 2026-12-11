@@ -26,7 +26,9 @@ import { endpointPromptable } from '../../domain/delivery.js';
 import type { Fetch } from '../../cloud/client.js';
 import { linkedMachine } from '../../cloud/target.js';
 import { resolveRepoRoot } from '../../config/paths.js';
-import { gitOriginRemote } from '../../workspaces/store.js';
+import { hookFailureSummary } from '../../config/session-diagnostics.js';
+import { localSessionLines } from './doctor-sessions.js';
+import { gitOriginRemote, resolveStore } from '../../workspaces/store.js';
 import type { CliContext } from '../context.js';
 import { buildCloudDoctorReport } from './doctor-cloud.js';
 import { askQuestion } from './setup.js';
@@ -106,6 +108,12 @@ export async function buildDoctorReport(
     }
   }
 
+  lines.push(
+    '',
+    ...localSessionLines(ctx.repos, env, Date.now(), ctx.repoRoot),
+    '',
+    hookFailureSummary(env),
+  );
   return `${lines.join('\n')}\n\n${renderAdapterReport(adapters)}`;
 }
 
@@ -165,7 +173,14 @@ export async function runDoctorCommand(
       originRemote: gitOriginRemote,
     });
     return {
-      output: [...preface, cloud.output, '', renderAdapterReport(adapters)].join('\n'),
+      output: [
+        ...preface,
+        cloud.output,
+        '',
+        hookFailureSummary(env),
+        '',
+        renderAdapterReport(adapters),
+      ].join('\n'),
       healthy: cloud.healthy && adaptersHealthy,
     };
   }
@@ -173,6 +188,25 @@ export async function runDoctorCommand(
   let ctx: CliContext;
   try {
     const { openContext } = await import('../context.js');
+    const store = resolveStore(repoRoot, env);
+    if (!existsSync(store.databasePath)) {
+      return {
+        output: [
+          ...preface,
+          'Concord doctor',
+          '',
+          'Workspace',
+          '  store        missing; run concord setup if you want to use Concord here',
+          '',
+          ...localSessionLines(undefined, env),
+          '',
+          hookFailureSummary(env),
+          '',
+          renderAdapterReport(adapters),
+        ].join('\n'),
+        healthy: adaptersHealthy,
+      };
+    }
     ctx = openContext(cwd, env);
   } catch (error) {
     // A store this build cannot migrate (one a development build changed, say)
@@ -185,6 +219,8 @@ export async function runDoctorCommand(
         '',
         `Workspace\n  store        unreadable: ${reason}`,
         '  Move the store aside to start a fresh one; its tasks stay in the moved file.',
+        '',
+        hookFailureSummary(env),
         '',
         renderAdapterReport(adapters),
       ].join('\n'),
@@ -201,8 +237,7 @@ export async function runDoctor(
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  const { openContext } = await import('../context.js');
-  return buildDoctorReport(openContext(cwd, env), env);
+  return (await runDoctorCommand(cwd, env)).output;
 }
 
 function renderRepairs(repairs: readonly LinkRepair[]): string {
