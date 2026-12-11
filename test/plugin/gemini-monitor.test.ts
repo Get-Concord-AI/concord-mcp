@@ -76,7 +76,10 @@ describe('Gemini background inbox monitor', () => {
       groups.flatMap((group) => group.hooks),
     );
 
-    expect(configured).toHaveLength(3);
+    expect(configured).toHaveLength(4);
+    expect(definition.hooks['BeforeAgent']?.[0]?.hooks[0]?.command).toBe(
+      'concord hook gemini-before-agent',
+    );
     expect(configured.every((hook) => hook.timeout === 15_000)).toBe(true);
     expect(configured[0]?.command).toContain('session-register.mjs');
   });

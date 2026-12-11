@@ -317,6 +317,11 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
     )
     .option('--client <client>', 'Client calling the hook (e.g. antigravity, copilot-cli, claude)')
     .action(async (event, options) => {
+      if (event === 'gemini-before-agent') {
+        const { runGeminiMonitorHook } = await import('./gemini-monitor-hook.js');
+        process.stdout.write(`${await runGeminiMonitorHook(readStdin())}\n`);
+        return;
+      }
       if (event.startsWith('kiro-')) {
         const { isKiroHookEvent, runKiroHook } = await import('./kiro-hooks.js');
         if (isKiroHookEvent(event)) {

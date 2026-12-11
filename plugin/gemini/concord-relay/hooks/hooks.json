@@ -12,6 +12,18 @@
         ]
       }
     ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "concord-listener-check",
+            "command": "concord hook gemini-before-agent",
+            "timeout": 15000
+          }
+        ]
+      }
+    ],
     "AfterTool": [
       {
         "hooks": [
