@@ -29,6 +29,7 @@ import {
 import {
   hookFailureSummary,
   keepSessionVersion,
+  recordActiveSessionVersion,
   recordHookFailure,
   recordSessionVersion,
   sessionVersion,
@@ -170,13 +171,32 @@ describe('doctor session health', () => {
     vi.useFakeTimers();
     try {
       keepSessionVersion('test:running', env);
-      keepSessionVersion('test:running', env);
       expect(vi.getTimerCount()).toBe(1);
       const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
       for (const name of readdirSync(dir)) utimesSync(join(dir, name), longAgo, longAgo);
       vi.advanceTimersByTime(24 * 60 * 60 * 1000);
       recordSessionVersion('test:new', env);
       expect(sessionVersion('test:running', env)).toBe(VERSION);
+    } finally {
+      vi.useRealTimers();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('refreshes a shared server session only while it is used, without a timer', () => {
+    const home = mkdtempSync(join(tmpdir(), 'doctor-shared-'));
+    const env = { HOME: home, USERPROFILE: home };
+    const dir = join(home, '.concord', 'diagnostics');
+    const now = Date.now();
+    vi.useFakeTimers();
+    try {
+      recordActiveSessionVersion('opencode:one', env, now);
+      expect(vi.getTimerCount()).toBe(0);
+      rmSync(dir, { recursive: true });
+      recordActiveSessionVersion('opencode:one', env, now + 1000);
+      expect(sessionVersion('opencode:one', env)).toBeUndefined();
+      recordActiveSessionVersion('opencode:one', env, now + 24 * 60 * 60 * 1000);
+      expect(sessionVersion('opencode:one', env)).toBe(VERSION);
     } finally {
       vi.useRealTimers();
       rmSync(home, { recursive: true, force: true });

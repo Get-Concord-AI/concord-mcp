@@ -52,16 +52,25 @@ export function recordSessionVersion(
   }
 }
 
-const keptVersions = new Set<string>();
-
-/** Keeps this server's version on record for as long as the server runs. */
+/** Keeps the version of the one session this server belongs to, for as long as it runs. */
 export function keepSessionVersion(agentId: string, env = process.env): void {
-  if (keptVersions.has(agentId)) return;
-  keptVersions.add(agentId);
   recordSessionVersion(agentId, env);
   setInterval(() => {
     recordSessionVersion(agentId, env);
   }, DAY_MS).unref();
+}
+
+const lastRecorded = new Map<string, number>();
+
+/** Records a session's version when it is used, at most daily: a shared server outlives its sessions. */
+export function recordActiveSessionVersion(
+  agentId: string,
+  env = process.env,
+  now = Date.now(),
+): void {
+  if (now - (lastRecorded.get(agentId) ?? -Infinity) < DAY_MS) return;
+  lastRecorded.set(agentId, now);
+  recordSessionVersion(agentId, env);
 }
 
 export function sessionVersion(

@@ -10,7 +10,7 @@ import {
   resolveServerIdentity,
   type OpenCodeRequestIdentityMetadata,
 } from './domain/identity.js';
-import { keepSessionVersion } from './config/session-diagnostics.js';
+import { keepSessionVersion, recordActiveSessionVersion } from './config/session-diagnostics.js';
 import { VERSION } from './version.js';
 
 async function main(): Promise<void> {
@@ -25,7 +25,7 @@ async function main(): Promise<void> {
     process.env['CONCORD_AGENT_KIND']?.trim() === 'opencode'
       ? (meta: OpenCodeRequestIdentityMetadata | undefined) => {
           const opened = resolveOpenCodeRequestIdentity(meta);
-          if (opened !== undefined) keepSessionVersion(opened.agentId);
+          if (opened !== undefined) recordActiveSessionVersion(opened.agentId);
           return opened;
         }
       : undefined;
