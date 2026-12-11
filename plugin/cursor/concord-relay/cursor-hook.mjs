@@ -117,6 +117,22 @@ function writeResult(result) {
 async function main() {
   const mode = process.argv[2];
   const payload = readPayload();
+  // Cursor documents conversation_id and camel-case lifecycle event names.
+  // Reject Codex's imported lifecycle hooks without requiring optional Cursor
+  // markers that older editor or cursor-agent versions may omit.
+  if (
+    [
+      'SessionStart',
+      'Stop',
+      'SessionEnd',
+      'PostToolUse',
+      'UserPromptSubmit',
+      'PreToolUse',
+    ].includes(payload.hook_event_name)
+  ) {
+    writeResult({});
+    return;
+  }
   const root = projectRoot(payload);
   const session = sessionId(payload);
   // A local workspace, or a repository linked to Concord Cloud. The database
