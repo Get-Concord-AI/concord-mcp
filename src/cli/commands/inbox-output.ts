@@ -3,6 +3,7 @@ import {
   renderGeminiAfterAgent,
   renderGeminiAfterTool,
   renderHookPayload,
+  renderInboxBody,
   renderMonitorLines,
   renderVibeHookPayload,
   type DeliverableMessage,
@@ -30,7 +31,43 @@ export const DRAIN_FORMATS: readonly string[] = [
 ];
 
 /** Writes drained messages in a hook's or a monitor's format. */
-export function writeMessages(format: string, messages: readonly DeliverableMessage[]): void {
+export function writeMessages(
+  format: string,
+  messages: readonly DeliverableMessage[],
+  reminder?: string,
+): void {
+  if (format === 'post-tool-use' && reminder !== undefined) {
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext: [renderInboxBody(messages), reminder].filter(Boolean).join('\n\n'),
+        },
+      }),
+    );
+    return;
+  }
+  if (reminder !== undefined && format === 'gemini-after-tool') {
+    process.stdout.write(
+      JSON.stringify({
+        hookSpecificOutput: {
+          additionalContext: [renderInboxBody(messages), reminder].filter(Boolean).join('\n\n'),
+        },
+        suppressOutput: true,
+      }),
+    );
+    return;
+  }
+  if (reminder !== undefined && format === 'vibe') {
+    process.stdout.write(
+      JSON.stringify({
+        hook_specific_output: {
+          additional_context: [renderInboxBody(messages), reminder].filter(Boolean).join('\n\n'),
+        },
+      }),
+    );
+    return;
+  }
   if (format === 'json') {
     process.stdout.write(`${JSON.stringify(messages)}\n`);
     return;
