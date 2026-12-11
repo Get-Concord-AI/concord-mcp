@@ -18,3 +18,19 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 );
 
 export const jsonObjectSchema = z.record(z.string(), jsonValueSchema);
+
+export function parseJsonObject(text: string, label = 'Config'): JsonObject {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${label} contains invalid JSON: ${detail}`, { cause: error });
+  }
+
+  const result = jsonObjectSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new Error(`${label} must contain a JSON object`);
+  }
+  return result.data;
+}

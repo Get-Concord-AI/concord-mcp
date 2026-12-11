@@ -55,6 +55,7 @@ export const SESSION_SOURCES: readonly SessionSource[] = [
   // Junie is deliberately absent: its hooks docs pass session_id on stdin to
   // hook commands, and no JUNIE_SESSION_ID env var exists — Junie sessions
   // resolve through hookPayload.
+  { kind: 'muse-code', envVar: 'MUSE_SESSION_ID' },
 ];
 
 /** How an identity was established, for diagnostics and error messages. */
