@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
+import { runSetup } from '../../src/cli/commands/setup.js';
+import { runDoctorCommand } from '../../src/cli/commands/doctor.js';
 import { removeImportedCursorHooks } from '../../src/install/codex-imported-hooks.js';
 
 it('removes only imported Concord Cursor commands from mixed Codex hook groups', () => {
@@ -52,6 +54,50 @@ it('ignores the Codex session-start payload before invoking Concord', () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('{}');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('cleans imported hooks during setup and only during doctor --fix', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'codex-hook-repair-'));
+  try {
+    const home = join(root, 'home');
+    const codex = join(home, '.codex');
+    const repo = join(root, 'repo');
+    mkdirSync(codex, { recursive: true });
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const env = { HOME: home, CODEX_HOME: codex, CONCORD_REPO_ROOT: repo, PATH: '' };
+    const path = join(codex, 'hooks.json');
+    const config = JSON.stringify({
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              {
+                type: 'command',
+                command:
+                  'node "$HOME/.cursor/extensions/get-concord-ai.concord-relay/cursor-hook.mjs" stop',
+              },
+              {
+                type: 'command',
+                command: 'concord inbox drain --from-hook --provider codex --format stop',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    writeFileSync(path, config);
+    await runSetup(repo, { env, adapters: false });
+    expect(readFileSync(path, 'utf8')).not.toContain('cursor-hook.mjs');
+    expect(readFileSync(path, 'utf8')).toContain('concord inbox drain');
+    writeFileSync(path, config);
+    await runDoctorCommand(repo, env);
+    expect(readFileSync(path, 'utf8')).toBe(config);
+    await runDoctorCommand(repo, env, { fix: true });
+    expect(readFileSync(path, 'utf8')).not.toContain('cursor-hook.mjs');
+    expect(readFileSync(path, 'utf8')).toContain('concord inbox drain');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
