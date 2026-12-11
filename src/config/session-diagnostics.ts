@@ -52,6 +52,18 @@ export function recordSessionVersion(
   }
 }
 
+const keptVersions = new Set<string>();
+
+/** Keeps this server's version on record for as long as the server runs. */
+export function keepSessionVersion(agentId: string, env = process.env): void {
+  if (keptVersions.has(agentId)) return;
+  keptVersions.add(agentId);
+  recordSessionVersion(agentId, env);
+  setInterval(() => {
+    recordSessionVersion(agentId, env);
+  }, DAY_MS).unref();
+}
+
 export function sessionVersion(
   agentId: string,
   env: NodeJS.ProcessEnv,

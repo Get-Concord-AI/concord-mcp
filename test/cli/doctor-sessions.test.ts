@@ -28,8 +28,10 @@ import {
 } from '../../src/cli/commands/inbox-rewake.js';
 import {
   hookFailureSummary,
+  keepSessionVersion,
   recordHookFailure,
   recordSessionVersion,
+  sessionVersion,
 } from '../../src/config/session-diagnostics.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories } from '../../src/db/index.js';
@@ -157,6 +159,26 @@ describe('doctor session health', () => {
       expect(readdirSync(dir)).toHaveLength(1);
       expect(old).not.toContain(readdirSync(dir)[0]);
     } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the version of a session that is still running', () => {
+    const home = mkdtempSync(join(tmpdir(), 'doctor-running-'));
+    const env = { HOME: home, USERPROFILE: home };
+    const dir = join(home, '.concord', 'diagnostics');
+    vi.useFakeTimers();
+    try {
+      keepSessionVersion('test:running', env);
+      keepSessionVersion('test:running', env);
+      expect(vi.getTimerCount()).toBe(1);
+      const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+      for (const name of readdirSync(dir)) utimesSync(join(dir, name), longAgo, longAgo);
+      vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+      recordSessionVersion('test:new', env);
+      expect(sessionVersion('test:running', env)).toBe(VERSION);
+    } finally {
+      vi.useRealTimers();
       rmSync(home, { recursive: true, force: true });
     }
   });
