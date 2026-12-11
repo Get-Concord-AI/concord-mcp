@@ -66,6 +66,14 @@ export const VIBE_SESSION_IDENTITY: ExplicitSessionIdentity = {
     'mid-turn as your tools run (the post-tool hook drains them). ',
 };
 
+/** Common startup guidance. Plugin hooks mirror the claim sentence. */
+export function startupGuidance(monitor?: string): string {
+  return (
+    'Before editing files, call start_work with your task and expected files (load the tool first if your client defers it). ' +
+    (monitor ?? "Concord delivers peer messages as context; don't poll or start a monitor.")
+  );
+}
+
 /** What a session is told at start: who it is, and who else is here. */
 export function sessionStartMessage(
   agentId: string,
@@ -84,12 +92,13 @@ export function sessionStartMessage(
         'workspace, a task, or a message thread, and pass your own id only to read your inbox. ' +
         `Do not invent an id. ${CONCORD_SERVER_ONLY}`,
     explicit === undefined
-      ? 'You can receive live messages from other agents in this workspace; they arrive on their own ' +
-        'as relayed context, so you never need to poll for them.'
+      ? startupGuidance()
       : (explicit.deliveryNote ??
           "Other agents' messages are delivered when you send your next user prompt. ") +
         `To check sooner, run \`concord inbox drain --agent ${agentId} --provider ${explicit.provider}\` from this repository. ` +
-        PEER_MESSAGE_TRUST,
+        PEER_MESSAGE_TRUST +
+        ' ' +
+        startupGuidance(),
     ...rosterLines(others),
   ].join('\n');
 }
@@ -118,6 +127,7 @@ export function hermesSessionStartMessage(
       `your inbox. Do not invent an id. ${CONCORD_SERVER_ONLY}`,
     "Other agents' messages are delivered at the start of your next turn. To check sooner, run " +
       `\`concord inbox drain --agent ${agentId} --provider hermes\` from this repository.`,
+    startupGuidance(),
     ...rosterLines(others),
   ].join('\n');
 }
@@ -137,10 +147,12 @@ export function antigravitySessionStartMessage(
       'write call (start_work, update_work, transfer_work, finish_work). ' +
       'The MCP server cannot see your session, so it cannot fill this in for you. ' +
       CONCORD_SERVER_ONLY,
-    'Messages from other agents reach a running turn automatically. To hear them while idle, ' +
-      `start exactly one background command now: \`${monitor}\`. Do not wait on it or ` +
-      'poll it. When it completes with a message, answer it, then immediately start a fresh ' +
-      'one with the same command.',
+    startupGuidance(
+      'Messages from other agents reach a running turn automatically. ' +
+        `Start exactly one background command now: \`${monitor}\`. Do not wait on it or ` +
+        'poll it. When it completes with a message, answer it, then immediately start a fresh ' +
+        'one with the same command.',
+    ),
     ...rosterLines(others),
   ].join('\n');
 }
@@ -159,6 +171,7 @@ export function kiroSessionStartMessage(agentId: string, others: readonly Roster
     'Messages from other agents reach you when a prompt is submitted. ' +
       'Kiro does not wake an idle session, so messages sent after that wait in your ' +
       `durable inbox. To check sooner, run \`concord inbox drain --agent ${agentId} --provider kiro\`.`,
+    startupGuidance(),
     ...rosterLines(others),
   ].join('\n');
 }
@@ -189,6 +202,7 @@ export function clineSessionStartMessage(
     "Other agents' messages reach the VS Code extension on each prompt. Cline does not " +
       'wake an idle session, so messages sent while idle wait in your durable inbox; ' +
       `drain them with \`concord inbox drain --agent ${agentId} --provider cline\`.`,
+    startupGuidance(),
     ...rosterLines(others),
   ].join('\n');
 }

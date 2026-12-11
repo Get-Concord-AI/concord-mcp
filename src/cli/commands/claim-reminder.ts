@@ -1,0 +1,86 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  listCloudTasks,
+  readAgentState,
+  TASK_PAGE,
+  type CloudRuntime,
+} from '../../cloud/runtime.js';
+import type { Repositories } from '../../db/index.js';
+import { CLAIMED_STATUSES } from '../../domain/overlap.js';
+import { userConcordDir } from '../../config/user-config.js';
+import { eventName, isSubagentHook, parseObservedHook } from './inbox-observe.js';
+
+export const REMINDER_FORMATS: readonly string[] = ['post-tool-use', 'gemini-after-tool', 'vibe'];
+
+export function hasLocalClaim(repos: Repositories, agentId: string): boolean {
+  return repos.tasks.listByStatuses([...CLAIMED_STATUSES]).some((task) => task.agentId === agentId);
+}
+
+/** A partial listing or missing identity cannot prove an agent has no claim. */
+export async function hasCloudClaim(runtime: CloudRuntime, agentKey: string): Promise<boolean> {
+  const holder = readAgentState(runtime, agentKey)?.agentId;
+  if (holder === undefined) return true;
+  const tasks = await listCloudTasks(runtime);
+  return (
+    tasks.length >= TASK_PAGE ||
+    tasks.some(
+      (task) =>
+        task.agentId === holder && [...CLAIMED_STATUSES].some((status) => status === task.status),
+    )
+  );
+}
+
+export const CLAIM_REMINDER =
+  'Concord: you edited files without a work claim. Call start_work with your task and expected files (load the tool first if needed).';
+
+/** Fail open, including concurrent post-tool invocations. Only explicit file
+ * editing tools count; arbitrary shell commands are not reliable edit evidence.
+ */
+export async function claimReminder(
+  payload: string | undefined,
+  session: string | null,
+  provider: string,
+  hasClaim: () => boolean | Promise<boolean>,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | undefined> {
+  try {
+    // Grok presents hook output as user messages, not trusted hook context.
+    if (!['claude-code', 'codex', 'vibe', 'gemini'].includes(provider)) return undefined;
+    if (payload === undefined || session === null) return undefined;
+    const hook = parseObservedHook(payload);
+    if (
+      hook === undefined ||
+      isSubagentHook(hook) ||
+      !['PostToolUse', 'AfterTool'].includes(eventName(hook) ?? '')
+    )
+      return undefined;
+    if (
+      ![
+        'Edit',
+        'Write',
+        'MultiEdit',
+        'NotebookEdit',
+        'apply_patch',
+        'write_file',
+        'edit_file',
+        'replace',
+        'search_replace',
+      ].includes(hook.tool_name ?? '')
+    )
+      return undefined;
+    const dir = join(userConcordDir(env), 'claim-reminders');
+    const key = createHash('sha256')
+      .update(provider + ':' + session)
+      .digest('hex');
+    const marker = join(dir, key);
+    if (existsSync(marker) || (await hasClaim())) return undefined;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
+    return CLAIM_REMINDER;
+  } catch {
+    return undefined;
+  }
+}
