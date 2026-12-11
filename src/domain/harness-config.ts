@@ -26,6 +26,7 @@ export const harnessNames = [
   'vibe',
   'amp',
   'junie',
+  'kilo',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -453,6 +454,24 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
+  },
+  kilo: {
+    name: 'kilo',
+    executable: 'kilo',
+    minimumVersion: [7, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Concord MCP server is registered with Kilo CLI. Kilo exposes no verified per-session identity or idle wake-up, so messages arrive through the durable inbox and agents need CONCORD_AGENT_ID for a stable identity.',
+    unsupportedDetail: 'Kilo CLI must be v7.0.0 or newer with the `kilo mcp` subcommand.',
   },
 };
 

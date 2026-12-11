@@ -7,6 +7,7 @@ import { statusKiro } from './kiro.js';
 import { installClineAdapter, statusClineAdapter, uninstallClineAdapter } from './cline.js';
 import { statusQwen } from './qwen.js';
 import { statusDeepseek } from './deepseek.js';
+import { installKilo, statusKilo } from './kilo.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
 import { statusAmp } from './amp.js';
 import { ampDetected, installAmpConfig, uninstallAmpConfig } from '../amp-config.js';
@@ -17,6 +18,7 @@ import {
   readJsonObject,
   uninstallCursorHooks,
 } from '../cursor-hooks.js';
+import { uninstallKiloMcpConfig } from '../kilo-config.js';
 
 import {
   HARNESS_CONFIGS,
@@ -675,6 +677,8 @@ export function statusAdapter(
       return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
     case 'junie':
       return statusJunie(env);
+    case 'kilo':
+      return statusKilo(executablePath(HARNESS_CONFIGS.kilo.executable, env), env);
   }
 }
 
@@ -749,6 +753,11 @@ export function installAdapter(
     if (ampDetected(executablePath(HARNESS_CONFIGS.amp.executable, env), env)) {
       installAmpConfig(env);
     }
+    return;
+  }
+
+  if (harness === 'kilo') {
+    installKilo(env);
     return;
   }
 
@@ -902,6 +911,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
     uninstallDeepseekConfig(env);
   } catch {
     // Leave malformed or unreadable DeepSeek config untouched and continue cleanup.
+  }
+  try {
+    uninstallKiloMcpConfig(env);
+  } catch {
+    // Leave malformed or unreadable Kilo config untouched and continue cleanup.
   }
   try {
     uninstallAmpConfig(env);

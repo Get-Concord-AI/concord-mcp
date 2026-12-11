@@ -214,6 +214,7 @@ path.
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
 | JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |
 | Mistral Vibe                       | [Setup and delivery](./docs/vibe.md)               |
+| Kilo Code                          | [Setup and delivery](./docs/kilo.md)               |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
 | T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |
