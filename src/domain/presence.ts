@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type { AgentExecutionStatus, AgentRecord, AgentStatus, TaskRecord } from '../db/index.js';
 
 /**
@@ -236,17 +238,20 @@ export function detectStaleClaims(
 /**
  * Build the presence roster from registered agents: live agents first, then by
  * most-recently-seen. This is the "who is here and what are they doing" view
- * that other agents read before or while working. Archived agents are omitted
- * — they stay registered forever, they just no longer appear here.
+ * that other agents read before or while working. Older agents are omitted — they
+ * stay registered forever, they just no longer appear here.
  */
 export function buildRoster(
   agents: readonly AgentRecord[],
   now: number,
-  thresholds: PresenceThresholds = DEFAULT_PRESENCE_THRESHOLDS,
+  reachable: ReadonlySet<string> = NONE,
 ): PresenceEntry[] {
-  return agents
-    .map((agent) => presenceEntryOf(agent, now, thresholds))
-    .filter((entry) => entry.liveness !== 'archived')
+  return presentAgents(agents, now, reachable)
+    .map((agent) => {
+      const entry = presenceEntryOf(agent, now);
+      // Listed only because something can still wake it: it is idle, not gone.
+      return isPresent(agent, now) ? entry : { ...entry, liveness: 'idle' as const };
+    })
     .sort((a, b) => {
       const byLiveness = LIVENESS_ORDER[a.liveness] - LIVENESS_ORDER[b.liveness];
       if (byLiveness !== 0) {
@@ -254,4 +259,70 @@ export function buildRoster(
       }
       return b.lastSeen.localeCompare(a.lastSeen);
     });
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The agents to list by default: those seen recently, and those something can
+ * still wake. A Codex session hosted while idle does nothing that counts as
+ * being seen, yet a message reaches it.
+ */
+export function presentAgents(
+  agents: readonly AgentRecord[],
+  now: number,
+  reachable: ReadonlySet<string> = NONE,
+): AgentRecord[] {
+  return agents.filter((agent) => isPresent(agent, now) || reachable.has(agent.agentId));
+}
+
+const cursorSchema = z.tuple([z.string(), z.string()]);
+
+/** A damaged cursor must not read as the end of the list. */
+function decodeCursor(cursor: string): string {
+  try {
+    const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+    return JSON.stringify(cursorSchema.parse(JSON.parse(decoded)));
+  } catch {
+    throw new Error('Use the cursor returned with the previous page of older agents.');
+  }
+}
+
+export interface ArchivedOptions {
+  archived?: boolean;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+export function archivedPage(
+  agents: readonly AgentRecord[],
+  now: number,
+  options: ArchivedOptions,
+  reachable: ReadonlySet<string> = NONE,
+) {
+  // Timestamp plus unique ID gives a stable position even if the previous
+  // page's final agent has since returned to the present roster.
+  const key = (agent: AgentRecord) => JSON.stringify([agent.lastSeen, agent.agentId]);
+  const present = new Set(presentAgents(agents, now, reachable));
+  const older = agents.filter((agent) => !present.has(agent));
+  const boundary = options.cursor === undefined ? undefined : decodeCursor(options.cursor);
+  const ordered = older
+    .filter((agent) => boundary === undefined || key(agent) < boundary)
+    .sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0));
+  const limit = options.limit ?? 20;
+  const page = ordered.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    presence: page.map((agent) => presenceEntryOf(agent, now)),
+    olderAgentCount: older.length,
+    limit,
+    nextCursor:
+      ordered.length > limit && last !== undefined
+        ? Buffer.from(key(last)).toString('base64url')
+        : null,
+  };
+}
+
+export function rosterCount(present: number, older: number): string {
+  return `${String(present)} present (${String(older)} older; use 'concord who --archived' to list them)`;
 }

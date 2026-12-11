@@ -20,6 +20,7 @@ import {
 } from './commands/cloud-views.js';
 import { registerCloudCommand } from './commands/cloud.js';
 import { registerHookCommand } from './commands/hook.js';
+import { parseWhoLimit, validateWhoOptions } from './commands/who-options.js';
 import { registerInboxCommand } from './commands/inbox.js';
 
 function cloudRuntime(): CloudRuntime {
@@ -96,8 +97,12 @@ program
 program
   .command('who')
   .description('Show which agents are present and what they are working on')
-  .action(async () => {
-    process.stdout.write(`${await runCloudWho(cloudRuntime())}\n`);
+  .option('--archived', 'List away and archived agents')
+  .option('--limit <number>', 'Page size (default 20)', parseWhoLimit)
+  .option('--cursor <cursor>', 'Next page cursor')
+  .action(async (options) => {
+    validateWhoOptions(options);
+    process.stdout.write(`${await runCloudWho(cloudRuntime(), Date.now(), options)}\n`);
   });
 
 program
