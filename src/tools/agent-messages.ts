@@ -173,7 +173,7 @@ export function handleSendAgentMessage(
   const tasks =
     taskProject === repos.project ? repos.tasks : createTaskRepository(repos.db, taskProject);
   if (input.taskId !== undefined && tasks.get(input.taskId) === undefined) {
-    throw new Error(`Task ${input.taskId} does not exist.`);
+    throw missingTaskError(repos, input.taskId);
   }
   const contextualTaskId = input.taskId ?? parent?.taskId ?? null;
   const task = contextualTaskId === null ? undefined : tasks.get(contextualTaskId);
@@ -355,4 +355,18 @@ export function inspectAgentCommunication(
     inbox: messages.filter((message) => message.recipientAgentId === agentId),
     outbox: messages.filter((message) => message.senderAgentId === agentId),
   };
+}
+
+/**
+ * The error for a task this workspace does not hold. The workspace comes from
+ * the current folder, so a task that exists elsewhere looks missing when a
+ * command runs from the wrong place: the message names the workspace and says so.
+ */
+export function missingTaskError(repos: Repositories, taskId: string): Error {
+  const where = repos.checkoutRoot === undefined ? '' : ` (${repos.checkoutRoot})`;
+  return new Error(
+    `Task ${taskId} does not exist in this workspace${where}. ` +
+      'Concord picks the workspace from the current folder: pass the task’s workspace_id ' +
+      '(or run from its repository, or with --repo), or call start_work first.',
+  );
 }
