@@ -135,6 +135,18 @@ export function receiverActive(endpoint: ReceiverEndpoint | undefined, now = Dat
   return endpoint.receiverExpiresAt !== null && Date.parse(endpoint.receiverExpiresAt) > now;
 }
 
+/** The agents something can wake right now, however long ago they last did anything. */
+export function reachableAgents(
+  endpoints: readonly (ReceiverEndpoint & { readonly agentId: string })[],
+  now = Date.now(),
+): ReadonlySet<string> {
+  return new Set(
+    endpoints
+      .filter((endpoint) => receiverActive(endpoint, now))
+      .map((endpoint) => endpoint.agentId),
+  );
+}
+
 /** Strip idle-only promises when the process that fulfils them is not alive. */
 export function effectiveEndpointCapabilities(
   endpoint: ReceiverEndpoint | undefined,

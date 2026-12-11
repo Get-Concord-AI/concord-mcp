@@ -50,7 +50,8 @@ function register() {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext:
-          `Concord: this session is agent ${agentId}. Keep exactly one native background ` +
+          `Concord: this session is agent ${agentId}. Before editing files, call start_work with your task and expected files (load the tool first if your client defers it). ` +
+          `Keep exactly one native background ` +
           `inbox monitor active. Run \`${monitorCommand}\` with run_shell_command and ` +
           `is_background: true. When its completion is injected, answer the peer message ` +
           `and immediately start a fresh monitor.`,

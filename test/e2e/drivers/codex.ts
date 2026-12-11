@@ -49,12 +49,24 @@ export class CodexSession extends HarnessSession {
   readonly mcpKnowsSession = false;
   readonly reach = ['busy', 'idle'] as const;
   private mode: AppServerMode = 'idle';
+  private source: 'startup' | 'resume' = 'startup';
+  private ownServer = false;
   /** Steers already reported by `receiveBusy`, which, like a hook, hands each over once. */
   private steersSeen = 0;
 
   /** `down` leaves the session reachable only through its hooks. */
   setController(mode: AppServerMode): void {
     this.mode = mode;
+  }
+
+  /** Continue an earlier session, as `codex resume` does. */
+  setResumed(): void {
+    this.source = 'resume';
+  }
+
+  /** Run in an app's own app-server, which Concord's host cannot reach. */
+  setOwnServer(): void {
+    this.ownServer = true;
   }
 
   override prepare(state: ReceiverState): void {
@@ -78,9 +90,10 @@ export class CodexSession extends HarnessSession {
 
   async start(): Promise<void> {
     this.sandbox.setCodexAppServer(this.mode);
+    if (!this.ownServer) this.sandbox.openCodexThread(this.sessionId);
     const results = await this.runHooks(
       hookCommands(codexConfig(this.sandbox.home).hooks, 'SessionStart'),
-      this.payload('SessionStart', { source: 'startup' }),
+      this.payload('SessionStart', { source: this.source }),
       this.env(),
     );
     const agentId = results.map((result) => registeredAgentId(result.stdout)).find(Boolean);
@@ -88,7 +101,7 @@ export class CodexSession extends HarnessSession {
     this.learnAgentId(agentId);
     // The host SessionStart launched owns the endpoint only once its relay is
     // registered, which happens after it resumes the thread.
-    if (this.mode !== 'down') {
+    if (this.mode !== 'down' && !this.ownServer) {
       await eventually(async () => {
         const view = await this.call('inspect_work', { agent_id: agentId }, endpointViewSchema);
         return view.promptable && view.capabilities.includes('inject') ? true : undefined;

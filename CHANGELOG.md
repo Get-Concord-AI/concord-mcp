@@ -9,6 +9,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Antigravity global hooks no longer activate in folders that do not use Concord, and the idle-monitor nudge is ephemeral guidance issued at most once per session instead of a repeated user message.
+- On machines linked to Concord Cloud, messages sent to a session its app had
+  closed or that had crashed were marked delivered without being shown. The
+  next session now reads past an unanswered check the old one left behind, and
+  the idle waiter stops when the session that started it is gone.
 
 ## [0.28.0] - 2026-12-08
 

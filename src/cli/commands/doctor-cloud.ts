@@ -1,9 +1,18 @@
 import { existsSync } from 'node:fs';
 
-import { listCloudAgents, type CloudAgent } from '../../cloud/runtime.js';
+import {
+  listCloudAgents,
+  listCloudTasks,
+  readAgentState,
+  type CloudAgent,
+} from '../../cloud/runtime.js';
 import { obsoleteLinkPath, readCredentials } from '../../cloud/settings.js';
 import { databasePath, resolveRepoRoot } from '../../config/paths.js';
 import { globalDatabasePath } from '../../config/user-config.js';
+import { resolveIdentity } from '../../domain/identity.js';
+import { deriveLiveness } from '../../domain/presence.js';
+import { defaultWaiterDir, waiterActive } from './inbox-rewake.js';
+import { sessionLines } from './doctor-sessions.js';
 import { CLAIMED_STATUSES } from '../../domain/overlap.js';
 import type { Fetch } from '../../cloud/client.js';
 import { gitOriginRemote, type OriginRemote } from '../../workspaces/store.js';
@@ -154,7 +163,33 @@ async function agentLines(
     return { lines: [`Agents: not checked (${reason})`], healthy: false };
   }
   try {
-    const agents = await listCloudAgents({ ...access.runtime, fetch: fetchImpl });
+    const runtime = { ...access.runtime, fetch: fetchImpl };
+    const agents = await listCloudAgents(runtime);
+    const now = Date.now();
+    const ownId = resolveIdentity(env)?.agentId;
+    const tasks = await listCloudTasks(runtime).catch(() => undefined);
+    const sessions = agents.flatMap((agent) => {
+      const cache = readAgentState(runtime, agent.agentKey);
+      const claims = tasks
+        ?.filter(
+          (task) =>
+            task.agentId === agent.id &&
+            ['active', 'blocked', 'handoff_offered'].includes(task.status),
+        )
+        .map((task) => task.taskKey);
+      const present = ['live', 'idle'].includes(deriveLiveness(agent.lastSeenAt, now));
+      if (agent.agentKey !== ownId && (!present || cache?.agentId !== agent.id)) return [];
+      return [
+        {
+          agentId: agent.agentKey,
+          lastSeen: agent.lastSeenAt,
+          claims,
+          wakeable:
+            (cache?.watchingUntil ?? 0) > now ||
+            waiterActive(agent.agentKey, defaultWaiterDir(env), now),
+        },
+      ];
+    });
     const duplicates = [...duplicateAgentKeys(agents)];
     return {
       lines: [
@@ -164,6 +199,10 @@ async function agentLines(
           : `Agent ids: shared by several agents, so messages to them cannot be delivered: ${duplicates
               .map(([agentKey, count]) => `${agentKey} (${String(count)})`)
               .join(', ')}`,
+        ...sessionLines(ownId, env, sessions, now),
+        ...(tasks === undefined
+          ? ['  Task claims could not be checked; retry doctor when connected.']
+          : []),
       ],
       healthy: duplicates.length === 0,
     };

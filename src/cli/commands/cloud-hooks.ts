@@ -1,3 +1,4 @@
+import { recordHookFailure } from '../../config/session-diagnostics.js';
 import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
@@ -87,6 +88,7 @@ export async function decideCloudPreToolUse(
     claims = await listClaims(runtime, [file], AbortSignal.timeout(GUARD_TIMEOUT_MS));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    recordHookFailure(`Could not reach the claim check: ${detail}`);
     return {
       block: false,
       message: `Concord: could not check ${file} against Concord Cloud (${detail}); editing anyway.`,

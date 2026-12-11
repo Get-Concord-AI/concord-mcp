@@ -5,12 +5,14 @@ import { Command } from '@commander-js/extra-typings';
 import { linkedMachine } from '../cloud/target.js';
 import { resolveRepoRoot } from '../config/paths.js';
 import { createTelemetryClient } from '../telemetry/client.js';
+import { recordHookFailure } from '../config/session-diagnostics.js';
 import { VERSION } from '../version.js';
 import { notifyIfUpdateAvailable } from '../update-notifier.js';
 import { configureCliWorkspace, parseCliWorkspaceOptions } from './workspace-options.js';
 
 const program = new Command();
 let workspaceRoot = resolveRepoRoot(process.cwd(), process.env);
+const diagnostics = { hookAction: false };
 let activeCommand: { name: string; startedAt: number } | undefined;
 const backgroundCommands = new Set(['drain', 'watch', 'hook']);
 /** Top-level commands a linked repository answers from Concord Cloud: not local, so not recorded. */
@@ -38,6 +40,10 @@ program.hook('preAction', (command, actionCommand) => {
   // operations. Checked by parent, since `cloud status` shares its name with
   // the local `status`. On a linked machine the inbox is the cloud's too.
   const parent = actionCommand.parent?.name();
+  diagnostics.hookAction =
+    actionCommand.name() === 'hook' ||
+    (parent === 'inbox' &&
+      ['drain', 'observe', 'register', 'rewake'].includes(actionCommand.name()));
   const nonLocal =
     parent === 'cloud' ||
     ((parent === 'inbox' || CLOUD_SERVED.has(actionCommand.name())) &&
@@ -49,6 +55,8 @@ program.hook('preAction', (command, actionCommand) => {
 });
 
 program.hook('postAction', (_command, actionCommand) => {
+  if (diagnostics.hookAction && process.exitCode === 1) recordHookFailure('Hook execution failed');
+  diagnostics.hookAction = false;
   if (activeCommand?.name === actionCommand.name()) {
     if (!backgroundCommands.has(activeCommand.name)) {
       telemetry?.recordOperation(
@@ -177,6 +185,8 @@ export async function runCli(argv?: readonly string[]): Promise<void> {
     if (argv === undefined) await program.parseAsync();
     else await program.parseAsync(args, { from: 'user' });
   } catch (error) {
+    if (diagnostics.hookAction)
+      recordHookFailure(error instanceof Error ? error.message : String(error));
     if (activeCommand !== undefined && !backgroundCommands.has(activeCommand.name)) {
       telemetry?.recordOperation(
         activeCommand.name,

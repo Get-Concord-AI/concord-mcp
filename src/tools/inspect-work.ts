@@ -1,4 +1,6 @@
 import type { Repositories } from '../db/index.js';
+import { reachableAgents } from '../domain/delivery.js';
+import { archivedPage } from '../domain/presence.js';
 import type { InspectWorkInput } from '../domain/schemas.js';
 import { handleGetTaskContext, type TaskContextResult } from './get-task-context.js';
 import { handleGetWorkState } from './get-work-state.js';
@@ -13,6 +15,7 @@ import {
 import { searchWork, type SearchView } from './search-work.js';
 
 export type InspectWorkResult =
+  | ({ scope: 'archived' } & ReturnType<typeof archivedPage>)
   | { scope: 'workspace'; state: ReturnType<typeof handleGetWorkState> }
   | { scope: 'task'; context: TaskContextResult; viewerAgentId: string | undefined }
   | ({ scope: 'agent' } & AgentInboxInspection)
@@ -39,8 +42,31 @@ export function handleInspectWork(
         'beside any of them).',
     );
   }
-  if (input.limit !== undefined && input.query === undefined) {
-    throw new Error('limit applies only with query.');
+  if (input.limit !== undefined && input.query === undefined && input.agents !== 'older') {
+    throw new Error('limit applies only with query or agents=older.');
+  }
+  if (input.cursor !== undefined && input.agents !== 'older') {
+    throw new Error('cursor applies only with agents=older.');
+  }
+  if (input.agents === 'older') {
+    if (
+      scoped.length > 0 ||
+      input.agent_id !== undefined ||
+      input.inbox_before !== undefined ||
+      input.include_superseded !== undefined
+    ) {
+      throw new Error('agents=older cannot be combined with other inspection scopes.');
+    }
+    const now = Date.now();
+    return {
+      scope: 'archived',
+      ...archivedPage(
+        repos.agents.list(),
+        now,
+        { limit: input.limit, cursor: input.cursor },
+        reachableAgents(repos.agentEndpoints.list(), now),
+      ),
+    };
   }
   if (input.include_superseded !== undefined && input.task_id === undefined) {
     throw new Error('include_superseded applies only with task_id.');

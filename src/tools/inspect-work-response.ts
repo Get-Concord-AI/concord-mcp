@@ -1,4 +1,5 @@
 import type { AgentMessageRecord } from '../db/index.js';
+import { renderRosterLines } from '../domain/presence-render.js';
 import { renderPeerMessage } from '../domain/pull-inbox.js';
 import { ticksFor } from '../domain/receipts.js';
 import type { WorkspaceIdentity } from '../workspaces/manager.js';
@@ -42,6 +43,29 @@ export function inspectWorkResponse(
   result: InspectWorkResult,
   workspace: WorkspaceIdentity | undefined,
 ) {
+  if (result.scope === 'archived') {
+    return {
+      content: [
+        {
+          type: 'text' as const,
+          text: withWorkspaceText(
+            `${String(result.presence.length)} of ${String(result.olderAgentCount)} older agents.\n${renderRosterLines(result.presence).join('\n')}\n` +
+              (result.nextCursor === null
+                ? ' End of pages.'
+                : ` Next page: inspect_work ${JSON.stringify({ agents: 'older', limit: result.limit, cursor: result.nextCursor, workspace_id: workspace?.workspaceId })}`),
+            workspace,
+          ),
+        },
+      ],
+      structuredContent: {
+        ...workspaceStructured(workspace),
+        scope: result.scope,
+        presence: result.presence,
+        older_agent_count: result.olderAgentCount,
+        next_cursor: result.nextCursor,
+      },
+    };
+  }
   if (result.scope === 'workspace') {
     return {
       content: [
@@ -50,7 +74,7 @@ export function inspectWorkResponse(
           text: withWorkspaceText(
             `${String(result.state.active.length)} active task(s), ` +
               `${String(result.state.overlaps.length)} overlap(s), ` +
-              `${String(result.state.presence.length)} registered agent(s).`,
+              `${String(result.state.presence.length)} present (${String(result.state.olderAgentCount)} older; use agents=older to list them).`,
             workspace,
           ),
         },
@@ -59,6 +83,7 @@ export function inspectWorkResponse(
         ...workspaceStructured(workspace),
         scope: result.scope,
         presence: result.state.presence,
+        older_agent_count: result.state.olderAgentCount,
         active: result.state.active,
         overlaps: result.state.overlaps,
         stale_claims: result.state.staleClaims,

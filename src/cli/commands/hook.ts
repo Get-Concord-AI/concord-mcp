@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { recordHookFailure, recordSessionVersion } from '../../config/session-diagnostics.js';
+
 import type { Command } from '@commander-js/extra-typings';
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { Repositories } from '../../db/index.js';
 import { linkedMachine } from '../../cloud/target.js';
 import { databasePath, findCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
@@ -22,7 +25,6 @@ import {
 import { receiverActive } from '../../domain/delivery.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { sessionKey } from '../../domain/receipts.js';
-import { buildRoster } from '../../domain/presence.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import type { TelemetryRecorder } from '../../telemetry/events.js';
 import { sessionStartIdentity } from '../agent-identity.js';
@@ -161,6 +163,7 @@ export function handleSessionStart(
   const agentId = identity.agentId;
 
   ensureAgentRegistered(repos, identity, payload.cwd ?? null);
+  recordSessionVersion(agentId, env, 'hook');
   // The hook sees the session as it is now; on a /resume the id has changed
   // and every MCP server spawned earlier still names the abandoned one.
   recordClientBinding(repos, identity);
@@ -169,9 +172,7 @@ export function handleSessionStart(
   // messages it early gets its message queued rather than rejected.
   registerPullEndpoint(repos, agentId, identity.kind);
 
-  const others = buildRoster(repos.agents.list(), Date.now()).filter(
-    (entry) => entry.agentId !== agentId,
-  );
+  const others = presentRoster(repos).filter((entry) => entry.agentId !== agentId);
   return { agentId, message: sessionStartMessage(agentId, others) };
 }
 
@@ -239,9 +240,7 @@ export function handleAntigravitySessionStart(
   ensureAgentRegistered(repos, identity, workspace);
   registerPullEndpoint(repos, agentId, 'antigravity');
 
-  const others = buildRoster(repos.agents.list(), Date.now()).filter(
-    (entry) => entry.agentId !== agentId,
-  );
+  const others = presentRoster(repos).filter((entry) => entry.agentId !== agentId);
   const msg = antigravitySessionStartMessage(agentId, others);
   return {
     agentId,
@@ -349,6 +348,11 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
     )
     .option('--client <client>', 'Client calling the hook (e.g. antigravity, copilot-cli, claude)')
     .action(async (event, options) => {
+      if (event === 'gemini-before-agent') {
+        const { runGeminiMonitorHook } = await import('./gemini-monitor-hook.js');
+        process.stdout.write(`${await runGeminiMonitorHook(readStdin())}\n`);
+        return;
+      }
       if (event.startsWith('kiro-')) {
         const { isKiroHookEvent, runKiroHook } = await import('./kiro-hooks.js');
         if (isKiroHookEvent(event)) {
@@ -425,6 +429,7 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
       const access = cloudAccess(workspace, { timeoutMs: HOOK_TIMEOUT_MS });
       if (access.kind === 'unusable') {
         // Never a local workspace in its place, and never a blocked edit or session.
+        recordHookFailure(access.reason);
         process.stderr.write(`Concord Cloud could not be reached: ${access.reason}\n`);
         if (isAntigravity) {
           if (event === 'session-start' || event === 'pre-invocation') {
@@ -583,8 +588,11 @@ async function runCloudHook(
   if (event === 'session-start') {
     const message = await handleCloudSessionStart(runtime, readStdin()).then(
       (result) => result.message,
-      (error: unknown) =>
-        `Concord Cloud could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+      (error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        recordHookFailure(detail);
+        return `Concord Cloud could not be reached: ${detail}`;
+      },
     );
     process.stdout.write(`${message}\n`);
     return;
