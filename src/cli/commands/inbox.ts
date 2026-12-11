@@ -391,7 +391,12 @@ export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): Record<str
   };
 }
 
-function launchCodexAdapterHost(repoRoot: string, agentId: string, threadId: string): void {
+function launchCodexAdapterHost(
+  repoRoot: string,
+  agentId: string,
+  threadId: string,
+  freshStart: boolean,
+): void {
   launchDetachedConcord(repoRoot, [
     'adapters',
     'host-codex',
@@ -399,6 +404,7 @@ function launchCodexAdapterHost(repoRoot: string, agentId: string, threadId: str
     agentId,
     '--thread',
     threadId,
+    ...(freshStart ? ['--from-startup'] : []),
   ]);
 }
 
@@ -471,6 +477,8 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         return;
       }
       const hookPayload = options.fromHook === true ? (readHookPayload() ?? '') : undefined;
+      const hook = hookPayload === undefined ? undefined : parseObservedHook(hookPayload);
+      const freshStart = hook?.hook_event_name === 'SessionStart' && hook.source === 'startup';
       const agentId = resolveAgentId(options.agent, process.env, {
         kind: options.provider,
         ...(hookPayload === undefined ? {} : { hookPayload }),
@@ -488,10 +496,10 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         if (
           options.provider === 'codex' &&
           threadId !== undefined &&
-          codexThreadHostable(process.env, threadId, hookPayload) &&
+          codexThreadHostable(process.env, threadId, freshStart) &&
           !watching(access.runtime, agentId)
         ) {
-          launchCodexAdapterHost(access.runtime.repoRoot, agentId, threadId);
+          launchCodexAdapterHost(access.runtime.repoRoot, agentId, threadId, freshStart);
         }
         process.stdout.write(registeredLine(agentId, options.provider));
         return;
@@ -515,10 +523,10 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (
         options.provider === 'codex' &&
         threadId !== undefined &&
-        codexThreadHostable(process.env, threadId, hookPayload) &&
+        codexThreadHostable(process.env, threadId, freshStart) &&
         !alreadyHosted
       ) {
-        launchCodexAdapterHost(context.repoRoot, agentId, threadId);
+        launchCodexAdapterHost(context.repoRoot, agentId, threadId, freshStart);
       }
       // Name the id. Clients whose session Concord can read resolve it on every
       // tool call; clients that scrub their environment (Codex) cannot, and for

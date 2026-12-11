@@ -29,7 +29,6 @@ const sessionMetaSchema = z.object({
   type: z.literal('session_meta'),
   payload: z.object({ id: z.string(), originator: z.string() }),
 });
-const startupSchema = z.object({ source: z.literal('startup') });
 
 /** Read just the first rollout line, never the conversation. */
 function terminalRollout(env: NodeJS.ProcessEnv, threadId: string): boolean {
@@ -68,7 +67,7 @@ function terminalRollout(env: NodeJS.ProcessEnv, threadId: string): boolean {
 export function codexThreadHostable(
   env: NodeJS.ProcessEnv,
   threadId?: string,
-  hookPayload?: string,
+  freshStart = false,
 ): boolean {
   if (embeddingHost(env) !== undefined) return false;
   // Our explicit launcher gives both the TUI and its dedicated app-server
@@ -79,12 +78,5 @@ export function codexThreadHostable(
 
   // A resume may change owners; the first session_meta still names the creator.
   // Without an explicit managed launch, only consider a fresh SessionStart.
-  if (hookPayload !== undefined) {
-    try {
-      if (!startupSchema.safeParse(JSON.parse(hookPayload)).success) return false;
-    } catch {
-      return false;
-    }
-  }
-  return threadId !== undefined && terminalRollout(env, threadId);
+  return freshStart && threadId !== undefined && terminalRollout(env, threadId);
 }
