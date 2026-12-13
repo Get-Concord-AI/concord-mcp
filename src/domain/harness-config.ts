@@ -110,7 +110,8 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
     },
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
-    installedDetail: 'Native plugin monitor wakes idle sessions; lifecycle hooks cover busy turns.',
+    installedDetail:
+      'Native plugin monitor can wake idle sessions; lifecycle hooks cover busy turns.',
     unsupportedDetail: 'Claude Code does not meet the verified plugin monitor baseline (2.1.105).',
   },
   codex: {
@@ -148,7 +149,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
-      'A one-shot Cursor background Shell monitor wakes the agent with each message; lifecycle hooks register identity and provide stop-hook fallback.',
+      'A one-shot Cursor background Shell monitor can wake the agent with each message; lifecycle hooks register identity and provide stop-hook fallback.',
     unsupportedDetail:
       'Cursor does not meet the verified background Shell monitor baseline (3.0.0).',
   },
@@ -189,7 +190,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
-    installedDetail: 'Hooks cover busy turns; a Grok persistent monitor wakes idle sessions.',
+    installedDetail: 'Hooks cover busy turns; a Grok persistent monitor can wake idle sessions.',
     unsupportedDetail: 'Grok Build does not meet the verified hook/monitor baseline (1.0.0).',
   },
   goose: {
@@ -267,7 +268,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
-      'A one-shot Antigravity background command wakes the idle agent with each message; lifecycle hooks register identity and drain messages into busy turns.',
+      'A one-shot Antigravity background command can wake the idle agent with each message; lifecycle hooks register identity and drain messages into busy turns.',
     unsupportedDetail: 'Antigravity executable not found or environment not detected.',
   },
   'copilot-cli': {

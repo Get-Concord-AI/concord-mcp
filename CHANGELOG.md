@@ -12,6 +12,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now stops when its app-server connection closes, so the next session for the
   thread starts its own relay instead of finding the endpoint still marked
   connected ([#473](https://github.com/Get-Concord-AI/concord-mcp/issues/473)).
+- On machines linked to Concord Cloud, messages sent to a session its app had
+  closed or that had crashed were marked delivered without being shown. The
+  next session now reads past an unanswered check the old one left behind, and
+  the idle waiter stops when the session that started it is gone.
 
 ## [0.28.0] - 2026-12-08
 

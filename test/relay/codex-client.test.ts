@@ -19,11 +19,15 @@ import net from 'node:net';
 
 writeFileSync(process.argv[3], String(process.pid));
 const socket = net.connect({ host: '127.0.0.1', port: Number(process.argv[2]) });
+// Like \`codex app-server proxy\`: silent when its server goes, gone at the next write.
 socket.on('error', () => undefined);
+socket.on('close', () => setImmediate(() => {
+  process.stdin.on('data', () => process.exit(1)).resume();
+}));
 process.stdin.on('error', () => undefined);
 process.stdout.on('error', () => undefined);
 process.stdin.pipe(socket);
-socket.pipe(process.stdout);
+socket.pipe(process.stdout, { end: false });
 `;
 
 function acceptKey(key: string, guid: string): string {
@@ -90,15 +94,22 @@ interface ProxyFixture {
   methods: string[];
   upgraded: () => boolean;
   pid: () => number;
+  drop: () => void;
   stop: () => void;
 }
 
 /** Fake `codex app-server proxy` (stdio byte pipe) in front of an in-process WebSocket daemon. */
-async function proxyFixture(reply: boolean, upgrade = true): Promise<ProxyFixture> {
+async function proxyFixture(
+  reply: boolean,
+  upgrade = true,
+  results: (method: string, params: unknown) => object = () => ({}),
+): Promise<ProxyFixture> {
   const methods: string[] = [];
+  const sockets: Socket[] = [];
   let upgraded = false;
   let buffer: Buffer = Buffer.alloc(0);
   const server = createServer((socket: Socket) => {
+    sockets.push(socket);
     socket.on('error', () => undefined);
     socket.on('data', (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
@@ -135,7 +146,8 @@ async function proxyFixture(reply: boolean, upgrade = true): Promise<ProxyFixtur
         if (!message.success || message.data.method === undefined) continue;
         methods.push(message.data.method);
         if (!reply || message.data.id === undefined) continue;
-        socket.write(textFrame(JSON.stringify({ id: message.data.id, result: {} })));
+        const result = results(message.data.method, message.data['params']);
+        socket.write(textFrame(JSON.stringify({ id: message.data.id, result })));
       }
     });
   });
@@ -155,6 +167,9 @@ async function proxyFixture(reply: boolean, upgrade = true): Promise<ProxyFixtur
     methods,
     upgraded: () => upgraded,
     pid: () => Number(readFileSync(pidPath, 'utf8')),
+    drop: () => {
+      for (const socket of sockets) socket.destroy();
+    },
     stop: () => {
       client.close();
       server.close();
@@ -300,6 +315,52 @@ describe('CodexDaemonClient', () => {
     await expect(fixture.client.request('thread/resume', { threadId: 't-1' })).rejects.toThrow(
       'Codex app-server is not connected.',
     );
+  });
+
+  it('joins a thread its app-server has open, on any page of the list', async () => {
+    const fixture = await proxyFixture(true, true, (method, params) => {
+      if (method !== 'thread/loaded/list') return {};
+      return z.object({ cursor: z.string() }).safeParse(params).success
+        ? { data: ['t-2'], nextCursor: null }
+        : { data: ['t-1'], nextCursor: 'more' };
+    });
+    stop.push(fixture.stop);
+
+    await fixture.client.connect();
+    await fixture.client.resumeThread('t-2');
+
+    expect(fixture.methods).toContain('thread/resume');
+    expect(running(fixture.pid())).toBe(true);
+  });
+
+  it('leaves a thread another process runs alone, and keeps nothing running', async () => {
+    const fixture = await proxyFixture(true, true, (method) =>
+      method === 'thread/loaded/list' ? { data: ['t-1'], nextCursor: null } : {},
+    );
+    stop.push(fixture.stop);
+
+    await fixture.client.connect();
+    await expect(fixture.client.resumeThread('t-2')).rejects.toThrow(/another process runs it/);
+
+    expect(fixture.methods).not.toContain('thread/resume');
+    await waitUntil(() => !running(fixture.pid()));
+  });
+
+  it('notices the app-server go away behind a proxy that only finds out on a write', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const fixture = await proxyFixture(true);
+    stop.push(fixture.stop);
+    await fixture.client.connect();
+    await waitUntil(() => fixture.methods.includes('initialized'));
+
+    fixture.drop();
+    await new Promise<void>((resolve) => {
+      realSetTimeout(resolve, 100);
+    });
+    expect(running(fixture.pid())).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await waitUntil(() => !running(fixture.pid()));
   });
 
   it('names the handshake when the proxy never answers the upgrade', async () => {

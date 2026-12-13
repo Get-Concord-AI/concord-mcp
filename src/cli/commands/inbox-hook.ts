@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 
+import { recordHookFailure } from '../../config/session-diagnostics.js';
 import { resolveRepoRoot } from '../../config/paths.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { resolveAgentId } from '../agent-identity.js';
@@ -90,6 +91,7 @@ export async function observeInboxHook(
     const context = await import('../context.js');
     observeHookEvent(context.openContext(cwd, pinnedEnv).repos, agentId, payload, options.provider);
   } catch (error) {
+    recordHookFailure(error instanceof Error ? error.message : String(error), env);
     // Never fail the hook: a missed observation only leaves a message unseen.
     process.stderr.write(
       `Concord: could not record hook event: ${error instanceof Error ? error.message : String(error)}\n`,

@@ -1,5 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { userConcordDir } from '../../config/user-config.js';
@@ -28,6 +36,32 @@ import { renderMonitorLines, type DeliverableMessage } from '../../domain/pull-i
 export const REWAKE_EXIT_CODE = 2;
 /** How often a waiter checks whether a newer one has replaced it. */
 const SUPERSEDED_CHECK_MS = 1_000;
+const WAITER_LEASE_MS = 5_000;
+
+/**
+ * One file per agent, holding the beating waiter's token: a waiter killed
+ * before it can clean up leaves a file the next one reuses.
+ */
+function signalPath(path: string): string {
+  return `${path}.live`;
+}
+
+/** A fresh waiter signal, distinct from the native monitor heartbeat. */
+export function waiterActive(
+  agentId: string,
+  dir: string = defaultWaiterDir(process.env),
+  now = Date.now(),
+): boolean {
+  const path = claimPath(agentId, dir);
+  const token = readClaim(path);
+  if (token === undefined) return false;
+  try {
+    const signal = signalPath(path);
+    return readClaim(signal) === token && now - statSync(signal).mtimeMs < WAITER_LEASE_MS;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Whether this Claude Code process is hosted by the Agent SDK, where plugin
@@ -92,6 +126,8 @@ function readClaim(path: string): string | undefined {
 export interface WaiterClaim {
   /** Whether a newer waiter has taken this agent's place since this one began. */
   readonly superseded: () => boolean;
+  readonly beat: () => void;
+  readonly clearSignal: () => void;
   /** No-op kept for callers: claims are replaced by newer claims, never unlinked. */
   readonly release: () => void;
 }
@@ -122,7 +158,22 @@ export function claimWaiter(
   // deletes the claim: deletion is the one interleaving that could move a
   // newer claim aside, so release below is deliberately a no-op.
   writeFileSync(path, token);
+  const signal = signalPath(path);
   return {
+    beat: () => {
+      try {
+        writeFileSync(signal, token);
+      } catch {
+        // Diagnostics must not interrupt delivery.
+      }
+    },
+    clearSignal: () => {
+      try {
+        if (readClaim(signal) === token) rmSync(signal, { force: true });
+      } catch {
+        // An abandoned signal expires.
+      }
+    },
     superseded: () => readClaim(path) !== token,
     release: () => {
       // Claims are only ever replaced, never removed: a leftover claim with
@@ -154,11 +205,16 @@ export function supersedeWaiter(
  * waiter has claimed the agent. Returns the timer's cancel.
  */
 export function standDownWhenSuperseded(claim: WaiterClaim, stop: () => void): () => void {
+  claim.beat();
   const timer = setInterval(() => {
-    if (claim.superseded()) stop();
+    if (claim.superseded()) {
+      claim.clearSignal();
+      stop();
+    } else claim.beat();
   }, SUPERSEDED_CHECK_MS);
   timer.unref();
   return () => {
     clearInterval(timer);
+    claim.clearSignal();
   };
 }

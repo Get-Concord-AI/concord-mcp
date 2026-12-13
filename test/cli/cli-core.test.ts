@@ -388,6 +388,9 @@ describe('buildStatus / renderStatusText', () => {
     const view = buildStatus(repos, later);
     expect(view.staleClaims).toHaveLength(1);
     expect(view.staleClaims[0]?.taskId).toBe('TASK-42');
+    expect(view.staleClaims[0]?.agentId).toBe('claude-code:7p8v');
+    expect(view.presence).toEqual([]);
+    expect(view.communications).toEqual([]);
 
     const text = renderStatusText(view);
     expect(text).toContain('Stale claims');
@@ -409,6 +412,34 @@ describe('runWho', () => {
     expect(out).toContain("Who's here");
     expect(out).toContain('claude-code:7p8v');
     expect(out).toContain('building frontend');
+  });
+
+  it('pages older agents separately from the present roster', async () => {
+    const dir = repoDir();
+    await runSetup(dir, { mcp: false });
+    const repos = openContext(dir).repos;
+    const now = Date.now();
+    repos.agents.upsert({ agentId: 'present-agent', kind: 'test' });
+    for (let i = 0; i < 5; i++) {
+      repos.agents.upsert(
+        { agentId: `older-agent-${String(i)}`, kind: 'test' },
+        new Date(now - (i + 1) * 3600_000).toISOString(),
+      );
+    }
+    const current = runWho(dir, now);
+    expect(current).toContain('present-agent');
+    expect(current).toContain('1 present (5 older');
+    expect(current).not.toContain('older-agent-');
+    const first = runWho(dir, now, { archived: true, limit: 2 });
+    expect(first).toContain('older-agent-0');
+    expect(first).toContain('older-agent-1');
+    expect(first).not.toContain('older-agent-2');
+    const cursor = /Next cursor: (.+)/u.exec(first)?.[1];
+    expect(cursor).toBeDefined();
+    const next = runWho(dir, now, { archived: true, limit: 2, cursor });
+    expect(next).toContain('older-agent-2');
+    expect(next).toContain('older-agent-3');
+    expect(next).not.toContain('older-agent-1');
   });
 
   it('shows none when nobody has registered', async () => {

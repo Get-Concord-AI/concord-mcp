@@ -1,8 +1,10 @@
+import { recordSessionVersion } from '../../config/session-diagnostics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { Command } from '@commander-js/extra-typings';
 
+import { claimReminder, hasCloudClaim, hasLocalClaim, REMINDER_FORMATS } from './claim-reminder.js';
 import { resolveRepoRoot, workspaceIdForRoot } from '../../config/paths.js';
 import { CONCORD_GLOBAL_INSTRUCTIONS } from '../../install/instructions.js';
 import type { ClaimOptions, Repositories } from '../../db/index.js';
@@ -44,7 +46,7 @@ import {
   rewakeWaits,
   standDownWhenSuperseded,
 } from './inbox-rewake.js';
-import { CONCORD_SERVER_ONLY } from './session-start-message.js';
+import { CONCORD_SERVER_ONLY, startupGuidance } from './session-start-message.js';
 import {
   cloudAccess,
   drainFromCloud,
@@ -366,10 +368,13 @@ export function registeredLine(agentId: string, provider: string): string {
   // not), so hand the agent the exact command with its id already filled in.
   const monitor = harnessConfigFor(provider)?.monitor.command?.replace('<agent-id>', agentId);
   return (
-    `Concord: this session is agent \`${agentId}\` and can receive live messages from other ` +
-    `agents. If a Concord tool asks for agent_id, use "${agentId}"; do not invent a ` +
+    `Concord: this session is agent \`${agentId}\`.` +
+    ` If a Concord tool asks for agent_id, use "${agentId}"; do not invent a ` +
     `different id. ${CONCORD_SERVER_ONLY}` +
-    (monitor === undefined ? '' : ` Start its inbox monitor with: \`${monitor}\`.`) +
+    ' ' +
+    startupGuidance(
+      monitor === undefined ? undefined : `Start its inbox monitor with: \`${monitor}\`.`,
+    ) +
     '\n'
   );
 }
@@ -478,6 +483,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (access.kind === 'cloud') {
         try {
           await registerInCloud(access.runtime, agentId, options.provider, process.cwd());
+          recordSessionVersion(agentId, process.env, 'hook');
         } catch (error) {
           reportCloudFailure(error instanceof Error ? error.message : String(error));
           return;
@@ -502,6 +508,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       const existing =
         options.provider === 'codex' ? context.repos.agentEndpoints.getByAgent(agentId) : undefined;
       registerPullEndpoint(context.repos, agentId, options.provider);
+      recordSessionVersion(agentId, process.env, 'hook');
       // A SessionStart payload says whether this is a fresh session, which
       // takes back what an earlier session was handed but never read.
       if (hookPayload !== undefined) {
@@ -599,8 +606,16 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
           reportCloudFailure(error instanceof Error ? error.message : String(error));
           return;
         }
-        if (messages.length > 0) {
-          writeMessages(options.format, messages);
+        const reminder = REMINDER_FORMATS.includes(options.format)
+          ? await claimReminder(
+              hookPayload,
+              currentSession(options.provider, hookPayload),
+              options.provider,
+              () => hasCloudClaim(access.runtime, agentId),
+            )
+          : undefined;
+        if (messages.length > 0 || reminder !== undefined) {
+          writeMessages(options.format, messages, reminder);
         } else {
           const nudge = monitorNudge(agentId, () => watching(access.runtime, agentId));
           if (nudge !== undefined) writeMonitorNudge(nudge);
@@ -666,7 +681,15 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         heartbeatReceiver(context.repos, agentId, 2_000, monitorInstanceId(process.env));
       // Silence matters: a hook that prints on an empty inbox would inject
       // noise into the session on every single tool call.
-      if (messages.length === 0) {
+      const reminder = REMINDER_FORMATS.includes(options.format)
+        ? await claimReminder(
+            hookPayload,
+            currentSession(options.provider, hookPayload),
+            options.provider,
+            () => hasLocalClaim(context.repos, agentId),
+          )
+        : undefined;
+      if (messages.length === 0 && reminder === undefined) {
         const nudge = monitorNudge(agentId, () =>
           receiverActive(context.repos.agentEndpoints.getByAgent(agentId)),
         );
@@ -674,7 +697,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         return;
       }
       recordDeliveredMessages(telemetry, messages);
-      writeMessages(options.format, messages);
+      writeMessages(options.format, messages, reminder);
     });
 
   inbox
