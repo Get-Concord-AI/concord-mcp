@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
 import { z } from 'zod';
+
+import { execCommand } from '../install/spawn-command.js';
 
 /**
  * A T3 Code thread, through T3's own command line. T3 closes a Claude session
@@ -34,24 +33,32 @@ export interface T3Thread {
   readonly send: (message: string) => Promise<void>;
 }
 
-/** Runs T3's CLI, resolving to what it printed. */
-export type RunCli = (cli: string, args: readonly string[]) => Promise<string>;
+/** Where a thread is, and the command line that reaches it. */
+export interface T3ThreadAddress {
+  readonly threadId: string;
+  readonly cli: string;
+  /** The data folder of the T3 it belongs to; without one, the command line's own. */
+  readonly home?: string | undefined;
+}
 
-const runCli: RunCli = async (cli, args) => {
-  const { stdout } = await promisify(execFile)(cli, args, { timeout: CLI_TIMEOUT_MS });
-  return stdout;
-};
-
-export function t3Thread(cli: string, threadId: string, run: RunCli = runCli): T3Thread {
+export function t3Thread(address: T3ThreadAddress, env: NodeJS.ProcessEnv): T3Thread {
+  const { threadId, cli, home } = address;
+  // The thread's T3, never the one this process happens to run under.
+  const cliEnv = { ...env };
+  if (home === undefined) delete cliEnv['T3CODE_HOME'];
+  else cliEnv['T3CODE_HOME'] = home;
+  const run = (...args: readonly string[]): Promise<string> =>
+    execCommand(cli, ['thread', ...args], { env: cliEnv, timeout: CLI_TIMEOUT_MS });
   return {
     state: async () => {
-      const shown = await run(cli, ['thread', 'show', threadId, '--json']);
+      // Without its messages, which can be more than a child may print.
+      const shown = await run('show', threadId, '--json', '--messages', '0');
       const { thread } = shownThread.parse(JSON.parse(shown));
       if (thread.archived || thread.settled || thread.snoozed) return 'dismissed';
       return thread.activeRunId !== null || thread.pendingRequestCount > 0 ? 'busy' : 'resting';
     },
     send: async (message) => {
-      await run(cli, ['thread', 'send', threadId, message]);
+      await run('send', threadId, message);
     },
   };
 }

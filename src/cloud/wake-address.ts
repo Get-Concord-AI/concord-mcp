@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
@@ -20,6 +20,8 @@ const addressSchema = z.object({
   threadId: z.string(),
   /** T3's command line, by its absolute path. */
   cli: z.string().refine(isAbsolute),
+  /** T3's data folder, when the session was given one: a machine can run several. */
+  home: z.string().refine(isAbsolute).optional(),
 });
 export type WakeAddress = z.infer<typeof addressSchema>;
 
@@ -76,12 +78,15 @@ export function recordWakeAddress(
 ): void {
   const threadId = t3ThreadId(env, identity);
   if (identity === undefined || threadId === undefined) return;
+  const home = env['T3CODE_HOME']?.trim();
+  const command = process.platform === 'win32' ? 't3.cmd' : 't3';
   try {
     writeWakeAddress(env, {
       agentId: identity.agentId,
       app: 't3-code',
       threadId,
-      cli: env['T3CODE_CLI_PATH'] ?? join(userHome(env), '.t3', 'bin', 't3'),
+      cli: env['T3CODE_CLI_PATH'] ?? join(userHome(env), '.t3', 'bin', command),
+      ...(home === undefined || home === '' ? {} : { home: resolve(home) }),
     });
   } catch {
     // Not recorded, so not woken: its messages wait, as they always did.

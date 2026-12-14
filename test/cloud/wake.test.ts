@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { t3Thread, type ThreadState } from '../../src/cloud/t3-thread.js';
 import {
@@ -46,6 +47,14 @@ describe('recordWakeAddress', () => {
   it('records the T3 thread a session runs in', () => {
     recordWakeAddress(t3(), IDENTITY);
     expect(readWakeAddress(env, RECIPIENT)).toMatchObject({ app: 't3-code', threadId: 'thread-1' });
+  });
+
+  it("records the session's T3 data folder, when it was given one", () => {
+    recordWakeAddress(t3(), IDENTITY);
+    expect(readWakeAddress(env, RECIPIENT)).not.toHaveProperty('home');
+    const home = join(tmpdir(), 'other-t3');
+    recordWakeAddress({ ...t3(), T3CODE_HOME: home }, IDENTITY);
+    expect(readWakeAddress(env, RECIPIENT)).toMatchObject({ home });
   });
 
   it.each([
@@ -189,6 +198,15 @@ describe('wakeRecipient', () => {
     expect(await wake({ waiting: () => false })).toMatchObject({ outcome: 'not needed', sent: [] });
   });
 
+  it('leaves one that received it while T3 was being asked', async () => {
+    closedInT3();
+    let asked = 0;
+    expect(await wake({ waiting: () => ++asked === 1 })).toMatchObject({
+      outcome: 'not needed',
+      sent: [],
+    });
+  });
+
   it('waits on a busy one, waking it only if it closes without receiving it', async () => {
     closedInT3();
     const busy = await wake({ states: ['busy', 'resting'] });
@@ -258,14 +276,44 @@ describe('t3Thread', () => {
     settled: false,
     snoozed: false,
   };
-  const showing = (change: object) => {
-    const calls: (readonly string[])[] = [];
-    const thread = t3Thread('/t3', 'thread-1', (cli, args) => {
-      calls.push([cli, ...args]);
-      return Promise.resolve(JSON.stringify({ thread: { ...idle, ...change }, messages: [] }));
-    });
-    return { thread, calls };
-  };
+
+  /** T3's command line as installed here: a script, or on Windows a batch file. */
+  function showing(change: object, home?: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'concord t3-'));
+    const log = join(dir, 'calls.jsonl');
+    const script = join(dir, 't3.mjs');
+    writeFileSync(
+      script,
+      `import { appendFileSync } from 'node:fs';
+       const call = { args: process.argv.slice(2), home: process.env.T3CODE_HOME ?? null };
+       appendFileSync(${JSON.stringify(log)}, JSON.stringify(call) + '\\n');
+       console.log(${JSON.stringify(JSON.stringify({ thread: { ...idle, ...change } }))});`,
+    );
+    const windows = process.platform === 'win32';
+    const cli = join(dir, windows ? 't3.cmd' : 't3');
+    writeFileSync(
+      cli,
+      windows
+        ? `@"${process.execPath}" "${script}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    return {
+      thread: t3Thread(
+        { cli, threadId: 'thread-1', home },
+        { ...process.env, T3CODE_HOME: 'ours' },
+      ),
+      calls: () =>
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) =>
+            z
+              .object({ args: z.array(z.string()), home: z.string().nullable() })
+              .parse(JSON.parse(line)),
+          ),
+    };
+  }
 
   it.each([
     ['resting', {}],
@@ -282,9 +330,26 @@ describe('t3Thread', () => {
     await expect(showing({ settled: undefined }).thread.state()).rejects.toThrow();
   });
 
-  it('sends as one argument, so nothing in a message reaches a shell', async () => {
+  it("asks for none of the thread's messages, which may be too long to read", async () => {
     const { thread, calls } = showing({});
-    await thread.send('a; b $(c)');
-    expect(calls).toEqual([['/t3', 'thread', 'send', 'thread-1', 'a; b $(c)']]);
+    await thread.state();
+    expect(calls()[0]?.args).toEqual(['thread', 'show', 'thread-1', '--json', '--messages', '0']);
+  });
+
+  it('sends the notice as one argument', async () => {
+    const { thread, calls } = showing({});
+    await thread.send(WAKE_TEXT);
+    expect(calls()[0]?.args).toEqual(['thread', 'send', 'thread-1', WAKE_TEXT]);
+  });
+
+  it("reaches the thread's own T3, not the one the sender runs under", async () => {
+    const home = join(tmpdir(), 'other-t3');
+    const elsewhere = showing({}, home);
+    await elsewhere.thread.state();
+    expect(elsewhere.calls()[0]?.home).toBe(home);
+
+    const standard = showing({});
+    await standard.thread.state();
+    expect(standard.calls()[0]?.home).toBeNull();
   });
 });

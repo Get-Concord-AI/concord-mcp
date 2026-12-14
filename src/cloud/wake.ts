@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { readUserConfig } from '../config/user-config.js';
-import { t3Thread, type T3Thread } from './t3-thread.js';
+import { t3Thread } from './t3-thread.js';
 import { readWakeAddress, type WakeAddress } from './wake-address.js';
 import { claimWake } from './wake-limit.js';
 
@@ -64,7 +64,7 @@ export interface WakeDeps {
   readonly env: NodeJS.ProcessEnv;
   /** Whether the message is still undelivered. */
   readonly waiting: (messageId: string) => Promise<boolean>;
-  readonly thread?: (address: WakeAddress) => T3Thread;
+  readonly thread?: typeof t3Thread;
   readonly wait?: (ms: number) => Promise<void>;
 }
 
@@ -80,11 +80,14 @@ async function look(sent: SentMessage, deps: WakeDeps): Promise<WakeOutcome | 'n
   // Read now: by the last look, what was true of it is minutes old.
   const address = wakeable(deps.env, sent.recipient_agent_id);
   if (typeof address === 'string') return address;
-  const thread = (deps.thread ?? (({ cli, threadId }) => t3Thread(cli, threadId)))(address);
+  const thread = (deps.thread ?? t3Thread)(address, deps.env);
   const state = await thread.state();
   if (state === 'dismissed') return 'cannot';
+  if (state === 'busy') return 'not yet';
+  // Asking T3 took a moment, in which its user may have started a turn.
+  if (!(await deps.waiting(sent.message_id))) return 'not needed';
   // Claimed before sending, so a wake that fails is not tried without end.
-  if (state === 'busy' || !claimWake(deps.env, sent.recipient_agent_id)) return 'not yet';
+  if (!claimWake(deps.env, sent.recipient_agent_id)) return 'not yet';
   await thread.send(WAKE_TEXT);
   return 'woken';
 }
