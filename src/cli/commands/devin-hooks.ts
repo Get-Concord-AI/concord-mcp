@@ -17,6 +17,8 @@ import { DEVIN_SESSION_IDENTITY, type RosterLine } from './session-start-message
 export const DEVIN_HOOK_EVENTS = [
   'devin-session-start',
   'devin-user-prompt-submit',
+  'devin-post-tool-use',
+  'devin-stop',
   'devin-session-end',
 ] as const;
 export type DevinHookEvent = (typeof DEVIN_HOOK_EVENTS)[number];
@@ -25,6 +27,7 @@ const hooks = createHarnessHooks({
   kind: 'devin',
   sessionIdentity: DEVIN_SESSION_IDENTITY,
   repoRoot: (env) => env['DEVIN_PROJECT_DIR'] ?? process.cwd(),
+  busyTurnEvents: true,
 });
 
 export function isDevinHookEvent(event: string): event is DevinHookEvent {

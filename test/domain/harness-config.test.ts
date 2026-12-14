@@ -56,6 +56,17 @@ describe('harness configuration', () => {
     expect(HARNESS_CONFIGS.codex.monitor.completion).toBe('controller');
   });
 
+  it('documents Devin busy-turn hook delivery without idle shell wake-up', () => {
+    expect(HARNESS_CONFIGS.devin.monitor).toMatchObject({
+      background: false,
+      verified: false,
+      backgroundShell: { supported: true, completionStartsTurn: false },
+    });
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('after tool calls');
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('before stop');
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('cannot wake an idle session');
+  });
+
   it('renders guidance from the configured commands', () => {
     const guidance = renderHarnessMonitorInstructions();
     expect(guidance).toContain(HARNESS_CONFIGS.cursor.monitor.command);

@@ -134,6 +134,8 @@ describe('Devin MCP config', () => {
     installDevinHooks(root);
     expect(readFileSync(path, 'utf8')).toBe(first);
     expect(first).toContain('devin-user-prompt-submit');
+    expect(first).toContain('devin-post-tool-use');
+    expect(first).toContain('devin-stop');
     expect(removeDevinHooks(root)).toBe(join('.devin', 'hooks.v1.json'));
     expect(readFileSync(path, 'utf8')).toContain('echo user');
     expect(readFileSync(path, 'utf8')).not.toContain('concord hook devin-');
