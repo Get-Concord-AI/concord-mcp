@@ -41,6 +41,36 @@ describe('status query scaling repositories', () => {
     expect(repos.tasks.listByStatuses([])).toEqual([]);
   });
 
+  it('loads open questions for multiple tasks in one repository call', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    repos.tasks.create({ ...baseTask, taskId: 'A', status: 'review_ready' });
+    repos.tasks.create({ ...baseTask, taskId: 'B', status: 'review_ready' });
+    const ask = (taskId: string, content: string) =>
+      repos.taskUpdates.create({ taskId, kind: 'question', content, agent: null });
+
+    ask('B', 'B first');
+    const resolved = ask('A', 'A resolved');
+    ask('A', 'A open');
+    const answer = repos.taskUpdates.create({
+      taskId: 'A',
+      kind: 'answer',
+      content: 'done',
+      agent: null,
+      answers: resolved.id,
+    });
+    repos.taskUpdates.markResolved(resolved.id, answer.id, answer.createdAt);
+
+    expect(
+      repos.taskUpdates
+        .listOpenQuestionsForTasks(['A', 'B', 'A'])
+        .map((question) => [question.taskId, question.content]),
+    ).toEqual([
+      ['A', 'A open'],
+      ['B', 'B first'],
+    ]);
+    expect(repos.taskUpdates.listOpenQuestionsForTasks([])).toEqual([]);
+  });
+
   it('loads the latest review for multiple tasks in one repository call', () => {
     const repos = createRepositories(openDatabase(':memory:'));
     repos.tasks.create({ ...baseTask, taskId: 'A', status: 'review_ready' });

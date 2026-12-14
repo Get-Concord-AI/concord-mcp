@@ -23,9 +23,12 @@ export interface TaskUpdateRepository {
   markResolved(id: number, resolvedBy: number, at: string): void;
   /** Questions on a task that no answer has resolved yet, oldest first. */
   listOpenQuestions(taskId: string): TaskUpdateRecord[];
+  /** Open questions across several tasks in one call, ordered by task then age. */
+  listOpenQuestionsForTasks(taskIds: readonly string[]): TaskUpdateRecord[];
 }
 
 const rawListSchema = z.array(z.unknown());
+const OPEN_QUESTION_QUERY_CHUNK_SIZE = 500;
 
 export function createTaskUpdateRepository(
   db: ConcordDatabase,
@@ -102,6 +105,28 @@ export function createTaskUpdateRepository(
     listOpenQuestions(taskId) {
       const raw: unknown = listOpenQuestionsStmt.all(project, taskId);
       return rawListSchema.parse(raw).map(parseTaskUpdateRow);
+    },
+    listOpenQuestionsForTasks(taskIds) {
+      const uniqueTaskIds = [...new Set(taskIds)];
+      const questions: TaskUpdateRecord[] = [];
+      for (
+        let offset = 0;
+        offset < uniqueTaskIds.length;
+        offset += OPEN_QUESTION_QUERY_CHUNK_SIZE
+      ) {
+        const chunk = uniqueTaskIds.slice(offset, offset + OPEN_QUESTION_QUERY_CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const raw: unknown = db
+          .prepare(
+            `SELECT * FROM task_updates
+             WHERE project = ? AND task_id IN (${placeholders})
+               AND kind = 'question' AND resolved_by IS NULL
+             ORDER BY task_id ASC, created_at ASC, id ASC`,
+          )
+          .all(project, ...chunk);
+        questions.push(...rawListSchema.parse(raw).map(parseTaskUpdateRow));
+      }
+      return questions;
     },
   };
 }
