@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { stripBom } from '../config/text.js';
+
 import { concordDir, userHome } from '../config/paths.js';
 
 /**
@@ -125,7 +127,7 @@ export function obsoleteLinkPath(repoRoot: string): string {
 function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
   if (!existsSync(path)) return undefined;
   try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    const raw: unknown = JSON.parse(stripBom(readFileSync(path, 'utf8')));
     const parsed = schema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   } catch {

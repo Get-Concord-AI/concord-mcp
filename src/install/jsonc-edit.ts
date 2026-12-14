@@ -1,3 +1,4 @@
+import { stripBom } from '../config/text.js';
 import { jsonObjectSchema, type JsonObject, type JsonValue } from './json-value.js';
 
 /**
@@ -45,7 +46,7 @@ export function needsLeadingComma(source: string, close: number, hasEntries: boo
 }
 
 export function parseJsoncObject(text: string): JsonObject {
-  const value: unknown = JSON.parse(withoutTrailingCommas(uncomment(text)));
+  const value: unknown = JSON.parse(withoutTrailingCommas(uncomment(stripBom(text))));
   return jsonObjectSchema.parse(value);
 }
 

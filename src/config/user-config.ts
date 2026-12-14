@@ -1,4 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+import { stripBom } from './text.js';
 import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
@@ -60,7 +62,7 @@ function userConfigPath(env: NodeJS.ProcessEnv): string {
  */
 export function readUserConfig(env: NodeJS.ProcessEnv): UserConfig {
   try {
-    const raw: unknown = JSON.parse(readFileSync(userConfigPath(env), 'utf8'));
+    const raw: unknown = JSON.parse(stripBom(readFileSync(userConfigPath(env), 'utf8')));
     const parsed = userConfigSchema.parse(raw);
     return {
       ...(parsed.globalMode === undefined ? {} : { globalMode: parsed.globalMode }),
@@ -83,7 +85,7 @@ export function writeUserConfig(env: NodeJS.ProcessEnv, update: UserConfig): str
   const path = userConfigPath(env);
   let current: z.infer<typeof storedConfigSchema> = {};
   try {
-    current = storedConfigSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    current = storedConfigSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))));
   } catch {
     // Missing or unreadable: start from the update alone.
   }
