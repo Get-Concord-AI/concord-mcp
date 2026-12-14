@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { agentCachePath, updateAgentState, type CloudRuntime } from '../../src/cloud/runtime.js';
-import { deliverToSession } from '../../src/cli/commands/cloud-codex.js';
+import {
+  deliverToSession,
+  hostCodexInCloud,
+  type CloudCodexClient,
+} from '../../src/cli/commands/cloud-codex.js';
 import type { DeliverableMessage } from '../../src/domain/pull-inbox.js';
 import type { AgentSessionAdapter, AgentSessionDelivery } from '../../src/relay/server.js';
 import { fakeCloud, ok } from '../cloud/fake-cloud.js';
@@ -172,5 +176,56 @@ describe('Codex in a linked repository', () => {
 
     expect(readdirSync(saved)).toHaveLength(0);
     expect(cloud.requests).toHaveLength(2);
+  });
+});
+
+describe('Codex hosted against the cloud', () => {
+  it('stops watching when its app-server connection ends, so the next session can host', async () => {
+    // A cloud that registers the host, then holds each drain open until abandoned.
+    const cloud = fakeCloud([
+      ['POST /v1/machines', () => ok({ machine: { id: 'm-uuid' } })],
+      ['POST /v1/agents', () => ok({ agent: { id: 'a-uuid' } })],
+      ['PUT /v1/agents/a-uuid/endpoint', () => ok({ endpoint: {} })],
+      ['PUT /v1/agents/a-uuid/endpoint/receiver', () => ok({})],
+      ['DELETE /v1/agents/a-uuid/endpoint/receiver', () => ok({})],
+    ]);
+    const hanging = (input: string, init?: RequestInit): Promise<Response> =>
+      new URL(input).pathname === '/v1/messages/drain'
+        ? new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+          })
+        : cloud.fetch(input, init);
+    const listeners: (() => void)[] = [];
+    let closed = false;
+    const client: CloudCodexClient = {
+      request: () => Promise.resolve({}),
+      connect: () => Promise.resolve(),
+      resumeThread: () => Promise.resolve(),
+      currentTurnId: () => undefined,
+      onDisconnect: (listener) => {
+        listeners.push(listener);
+      },
+      close: () => {
+        closed = true;
+      },
+    };
+
+    const hosting = hostCodexInCloud(runtimeWith(hanging), AGENT, 'thread-1', client);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const listener of listeners) listener();
+
+    await expect(
+      Promise.race([
+        hosting.then(() => 'stopped'),
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('still watching');
+          }, 2_000);
+        }),
+      ]),
+    ).resolves.toBe('stopped');
+    expect(closed).toBe(true);
   });
 });

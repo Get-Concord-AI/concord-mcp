@@ -109,6 +109,9 @@ export class CodexDaemonClient {
   private readonly pending = new Map<number, PendingRequest>();
   private activeTurnId: string | undefined;
   private readonly listeners: ((notification: CodexNotification) => void)[] = [];
+  private readonly disconnectListeners: (() => void)[] = [];
+  private closing = false;
+  private disconnected = false;
 
   constructor(
     private readonly command = 'codex',
@@ -124,6 +127,19 @@ export class CodexDaemonClient {
   /** Receive every app-server notification (item and turn events). */
   onNotification(listener: (notification: CodexNotification) => void): void {
     this.listeners.push(listener);
+  }
+
+  /**
+   * Called once when an established app-server connection ends without
+   * {@link close}: the app-server exited or dropped the socket. A listener
+   * added after that has happened is called right away.
+   */
+  onDisconnect(listener: () => void): void {
+    if (this.disconnected) {
+      queueMicrotask(listener);
+      return;
+    }
+    this.disconnectListeners.push(listener);
   }
 
   async connect(): Promise<void> {
@@ -200,6 +216,7 @@ export class CodexDaemonClient {
   }
 
   close(): void {
+    this.closing = true;
     this.child?.kill();
     this.socket?.close();
     this.child = undefined;
@@ -247,7 +264,7 @@ export class CodexDaemonClient {
         if (typeof event.data === 'string') this.onFrame(event.data);
       });
       socket.addEventListener('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -263,7 +280,7 @@ export class CodexDaemonClient {
       this.failAll(error);
     });
     child.once('exit', (code) => {
-      this.failAll(new Error(`Codex app-server exited (${String(code)}).`));
+      this.lost(new Error(`Codex app-server exited (${String(code)}).`));
     });
     const stream = proxyStdio(child);
     const options: ClientRequestArgs = {
@@ -308,7 +325,7 @@ export class CodexDaemonClient {
         if (text !== undefined) this.onFrame(text);
       });
       socket.on('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -349,6 +366,19 @@ export class CodexDaemonClient {
   private dropPending(id: number, pending: PendingRequest): void {
     if (pending.timer !== undefined) clearTimeout(pending.timer);
     this.pending.delete(id);
+  }
+
+  private lost(error: Error): void {
+    const connected = this.child !== undefined || this.socket !== undefined;
+    const child = this.child;
+    this.failAll(error);
+    if (!connected || this.closing) return;
+    // failAll() drops the handle; a stdio proxy still waiting on stdin would
+    // otherwise keep the process alive after the relay stops.
+    child?.kill();
+    this.closing = true;
+    this.disconnected = true;
+    for (const listener of this.disconnectListeners) listener();
   }
 
   private failAll(error: Error): void {

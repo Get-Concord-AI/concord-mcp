@@ -8,6 +8,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Codex idle wake survives a restart of the Codex TUI. The `host-codex` relay
+  now stops when its app-server connection closes, so the next session for the
+  thread starts its own relay instead of finding the endpoint still marked
+  connected ([#473](https://github.com/Get-Concord-AI/concord-mcp/issues/473)).
 - On machines linked to Concord Cloud, messages sent to a session its app had
   closed or that had crashed were marked delivered without being shown. The
   next session now reads past an unanswered check the old one left behind, and
