@@ -9,9 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - An answer can name the question it answers: `update_work` takes `answers`
-  with the question's id, and recording the answer resolves that question. Any
-  registered agent may answer a named question, so a reviewer is not limited
-  to asking. Review packet `open_questions` are now recorded as question
+  with the question's id. The first answer to name a question resolves it, and
+  later answers stay linked to it. A resolved question can be asked again with
+  `kind: 'question'` and `reopens`, which opens a linked follow-up and keeps the
+  original answer. Any registered agent may answer a named question, so a
+  reviewer is not limited to asking. Review packet `open_questions` are now recorded as question
   updates with ids, and existing open review questions are migrated to them
   ([#70](https://github.com/Get-Concord-AI/concord-mcp/issues/70)).
 
