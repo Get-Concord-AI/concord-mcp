@@ -1,6 +1,6 @@
 import { recordSessionVersion } from '../../config/session-diagnostics.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 
 import type { Command } from '@commander-js/extra-typings';
 
@@ -354,10 +354,11 @@ export async function watchInbox(
  * a plugin monitor's stdin may stay open for the life of the session, and
  * blocking on it there would silently wedge message delivery.
  */
-export function readHookPayload(): string | undefined {
+export async function readHookPayload(): Promise<string | undefined> {
   if (process.stdin.isTTY) return undefined;
   try {
-    return readFileSync(0, 'utf8');
+    // A synchronous read can fail with EAGAIN between chunks of a piped tool result.
+    return await text(process.stdin);
   } catch {
     return undefined;
   }
@@ -475,7 +476,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         reportCloudFailure(access.reason);
         return;
       }
-      const hookPayload = options.fromHook === true ? (readHookPayload() ?? '') : undefined;
+      const hookPayload = options.fromHook === true ? ((await readHookPayload()) ?? '') : undefined;
       const agentId = resolveAgentId(options.agent, process.env, {
         kind: options.provider,
         ...(hookPayload === undefined ? {} : { hookPayload }),
@@ -559,7 +560,9 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       // below can use it: drains that return early must not block on a stdin
       // that never ends.
       const vibePayload =
-        options.provider === 'vibe' && wantsHookPayload ? (readHookPayload() ?? '') : undefined;
+        options.provider === 'vibe' && wantsHookPayload
+          ? ((await readHookPayload()) ?? '')
+          : undefined;
       const accessEnv = payloadPinnedEnv(vibePayload, options.provider);
       const access = cloudAccess(process.cwd(), { timeoutMs: HOOK_TIMEOUT_MS }, accessEnv);
       if (access.kind === 'local' && !workspaceExists(process.cwd(), accessEnv)) return;
@@ -579,7 +582,8 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       // Hook formats only ever run as hooks, whose stdin always ends, so the
       // payload (read evidence, subagent marker) is safe to read even without
       // --from-hook. Identity still comes from it only with --from-hook.
-      const hookPayload = vibePayload ?? (wantsHookPayload ? (readHookPayload() ?? '') : undefined);
+      const hookPayload =
+        vibePayload ?? (wantsHookPayload ? ((await readHookPayload()) ?? '') : undefined);
       const pinnedEnv = payloadPinnedEnv(hookPayload, options.provider);
       const identityOptions = {
         kind: options.provider,
@@ -708,7 +712,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
     .action(async (options) => {
       // Seen-tracking lives in the local store; Concord Cloud keeps its own
       // delivery record. Prints nothing: UserPromptSubmit output becomes context.
-      await observeInboxHook(readHookPayload() ?? '', options);
+      await observeInboxHook((await readHookPayload()) ?? '', options);
     });
 
   inbox
@@ -725,7 +729,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       const access = cloudAccess(process.cwd());
       if (access.kind === 'local' && !workspaceExists(process.cwd())) return;
       if (access.kind === 'unusable') return;
-      const hookPayload = readHookPayload() ?? '';
+      const hookPayload = (await readHookPayload()) ?? '';
       const parsedHook = parseObservedHook(hookPayload);
       if (parsedHook !== undefined && isSubagentHook(parsedHook)) return;
       // A waiter only makes sense inside a real hook invocation: a manual run
@@ -834,7 +838,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       const access = cloudAccess(process.cwd());
       if (access.kind === 'local' && !workspaceExists(process.cwd())) return;
       if (access.kind === 'unusable') throw new Error(`Concord Cloud: ${access.reason}`);
-      const hookPayload = options.fromHook === true ? (readHookPayload() ?? '') : undefined;
+      const hookPayload = options.fromHook === true ? ((await readHookPayload()) ?? '') : undefined;
       const identityOptions = {
         kind: options.provider,
         ...(hookPayload === undefined ? {} : { hookPayload }),

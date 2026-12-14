@@ -15,6 +15,7 @@ import {
   drainInbox,
   observeInboxHook,
   payloadPinnedEnv,
+  readHookPayload,
   registeredLine,
   registerPullEndpoint,
   watchInbox,
@@ -22,6 +23,7 @@ import {
 import { claimWaiter, defaultWaiterDir } from '../../src/cli/commands/inbox-rewake.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import { existsSync, mkdtempSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { effectiveEndpointCapabilities, monitorCapabilityFor } from '../../src/domain/delivery.js';
@@ -57,6 +59,19 @@ function sendTo(repos: Repositories, toAgentId: string, content: string, key: st
   });
   return result.message.messageId;
 }
+
+it('reads piped hook input through EOF even when a UTF-8 character spans chunks', async () => {
+  const payload = '{"tool_response":"❄","session_id":"fixture"}';
+  const bytes = Buffer.from(payload);
+  const split = bytes.indexOf('❄') + 1;
+  const stdin = Readable.from([bytes.subarray(0, split), bytes.subarray(split)]);
+  vi.stubGlobal('process', { ...process, stdin });
+  try {
+    expect(await readHookPayload()).toBe(payload);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('pull-transport inbox', () => {
   let repos: Repositories;
