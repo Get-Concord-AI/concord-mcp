@@ -10,6 +10,27 @@ function toProvenance(entries: ReviewReadyInput['provenance']): ProvenanceEntry[
 }
 
 /**
+ * Each review question becomes a question record, so a reviewer or the owner
+ * can answer it by id with update_work. A question already open on the task
+ * with the same wording is not asked twice when a packet is recorded again.
+ */
+function recordOpenQuestions(
+  repos: Repositories,
+  taskId: string,
+  agent: string | null,
+  questions: readonly string[],
+): void {
+  const open = new Set(
+    repos.taskUpdates.listOpenQuestions(taskId).map((openQuestion) => openQuestion.content),
+  );
+  for (const question of questions) {
+    if (open.has(question)) continue;
+    open.add(question);
+    repos.taskUpdates.create({ taskId, kind: 'question', content: question, agent });
+  }
+}
+
+/**
  * Record a review packet for a task and mark the task review-ready. Invoked by
  * `handoff` when `ready_for_review` is set (review_ready is no longer a separate
  * tool). Authorization is checked by the owning handoff operation.
@@ -36,6 +57,7 @@ export function handleReviewReady(repos: Repositories, input: ReviewReadyInput):
       openQuestions: input.open_questions ?? [],
       provenance: toProvenance(input.provenance),
     });
+    recordOpenQuestions(repos, existing.taskId, existing.agent, review.openQuestions);
     const updated =
       input.expected_version === undefined
         ? repos.tasks.updateStatus(input.task_id, 'review_ready')
