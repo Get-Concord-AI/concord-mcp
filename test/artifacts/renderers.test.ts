@@ -82,4 +82,21 @@ describe('renderEventsJsonl', () => {
       created_at: '2026-10-20T02:00:00Z',
     });
   });
+
+  it('keeps values this build does not know, verbatim', () => {
+    const output = renderEventsJsonl([
+      {
+        id: 1,
+        taskId: null,
+        tool: 'finish_work',
+        status: 'skipped',
+        detail: 'recorded by another version',
+        createdAt: '2026-12-14T00:00:00.000Z',
+      },
+    ]);
+
+    expect(output).toBe(
+      '{"task_id":null,"tool":"finish_work","status":"skipped","detail":"recorded by another version","created_at":"2026-12-14T00:00:00.000Z"}\n',
+    );
+  });
 });

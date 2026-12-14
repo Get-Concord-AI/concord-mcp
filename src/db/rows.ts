@@ -21,7 +21,14 @@ export const taskStatusValues = [
 export type TaskStatus = (typeof taskStatusValues)[number];
 const taskStatusSchema = z.enum(taskStatusValues);
 
-/** Tools that can be recorded as events (used for adoption tracking). */
+/**
+ * Tools this build can record as events (used for adoption tracking).
+ *
+ * The list types the write side: a caller can only record a name from it. The
+ * read side does not validate against it - `EventRecord.tool` reports whatever
+ * name the row holds, because the column is shared with rows other versions of
+ * Concord wrote into the same store.
+ */
 export const toolNameValues = [
   'claim_work',
   'update_task',
@@ -40,12 +47,15 @@ export const toolNameValues = [
   'reopen_task',
 ] as const;
 export type ToolName = (typeof toolNameValues)[number];
-const toolNameSchema = z.enum(toolNameValues);
 
-/** Outcome recorded for an event. */
+/**
+ * Outcomes this build can record as events.
+ *
+ * Like `toolNameValues`, this types the write side only: the read side accepts
+ * any string the row holds (see `EventRecord.status`).
+ */
 export const eventStatusValues = ['success', 'error'] as const;
 export type EventStatus = (typeof eventStatusValues)[number];
-const eventStatusSchema = z.enum(eventStatusValues);
 
 /** Parse a JSON-encoded TEXT column into a validated `string[]`. */
 export function parseStringArray(json: string): string[] {
@@ -421,8 +431,22 @@ export function parseReviewRow(raw: unknown): ReviewRecord {
 export interface EventRecord {
   id: number;
   taskId: string | null;
-  tool: ToolName;
-  status: EventStatus;
+  /**
+   * The tool the row names, exactly as stored.
+   *
+   * Wider than `ToolName`: the TEXT column is shared by every version of
+   * Concord pointed at the same store, so a row may name a tool this build does
+   * not know. The reader reports the name instead of rejecting the row - one
+   * foreign name must never fail a read for every event behind it.
+   */
+  tool: string;
+  /**
+   * The outcome the row records, exactly as stored.
+   *
+   * Wider than `EventStatus` for the same reason as `tool`: a status this build
+   * does not know is reported, not rejected.
+   */
+  status: string;
   detail: string | null;
   createdAt: string;
 }
@@ -430,8 +454,10 @@ export interface EventRecord {
 const eventDbRowSchema = z.object({
   id: z.number().int(),
   task_id: z.string().nullable(),
-  tool: toolNameSchema,
-  status: eventStatusSchema,
+  // Shape strict, vocabulary open: a non-string is a broken row; any string,
+  // however empty or foreign, is reported as stored.
+  tool: z.string(),
+  status: z.string(),
   detail: z.string().nullable(),
   created_at: z.string(),
 });
