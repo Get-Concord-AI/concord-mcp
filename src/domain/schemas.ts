@@ -202,6 +202,12 @@ export const updateWorkInputShape = {
     .max(1024)
     .optional()
     .describe('Why the replaced decision no longer holds'),
+  answers: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('For kind answer: id of an open question on this task; the answer resolves it'),
   agent_id: agentIdField,
   to_agent_id: z.string().min(1).optional().describe('Recipient required for prompt'),
   reply_to_message_id: z.string().min(1).optional().describe('Message being answered for reply'),

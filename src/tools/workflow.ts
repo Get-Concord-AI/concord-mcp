@@ -224,10 +224,12 @@ export function handleUpdateWork(
   const operation = input.operation ?? 'record';
   if (
     operation !== 'record' &&
-    (input.supersedes !== undefined || input.supersede_reason !== undefined)
+    (input.supersedes !== undefined ||
+      input.supersede_reason !== undefined ||
+      input.answers !== undefined)
   ) {
     throw new Error(
-      `supersedes and supersede_reason work only with operation record, not ${operation}.`,
+      `supersedes, supersede_reason and answers work only with operation record, not ${operation}.`,
     );
   }
   if (operation === 'record' && input.expects_reply !== undefined) {
@@ -260,6 +262,7 @@ export function handleUpdateWork(
     agent: input.agent_id,
     supersedes: input.supersedes,
     supersede_reason: input.supersede_reason,
+    answers: input.answers,
   });
 }
 
@@ -713,8 +716,11 @@ export function registerWorkflowTools(
                 text: withWorkspaceText(
                   `Recorded ${result.update.kind} #${String(result.update.id)} for ${result.update.taskId}` +
                     (args.supersedes === undefined
+                      ? ''
+                      : ` (supersedes #${String(args.supersedes)})`) +
+                    (args.answers === undefined
                       ? '.'
-                      : ` (supersedes #${String(args.supersedes)}).`),
+                      : ` (resolves question #${String(args.answers)}).`),
                   workspace,
                 ),
               },

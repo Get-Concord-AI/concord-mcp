@@ -2,6 +2,7 @@ import { CLAIMED_STATUSES } from '../domain/overlap.js';
 import { deriveLiveness, isLeaseExpired } from '../domain/presence.js';
 import type { Repositories, TaskRecord, TaskUpdateRecord } from '../db/index.js';
 import type { UpdateTaskInput } from '../domain/operations.js';
+import { findAnsweredQuestion } from './question-answers.js';
 import { hasPresentHolder } from './task-lifecycle.js';
 
 export interface UpdateTaskResult {
@@ -59,7 +60,12 @@ export function handleUpdateTask(repos: Repositories, input: UpdateTaskInput): U
     if (input.agent_id === undefined) {
       throw new Error(`Task ${input.task_id} is owned by ${task.agentId}; agent_id is required.`);
     }
-    const collaborative = input.kind === 'question' || input.kind === 'finding';
+    // Anyone registered may raise a question or a finding, and answer a named
+    // question: the reviewer asking is usually not the task's owner.
+    const collaborative =
+      input.kind === 'question' ||
+      input.kind === 'finding' ||
+      (input.kind === 'answer' && input.answers !== undefined);
     if (!collaborative && input.agent_id !== task.agentId) {
       const recovery = recoveryGuidance(repos, task, input.agent_id, Date.now());
       throw new Error(
@@ -72,12 +78,17 @@ export function handleUpdateTask(repos: Repositories, input: UpdateTaskInput): U
     // Checked inside the transaction: .immediate() takes the write lock first,
     // so no other writer can replace this decision between the check and the write.
     const superseded = findSupersededDecision(repos, input);
+    const question = findAnsweredQuestion(repos, input);
     const update = repos.taskUpdates.create({
       taskId: input.task_id,
       kind: input.kind,
       content: input.content,
       agent: input.agent ?? input.agent_id ?? task.agent,
+      answers: question?.id,
     });
+    if (question !== undefined) {
+      repos.taskUpdates.markResolved(question.id, update.id, update.createdAt);
+    }
     if (superseded !== undefined) {
       repos.taskUpdates.markSuperseded(
         superseded.id,
