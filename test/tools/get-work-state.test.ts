@@ -17,6 +17,8 @@ import { handleInspectWork } from '../../src/tools/inspect-work.js';
 import { renderStatusText } from '../../src/artifacts/work-state-view.js';
 import { handleClaimWork } from '../../src/tools/claim-work.js';
 import { handleGetWorkState, WORK_STATE_URI } from '../../src/tools/get-work-state.js';
+import { handleReviewReady } from '../../src/tools/review-ready.js';
+import { handleUpdateTask } from '../../src/tools/update-task.js';
 import { WorkspaceManager } from '../../src/workspaces/manager.js';
 
 function repoDir(label: string): string {
@@ -37,6 +39,32 @@ describe('handleGetWorkState', () => {
     expect(view.overlaps).toEqual([]);
     expect(view.reviewReady).toEqual([]);
     expect(view.openQuestions).toEqual([]);
+  });
+
+  it('lists only unresolved review questions, with the id to answer them by', () => {
+    handleClaimWork(repos, { task_id: 'TASK-1', title: 'Retry', agent: 'codex' });
+    handleReviewReady(repos, {
+      task_id: 'TASK-1',
+      plan_summary: 'Queue retries',
+      open_questions: ['Keep the v1 API?', 'Ship behind a flag?'],
+    });
+    const [answered, pending] = repos.taskUpdates.listOpenQuestions('TASK-1');
+    if (answered === undefined || pending === undefined) throw new Error('expected 2 questions');
+    handleUpdateTask(repos, {
+      task_id: 'TASK-1',
+      kind: 'answer',
+      content: 'Yes.',
+      answers: answered.id,
+    });
+
+    const view = handleGetWorkState(repos);
+    expect(view.openQuestions).toEqual([
+      { taskId: 'TASK-1', questionId: pending.id, question: 'Ship behind a flag?' },
+    ]);
+    expect(view.reviewReady).toMatchObject([{ taskId: 'TASK-1', openQuestionCount: 1 }]);
+    expect(renderStatusText(view)).toContain(
+      `TASK-1  #${String(pending.id)}  "Ship behind a flag?"`,
+    );
   });
 
   it('keeps default views bounded while preserving older agent lookup', () => {

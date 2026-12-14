@@ -43,6 +43,8 @@ export interface ReviewEntry {
 
 export interface OpenQuestionEntry {
   taskId: string;
+  /** Pass as `answers` on an update_work answer to resolve this question. */
+  questionId: number;
   question: string;
 }
 
@@ -138,8 +140,20 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
       .latestForTasks(reviewTasks.map((task) => task.taskId))
       .map((review) => [review.taskId, review] as const),
   );
+  // Only unresolved question records count: an answered question leaves the
+  // list even though the review packet that raised it still names it.
+  const openQuestions: OpenQuestionEntry[] = repos.taskUpdates
+    .listOpenQuestionsForTasks(reviewTasks.map((task) => task.taskId))
+    .map((question) => ({
+      taskId: question.taskId,
+      questionId: question.id,
+      question: question.content,
+    }));
+  const openQuestionCounts = new Map<string, number>();
+  for (const entry of openQuestions) {
+    openQuestionCounts.set(entry.taskId, (openQuestionCounts.get(entry.taskId) ?? 0) + 1);
+  }
   const reviewReady: ReviewEntry[] = [];
-  const openQuestions: OpenQuestionEntry[] = [];
   for (const task of reviewTasks) {
     const review = latestReviews.get(task.taskId);
     if (review === undefined) {
@@ -149,11 +163,8 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
       taskId: task.taskId,
       testsCount: review.testsRun.length,
       guardrailsCount: review.guardrailsChecked.length,
-      openQuestionCount: review.openQuestions.length,
+      openQuestionCount: openQuestionCounts.get(task.taskId) ?? 0,
     });
-    for (const question of review.openQuestions) {
-      openQuestions.push({ taskId: task.taskId, question });
-    }
   }
 
   const assignmentTimes = new Map(
@@ -287,7 +298,7 @@ export function renderStatusText(view: StatusView): string {
     lines.push('  none');
   } else {
     for (const entry of view.openQuestions) {
-      lines.push(`  ${entry.taskId}  "${entry.question}"`);
+      lines.push(`  ${entry.taskId}  #${String(entry.questionId)}  "${entry.question}"`);
     }
   }
 
