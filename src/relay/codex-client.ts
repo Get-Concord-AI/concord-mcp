@@ -161,7 +161,7 @@ export class CodexDaemonClient {
             'Concord delivers to it through its hooks instead.',
         );
       }
-      await this.request('thread/resume', { threadId });
+      await this.request('thread/resume', { threadId, excludeTurns: true });
     } catch (error) {
       // Otherwise the open connection keeps a host that serves nothing running.
       this.close();
