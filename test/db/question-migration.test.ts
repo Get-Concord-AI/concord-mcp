@@ -73,6 +73,11 @@ describe('migration 023: resolvable questions', () => {
     legacy.close();
 
     const [answer] = createRepositories(openDatabase(filename)).taskUpdates.listByTask('TASK-1');
-    expect(answer).toMatchObject({ kind: 'answer', answers: null, resolvedBy: null });
+    expect(answer).toMatchObject({
+      kind: 'answer',
+      answers: null,
+      resolvedBy: null,
+      reopens: null,
+    });
   });
 });

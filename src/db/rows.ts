@@ -211,6 +211,8 @@ export interface TaskUpdateRecord {
   /** For a question: the answer that resolved it. */
   resolvedBy: number | null;
   resolvedAt: string | null;
+  /** For a follow-up question: the resolved question it reopens. */
+  reopens: number | null;
 }
 
 const taskUpdateDbRowSchema = z.object({
@@ -226,6 +228,7 @@ const taskUpdateDbRowSchema = z.object({
   answers: z.number().int().nullable(),
   resolved_by: z.number().int().nullable(),
   resolved_at: z.string().nullable(),
+  reopens: z.number().int().nullable(),
 });
 
 export function parseTaskUpdateRow(raw: unknown): TaskUpdateRecord {
@@ -243,6 +246,7 @@ export function parseTaskUpdateRow(raw: unknown): TaskUpdateRecord {
     answers: row.answers,
     resolvedBy: row.resolved_by,
     resolvedAt: row.resolved_at,
+    reopens: row.reopens,
   };
 }
 

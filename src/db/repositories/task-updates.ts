@@ -11,6 +11,8 @@ export interface NewTaskUpdate {
   agent: string | null;
   /** For an answer: the question it answers. */
   answers?: number | undefined;
+  /** For a follow-up question: the resolved question it reopens. */
+  reopens?: number | undefined;
 }
 
 export interface TaskUpdateRepository {
@@ -25,6 +27,8 @@ export interface TaskUpdateRepository {
   listOpenQuestions(taskId: string): TaskUpdateRecord[];
   /** Open questions across several tasks in one call, ordered by task then age. */
   listOpenQuestionsForTasks(taskIds: readonly string[]): TaskUpdateRecord[];
+  /** The follow-up question that reopened a question, if one did. */
+  findReopening(questionId: number): TaskUpdateRecord | undefined;
 }
 
 const rawListSchema = z.array(z.unknown());
@@ -35,8 +39,8 @@ export function createTaskUpdateRepository(
   project: string = LOCAL_PROJECT,
 ): TaskUpdateRepository {
   const insertStmt = db.prepare(`
-    INSERT INTO task_updates (project, task_id, kind, content, agent, answers, created_at)
-    VALUES (@project, @task_id, @kind, @content, @agent, @answers, @created_at)
+    INSERT INTO task_updates (project, task_id, kind, content, agent, answers, reopens, created_at)
+    VALUES (@project, @task_id, @kind, @content, @agent, @answers, @reopens, @created_at)
   `);
   const getByIdStmt = db.prepare('SELECT * FROM task_updates WHERE id = ?');
   const getForProjectStmt = db.prepare('SELECT * FROM task_updates WHERE project = ? AND id = ?');
@@ -48,6 +52,9 @@ export function createTaskUpdateRepository(
     SET superseded_by = @superseded_by, supersede_reason = @reason, superseded_at = @at
     WHERE project = @project AND id = @id AND superseded_by IS NULL
   `);
+  const findReopeningStmt = db.prepare(
+    'SELECT * FROM task_updates WHERE project = ? AND reopens = ? ORDER BY id ASC LIMIT 1',
+  );
   const markResolvedStmt = db.prepare(`
     UPDATE task_updates
     SET resolved_by = @resolved_by, resolved_at = @at
@@ -68,6 +75,7 @@ export function createTaskUpdateRepository(
         content: update.content,
         agent: update.agent,
         answers: update.answers ?? null,
+        reopens: update.reopens ?? null,
         created_at: new Date().toISOString(),
       });
       const raw: unknown = getByIdStmt.get(info.lastInsertRowid);
@@ -127,6 +135,10 @@ export function createTaskUpdateRepository(
         questions.push(...rawListSchema.parse(raw).map(parseTaskUpdateRow));
       }
       return questions;
+    },
+    findReopening(questionId) {
+      const raw: unknown = findReopeningStmt.get(project, questionId);
+      return raw === undefined ? undefined : parseTaskUpdateRow(raw);
     },
   };
 }
