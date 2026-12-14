@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -68,7 +68,9 @@ describe('concord cloud status --json and concord cloud agents', () => {
 
   beforeEach(() => {
     const home = mkdtempSync(join(tmpdir(), 'concord-home-'));
-    repo = mkdtempSync(join(tmpdir(), 'concord-repo-'));
+    // macOS hands out tmpdir() through the /var -> /private/var symlink; the
+    // reported root is resolved, so compare against the real path.
+    repo = realpathSync(mkdtempSync(join(tmpdir(), 'concord-repo-')));
     mkdirSync(join(repo, '.git'));
     deps = {
       env: { HOME: home },
