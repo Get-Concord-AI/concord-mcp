@@ -720,7 +720,7 @@ export function registerWorkflowTools(
                       : ` (supersedes #${String(args.supersedes)})`) +
                     (args.answers === undefined
                       ? '.'
-                      : ` (resolves question #${String(args.answers)}).`),
+                      : ` (answers question #${String(args.answers)}).`),
                   workspace,
                 ),
               },

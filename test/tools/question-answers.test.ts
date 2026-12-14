@@ -68,14 +68,18 @@ describe('answering a question by id', () => {
     );
   });
 
-  it('refuses a second answer to a resolved question and records nothing', () => {
+  it('links later answers to a resolved question without changing who resolved it', () => {
     const first = answer('Yes, three attempts.', question);
-    const before = repos.taskUpdates.listByTask('TASK-1').length;
+    const second = answer('Three, with backoff.', question, REVIEWER);
 
-    expect(() => answer('Actually five.', question)).toThrow(
-      `Question ${String(question)} is already resolved by ${String(first)}.`,
-    );
-    expect(repos.taskUpdates.listByTask('TASK-1')).toHaveLength(before);
+    expect(repos.taskUpdates.get(second)?.answers).toBe(question);
+    expect(repos.taskUpdates.get(question)?.resolvedBy).toBe(first);
+    expect(
+      repos.taskUpdates
+        .listByTask('TASK-1')
+        .filter((update) => update.answers === question)
+        .map((update) => update.id),
+    ).toEqual([first, second]);
   });
 
   it('rejects answers on a kind other than answer', () => {

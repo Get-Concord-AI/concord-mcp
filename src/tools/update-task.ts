@@ -86,7 +86,7 @@ export function handleUpdateTask(repos: Repositories, input: UpdateTaskInput): U
       agent: input.agent ?? input.agent_id ?? task.agent,
       answers: question?.id,
     });
-    if (question !== undefined) {
+    if (question?.resolvedBy === null) {
       repos.taskUpdates.markResolved(question.id, update.id, update.createdAt);
     }
     if (superseded !== undefined) {
