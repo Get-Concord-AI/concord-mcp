@@ -616,3 +616,12 @@ describe('Qwen Code registration', () => {
     expect(settings.mcpServers.concord.env.CONCORD_AGENT_KIND).toBe('qwen');
   });
 });
+
+describe('a config saved with a byte order mark', () => {
+  it('receives the server entry and stays usable', () => {
+    const updated = upsertMcpServer('\uFEFF{}\n');
+
+    expect(updated).toContain('concord-mcp');
+    expect(upsertMcpServer(updated)).toBe(updated);
+  });
+});

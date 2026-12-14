@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import { userHome } from '../config/paths.js';
 
+import { parseJsonText } from './json-text.js';
+
 export const ANTIGRAVITY_HOOKS = {
   SessionStart: [
     {
@@ -64,7 +66,7 @@ export function upsertAntigravityHooks(
   let parsed: z.infer<typeof hooksConfigSchema> = {};
   if (existing !== undefined && existing.trim() !== '') {
     try {
-      const raw: unknown = JSON.parse(existing);
+      const raw: unknown = parseJsonText(existing);
       parsed = hooksConfigSchema.parse(raw);
     } catch {
       throw new HooksConfigParseError(path);
@@ -85,7 +87,7 @@ export function upsertAntigravityHooks(
 export function removeAntigravityHooks(existing: string, path = '.agents/hooks.json'): string {
   if (existing.trim() === '') return '{}\n';
   try {
-    const raw: unknown = JSON.parse(existing);
+    const raw: unknown = parseJsonText(existing);
     const parsed = hooksConfigSchema.parse(raw);
     const remaining = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => key !== ANTIGRAVITY_HOOK_KEY),
@@ -102,7 +104,7 @@ export function removeAntigravityHooks(existing: string, path = '.agents/hooks.j
 export function hasAntigravityHooks(existing: string): boolean {
   try {
     if (existing.trim() === '') return false;
-    const raw: unknown = JSON.parse(existing);
+    const raw: unknown = parseJsonText(existing);
     const parsed = antigravityHooksCheckSchema.safeParse(raw);
     return (
       parsed.success &&

@@ -196,3 +196,12 @@ describe('Kiro installation', () => {
     expect(kiroDetected('/usr/bin/kiro-cli', undefined, { HOME: home })).toBe(true);
   });
 });
+
+describe('a hooks file saved with a byte order mark', () => {
+  it('is updated rather than rejected', () => {
+    const updated = upsertKiroHooks('\uFEFF{}\n', '.kiro/hooks/concord.json');
+
+    expect(hasKiroHooks(updated)).toBe(true);
+    expect(upsertKiroHooks(updated, '.kiro/hooks/concord.json')).toBe(updated);
+  });
+});

@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import { userHome } from '../config/paths.js';
+
+import { parseJsonText } from './json-text.js';
 import { executablePath } from './adapters/probe.js';
 import {
   agentKindEnv,
@@ -283,7 +285,7 @@ export function clineEntryIsManaged(existing: string): boolean {
     const config = z
       .object({ mcpServers: z.record(z.string(), z.unknown()).optional() })
       .loose()
-      .parse(JSON.parse(existing));
+      .parse(parseJsonText(existing));
     const entry = clineEntrySchema.safeParse(config.mcpServers?.[CONCORD_SERVER_KEY]);
     return entry.success && entry.data.env?.[CLINE_MANAGED_ENV] === 'true';
   } catch {

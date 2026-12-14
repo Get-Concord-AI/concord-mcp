@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import { userHome } from '../config/paths.js';
+
+import { parseJsonText } from './json-text.js';
 import { jsonValueSchema } from './json-value.js';
 import {
   agentKindEnv,
@@ -119,7 +121,7 @@ export function upsertKiroHooks(existing: string | undefined, displayPath: strin
   let parsed: KiroHooksFile;
   try {
     const source: unknown =
-      existing === undefined || existing.trim() === '' ? {} : JSON.parse(existing);
+      existing === undefined || existing.trim() === '' ? {} : parseJsonText(existing);
     parsed = kiroHooksFileSchema.parse(source);
   } catch {
     throw new McpConfigParseError(displayPath);
@@ -138,7 +140,7 @@ export function upsertKiroHooks(existing: string | undefined, displayPath: strin
 /** Whether a Kiro hooks file registers all of Concord's lifecycle hooks. */
 export function hasKiroHooks(existing: string): boolean {
   try {
-    const parsed = kiroHooksFileSchema.safeParse(JSON.parse(existing));
+    const parsed = kiroHooksFileSchema.safeParse(parseJsonText(existing));
     if (!parsed.success) return false;
     if (parsed.data.version !== undefined && parsed.data.version !== KIRO_HOOKS_VERSION) {
       return false;
@@ -163,7 +165,7 @@ export function hasKiroHooks(existing: string): boolean {
  * can delete the file. A malformed file throws for the caller to report.
  */
 export function withoutKiroHooks(existing: string): string {
-  const parsed = kiroHooksFileSchema.parse(JSON.parse(existing));
+  const parsed = kiroHooksFileSchema.parse(parseJsonText(existing));
   const hooks = (parsed.hooks ?? []).filter((hook) => !isConcordHook(hook));
   if (hooks.length === 0) return '';
   return `${JSON.stringify({ ...parsed, hooks }, null, 2)}\n`;
