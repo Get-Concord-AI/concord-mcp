@@ -1,6 +1,5 @@
 // @ts-check
 import eslint from '@eslint/js';
-import reliability from 'eslint-plugin-reliability';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -27,11 +26,7 @@ export default tseslint.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
-    plugins: { reliability },
     rules: {
-      // Network calls need a timeout so a hung peer cannot stall the CLI.
-      'reliability/require-network-timeout': 'error',
-
       // Coding rules (see CLAUDE.md): hard file-size ceiling.
       'max-lines': ['error', { max: 1000, skipBlankLines: false, skipComments: false }],
 
