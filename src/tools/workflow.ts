@@ -226,10 +226,11 @@ export function handleUpdateWork(
     operation !== 'record' &&
     (input.supersedes !== undefined ||
       input.supersede_reason !== undefined ||
-      input.answers !== undefined)
+      input.answers !== undefined ||
+      input.reopens !== undefined)
   ) {
     throw new Error(
-      `supersedes, supersede_reason and answers work only with operation record, not ${operation}.`,
+      `supersedes, supersede_reason, answers and reopens work only with operation record, not ${operation}.`,
     );
   }
   if (operation === 'record' && input.expects_reply !== undefined) {
@@ -263,6 +264,7 @@ export function handleUpdateWork(
     supersedes: input.supersedes,
     supersede_reason: input.supersede_reason,
     answers: input.answers,
+    reopens: input.reopens,
   });
 }
 
@@ -719,8 +721,11 @@ export function registerWorkflowTools(
                       ? ''
                       : ` (supersedes #${String(args.supersedes)})`) +
                     (args.answers === undefined
+                      ? ''
+                      : ` (answers question #${String(args.answers)})`) +
+                    (args.reopens === undefined
                       ? '.'
-                      : ` (answers question #${String(args.answers)}).`),
+                      : ` (reopens question #${String(args.reopens)}).`),
                   workspace,
                 ),
               },

@@ -210,6 +210,12 @@ export const updateWorkInputShape = {
     .describe(
       'For kind answer: id of a question on this task; the first answer to name it resolves it',
     ),
+  reopens: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('For kind question: id of a resolved question on this task to ask again'),
   agent_id: agentIdField,
   to_agent_id: z.string().min(1).optional().describe('Recipient required for prompt'),
   reply_to_message_id: z.string().min(1).optional().describe('Message being answered for reply'),

@@ -50,7 +50,14 @@ export interface GetTaskContextInput {
 export type UpdateTaskInput = Require<
   Pick<
     UpdateWorkInput,
-    'task_id' | 'kind' | 'content' | 'agent_id' | 'supersedes' | 'supersede_reason' | 'answers'
+    | 'task_id'
+    | 'kind'
+    | 'content'
+    | 'agent_id'
+    | 'supersedes'
+    | 'supersede_reason'
+    | 'answers'
+    | 'reopens'
   >,
   'task_id' | 'kind'
 > & { agent?: string | undefined };

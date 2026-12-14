@@ -2,7 +2,7 @@ import { CLAIMED_STATUSES } from '../domain/overlap.js';
 import { deriveLiveness, isLeaseExpired } from '../domain/presence.js';
 import type { Repositories, TaskRecord, TaskUpdateRecord } from '../db/index.js';
 import type { UpdateTaskInput } from '../domain/operations.js';
-import { findAnsweredQuestion } from './question-answers.js';
+import { findAnsweredQuestion, findReopenedQuestion } from './question-answers.js';
 import { hasPresentHolder } from './task-lifecycle.js';
 
 export interface UpdateTaskResult {
@@ -79,12 +79,14 @@ export function handleUpdateTask(repos: Repositories, input: UpdateTaskInput): U
     // so no other writer can replace this decision between the check and the write.
     const superseded = findSupersededDecision(repos, input);
     const question = findAnsweredQuestion(repos, input);
+    const reopened = findReopenedQuestion(repos, input);
     const update = repos.taskUpdates.create({
       taskId: input.task_id,
       kind: input.kind,
       content: input.content,
       agent: input.agent ?? input.agent_id ?? task.agent,
       answers: question?.id,
+      reopens: reopened?.id,
     });
     if (question?.resolvedBy === null) {
       repos.taskUpdates.markResolved(question.id, update.id, update.createdAt);

@@ -152,6 +152,86 @@ describe('answering a question by id', () => {
         },
         dispatcher,
       ),
-    ).toThrow('supersedes, supersede_reason and answers work only with operation record');
+    ).toThrow('supersedes, supersede_reason, answers and reopens work only with operation record');
+  });
+});
+
+describe('reopening a resolved question', () => {
+  let repos: Repositories;
+  let question: number;
+
+  beforeEach(() => {
+    repos = createRepositories(openDatabase(':memory:'));
+    handleRegisterAgent(repos, { agent_id: OWNER, kind: 'codex' });
+    handleRegisterAgent(repos, { agent_id: REVIEWER, kind: 'claude-code' });
+    handleClaimWork(repos, { task_id: 'TASK-1', title: 'Retry payments', agent_id: OWNER });
+    question = handleUpdateTask(repos, {
+      task_id: 'TASK-1',
+      kind: 'question',
+      content: 'Should retries be capped?',
+      agent_id: REVIEWER,
+    }).update.id;
+  });
+
+  function record(kind: 'question' | 'answer' | 'decision', content: string, extra: object) {
+    return handleUpdateTask(repos, {
+      task_id: 'TASK-1',
+      kind,
+      content,
+      agent_id: REVIEWER,
+      ...extra,
+    }).update;
+  }
+
+  function resolve(id: number): number {
+    return record('answer', 'Yes, three attempts.', { answers: id }).id;
+  }
+
+  it('opens a follow-up linked to the resolved question, which keeps its answer', () => {
+    const answerId = resolve(question);
+
+    const followUp = record('question', 'Three still floods the queue; cap at two?', {
+      reopens: question,
+    });
+
+    expect(followUp.reopens).toBe(question);
+    expect(repos.taskUpdates.get(question)?.resolvedBy).toBe(answerId);
+    expect(repos.taskUpdates.listOpenQuestions('TASK-1').map((open) => open.id)).toEqual([
+      followUp.id,
+    ]);
+  });
+
+  it('lets the follow-up be answered and reopened in turn', () => {
+    resolve(question);
+    const followUp = record('question', 'Cap at two?', { reopens: question }).id;
+    resolve(followUp);
+
+    const again = record('question', 'Two breaks checkout; back to three?', {
+      reopens: followUp,
+    }).id;
+
+    expect(repos.taskUpdates.listOpenQuestions('TASK-1').map((open) => open.id)).toEqual([again]);
+  });
+
+  it('refuses to reopen a question that is still open, or one already reopened', () => {
+    expect(() => record('question', 'Again?', { reopens: question })).toThrow(
+      `Question ${String(question)} is still open; answer it instead.`,
+    );
+
+    resolve(question);
+    const followUp = record('question', 'Cap at two?', { reopens: question }).id;
+    expect(() => record('question', 'Cap at one?', { reopens: question })).toThrow(
+      `Question ${String(question)} is already reopened by ${String(followUp)}.`,
+    );
+  });
+
+  it('rejects reopens on a kind other than question, or on a missing question', () => {
+    resolve(question);
+    expect(() => record('decision', 'Cap at two', { reopens: question, agent_id: OWNER })).toThrow(
+      'reopens applies only to question updates, not decision.',
+    );
+    expect(() => record('question', 'Nothing here?', { reopens: 9999 })).toThrow(
+      'Question 9999 is not recorded on TASK-1.',
+    );
   });
 });
