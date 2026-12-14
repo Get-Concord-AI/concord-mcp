@@ -206,6 +206,11 @@ export interface TaskUpdateRecord {
   supersededBy: number | null;
   supersedeReason: string | null;
   supersededAt: string | null;
+  /** For an answer: the question it answers. */
+  answers: number | null;
+  /** For a question: the answer that resolved it. */
+  resolvedBy: number | null;
+  resolvedAt: string | null;
 }
 
 const taskUpdateDbRowSchema = z.object({
@@ -218,6 +223,9 @@ const taskUpdateDbRowSchema = z.object({
   superseded_by: z.number().int().nullable(),
   supersede_reason: z.string().nullable(),
   superseded_at: z.string().nullable(),
+  answers: z.number().int().nullable(),
+  resolved_by: z.number().int().nullable(),
+  resolved_at: z.string().nullable(),
 });
 
 export function parseTaskUpdateRow(raw: unknown): TaskUpdateRecord {
@@ -232,6 +240,9 @@ export function parseTaskUpdateRow(raw: unknown): TaskUpdateRecord {
     supersededBy: row.superseded_by,
     supersedeReason: row.supersede_reason,
     supersededAt: row.superseded_at,
+    answers: row.answers,
+    resolvedBy: row.resolved_by,
+    resolvedAt: row.resolved_at,
   };
 }
 

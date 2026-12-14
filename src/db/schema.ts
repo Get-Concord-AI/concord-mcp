@@ -330,4 +330,24 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE agent_endpoints ADD COLUMN receiver_owner TEXT;
   `,
+  // 023 — resolvable questions: an answer can name the question it answers,
+  // and the question records which answer resolved it. Open review questions,
+  // stored until now only as strings on the latest review packet of a
+  // review-ready task, become question records so they can be answered by id.
+  `
+  ALTER TABLE task_updates ADD COLUMN answers INTEGER REFERENCES task_updates(id);
+  ALTER TABLE task_updates ADD COLUMN resolved_by INTEGER REFERENCES task_updates(id);
+  ALTER TABLE task_updates ADD COLUMN resolved_at TEXT;
+
+  INSERT INTO task_updates (project, task_id, kind, content, agent, created_at)
+  SELECT r.project, r.task_id, 'question', question.value, t.agent, r.created_at
+  FROM reviews r
+  JOIN (
+    SELECT project, task_id, MAX(id) AS id FROM reviews GROUP BY project, task_id
+  ) latest ON latest.id = r.id
+  JOIN tasks t ON t.project = r.project AND t.task_id = r.task_id
+  JOIN json_each(r.open_questions) question
+  WHERE t.status = 'review_ready' AND question.type = 'text'
+  ORDER BY r.id, question.key;
+  `,
 ];

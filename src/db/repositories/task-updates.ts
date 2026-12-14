@@ -9,6 +9,8 @@ export interface NewTaskUpdate {
   kind: TaskUpdateKind;
   content: string;
   agent: string | null;
+  /** For an answer: the question it answers. */
+  answers?: number | undefined;
 }
 
 export interface TaskUpdateRepository {
@@ -17,6 +19,10 @@ export interface TaskUpdateRepository {
   listByTask(taskId: string): TaskUpdateRecord[];
   /** Replaces an active decision. Throws if it was already replaced, so no link is overwritten. */
   markSuperseded(id: number, supersededBy: number, reason: string | null, at: string): void;
+  /** Resolves an open question. Throws if it was already resolved, so no link is overwritten. */
+  markResolved(id: number, resolvedBy: number, at: string): void;
+  /** Questions on a task that no answer has resolved yet, oldest first. */
+  listOpenQuestions(taskId: string): TaskUpdateRecord[];
 }
 
 const rawListSchema = z.array(z.unknown());
@@ -26,8 +32,8 @@ export function createTaskUpdateRepository(
   project: string = LOCAL_PROJECT,
 ): TaskUpdateRepository {
   const insertStmt = db.prepare(`
-    INSERT INTO task_updates (project, task_id, kind, content, agent, created_at)
-    VALUES (@project, @task_id, @kind, @content, @agent, @created_at)
+    INSERT INTO task_updates (project, task_id, kind, content, agent, answers, created_at)
+    VALUES (@project, @task_id, @kind, @content, @agent, @answers, @created_at)
   `);
   const getByIdStmt = db.prepare('SELECT * FROM task_updates WHERE id = ?');
   const getForProjectStmt = db.prepare('SELECT * FROM task_updates WHERE project = ? AND id = ?');
@@ -39,6 +45,16 @@ export function createTaskUpdateRepository(
     SET superseded_by = @superseded_by, supersede_reason = @reason, superseded_at = @at
     WHERE project = @project AND id = @id AND superseded_by IS NULL
   `);
+  const markResolvedStmt = db.prepare(`
+    UPDATE task_updates
+    SET resolved_by = @resolved_by, resolved_at = @at
+    WHERE project = @project AND id = @id AND kind = 'question' AND resolved_by IS NULL
+  `);
+  const listOpenQuestionsStmt = db.prepare(`
+    SELECT * FROM task_updates
+    WHERE project = ? AND task_id = ? AND kind = 'question' AND resolved_by IS NULL
+    ORDER BY created_at ASC, id ASC
+  `);
 
   return {
     create(update) {
@@ -48,6 +64,7 @@ export function createTaskUpdateRepository(
         kind: update.kind,
         content: update.content,
         agent: update.agent,
+        answers: update.answers ?? null,
         created_at: new Date().toISOString(),
       });
       const raw: unknown = getByIdStmt.get(info.lastInsertRowid);
@@ -75,6 +92,16 @@ export function createTaskUpdateRepository(
       if (info.changes !== 1) {
         throw new Error(`Decision ${String(id)} was already superseded; nothing was recorded.`);
       }
+    },
+    markResolved(id, resolvedBy, at) {
+      const info = markResolvedStmt.run({ project, id, resolved_by: resolvedBy, at });
+      if (info.changes !== 1) {
+        throw new Error(`Question ${String(id)} was already resolved; nothing was recorded.`);
+      }
+    },
+    listOpenQuestions(taskId) {
+      const raw: unknown = listOpenQuestionsStmt.all(project, taskId);
+      return rawListSchema.parse(raw).map(parseTaskUpdateRow);
     },
   };
 }
