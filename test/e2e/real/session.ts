@@ -41,6 +41,14 @@ function stripControls(raw: string): string {
   return out;
 }
 
+/**
+ * Text as an app's wording, not its drawing: a TUI may move the cursor where a
+ * space would be, and releases change the capitals.
+ */
+function wording(text: string): string {
+  return text.replace(/\s+/gu, '').toLowerCase();
+}
+
 const PTY_RUN = join(dirname(fileURLToPath(import.meta.url)), 'pty-run.py');
 
 /** A real harness process: headless for one turn, or interactive in a pseudo-terminal. */
@@ -93,10 +101,10 @@ export class HarnessRun {
     return run;
   }
 
-  /** Wait until the pseudo-terminal screen shows `text`. */
+  /** Wait until the pseudo-terminal screen shows `text`, whatever its case and spacing. */
   async untilScreen(text: string, description: string, timeoutMs = 60_000): Promise<void> {
     await eventually(
-      () => (this.screen().includes(text) ? true : undefined),
+      () => (wording(this.screen()).includes(wording(text)) ? true : undefined),
       description,
       timeoutMs,
     );

@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -188,6 +196,11 @@ export class Sandbox {
   /** How the fake Codex app-server behaves for hosts started after this call. */
   setCodexAppServer(mode: 'idle' | 'busy' | 'down'): void {
     writeFileSync(join(this.shimDir, 'codex-mode'), mode);
+  }
+
+  /** Open a thread in the fake Codex app-server, as a terminal session does. */
+  openCodexThread(threadId: string): void {
+    appendFileSync(join(this.shimDir, 'codex-open-threads'), `${threadId}\n`);
   }
 
   dispose(): void {

@@ -37,6 +37,13 @@ export function isShellWrapper(name: string): boolean {
   );
 }
 
+/** The processes from this one's parent up to the client that started it, shells included. */
+export function clientAncestors(): AncestorProcess[] {
+  // Stopping at the first non-shell ancestor, rather than always climbing
+  // CLIENT_BINDING_DEPTH levels that `bindingTargetPids` would discard anyway.
+  return ancestorChain(CLIENT_BINDING_DEPTH, process.ppid, (a) => !isShellWrapper(a.name));
+}
+
 /**
  * The pids a hook may bind: wrapper shells plus the first ancestor that is
  * not one — the client itself. The walk stops there on purpose: binding
@@ -74,12 +81,7 @@ export function recordClientBinding(
   ancestors?: readonly AncestorProcess[],
 ): void {
   if (BINDINGLESS_KINDS.has(identity.kind)) return;
-  const chain =
-    ancestors ??
-    // Stop the walk at the first non-shell ancestor instead of always
-    // climbing CLIENT_BINDING_DEPTH levels that bindingTargetPids would
-    // discard anyway.
-    ancestorChain(CLIENT_BINDING_DEPTH, process.ppid, (a) => !isShellWrapper(a.name));
+  const chain = ancestors ?? clientAncestors();
   const at = new Date().toISOString();
   repos.sessionBindings.removeForAgent(identity.agentId);
   for (const pid of bindingTargetPids(chain)) {

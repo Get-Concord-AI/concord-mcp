@@ -88,10 +88,10 @@ function sessionContext(agentId, status) {
       : '';
   const instructions = typeof status?.instructions === 'string' ? `\n\n${status.instructions}` : '';
   return (
-    `Concord: this Cursor session is agent ${agentId}.${workspace} To receive peer messages ` +
-    `while idle, start exactly one Cursor background Shell task with: ` +
+    `Concord: this Cursor session is agent ${agentId}.${workspace} Before editing files, call start_work with your task and expected files (load the tool first if your client defers it). ` +
+    `Start exactly one Cursor background Shell task with: ` +
     `concord inbox watch --agent ${agentId} --provider cursor --once. Leave it active when the turn ends so ` +
-    `Cursor's background-task completion resumes you. When it completes, answer the emitted ` +
+    `peer messages can reach you. When it completes, answer the emitted ` +
     `peer message, then immediately start a fresh monitor.${instructions}`
   );
 }
@@ -117,6 +117,22 @@ function writeResult(result) {
 async function main() {
   const mode = process.argv[2];
   const payload = readPayload();
+  // Cursor documents conversation_id and camel-case lifecycle event names.
+  // Reject Codex's imported lifecycle hooks without requiring optional Cursor
+  // markers that older editor or cursor-agent versions may omit.
+  if (
+    [
+      'SessionStart',
+      'Stop',
+      'SessionEnd',
+      'PostToolUse',
+      'UserPromptSubmit',
+      'PreToolUse',
+    ].includes(payload.hook_event_name)
+  ) {
+    writeResult({});
+    return;
+  }
   const root = projectRoot(payload);
   const session = sessionId(payload);
   // A local workspace, or a repository linked to Concord Cloud. The database

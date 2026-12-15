@@ -95,6 +95,7 @@ describe('installMcpConfigs', () => {
       join('.agents', 'mcp_config.json'),
       join('.github', 'mcp.json'),
       join('.kiro', 'settings', 'mcp.json'),
+      join('.junie', 'mcp', 'mcp.json'),
       join('.qwen', 'settings.json'),
       join('.gemini', 'settings.json'),
       join('.grok', 'config.toml'),

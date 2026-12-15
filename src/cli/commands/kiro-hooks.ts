@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import type { Repositories } from '../../db/index.js';
 import {
@@ -7,7 +8,6 @@ import {
   UNRESOLVED_IDENTITY_MESSAGE,
   type AgentIdentity,
 } from '../../domain/identity.js';
-import { buildRoster } from '../../domain/presence.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
 import { openContext } from '../context.js';
@@ -75,9 +75,7 @@ export function handleLocalKiroHook(
       registerPullEndpoint(repos, identity.agentId, 'kiro');
       return sessionStartOutput(
         identity.agentId,
-        buildRoster(repos.agents.list(), Date.now()).filter(
-          (peer) => peer.agentId !== identity.agentId,
-        ),
+        presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
       );
     case 'kiro-user-prompt-submit':
       return promptSubmitOutput(drainInbox(repos, identity.agentId, 'kiro'));

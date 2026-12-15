@@ -150,7 +150,18 @@ export const inspectWorkInputShape = {
       'Search past messages you sent or received, and task findings, decisions and handoffs, ' +
         'for this text. Results name the task_id or message_id to open next.',
     ),
-  limit: z.number().int().min(1).max(50).optional().describe('Most search results (default 20)'),
+  agents: z
+    .enum(['present', 'older'])
+    .optional()
+    .describe('List older agents instead of the default present workspace overview'),
+  cursor: z.string().min(1).optional().describe('Next cursor from an archived agent page'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe('Most search or archived agent results (default 20)'),
   include_superseded: z
     .boolean()
     .optional()

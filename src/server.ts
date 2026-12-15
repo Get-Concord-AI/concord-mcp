@@ -39,6 +39,8 @@ export interface ServerOptions {
   requestIdentity?: (
     meta: OpenCodeRequestIdentityMetadata | undefined,
   ) => AgentIdentity | undefined;
+  /** Test seam: the ancestor pids a server binds its client from. Defaults to the process table. */
+  ancestors?: () => number[];
 }
 
 /**
@@ -72,6 +74,7 @@ export function createServer(repos: Repositories, options: ServerOptions = {}): 
     options.telemetry,
     options.getAdapterNotice,
     options.requestIdentity,
+    options.ancestors,
   );
   return server;
 }

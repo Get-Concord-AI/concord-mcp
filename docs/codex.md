@@ -51,6 +51,11 @@ launches a per-session Concord bridge. The bridge uses the official
 the hook-based pull fallback and reports that the message is queued instead of
 claiming immediate delivery.
 
+The bridge joins a thread only if that daemon already has it open, which covers
+new and resumed terminal sessions. Codex lets one process write a thread, so one
+that `codex --no-daemon` or an app's own `codex app-server` runs keeps hook
+delivery.
+
 Codex app-server delivery is version-gated to the verified protocol baseline.
 Run `concord adapters doctor` after upgrades; `unsupported_version` deliberately
 fails closed until the adapter contract is updated.

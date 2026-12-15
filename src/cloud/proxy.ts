@@ -26,6 +26,7 @@ import { VERSION } from '../version.js';
 import { HttpClientTransport } from './http-transport.js';
 import { repoRelative, type CloudSession } from './session.js';
 import { cloudProjectKeyForRoot } from './target.js';
+import { messageToWakeFor, stillWaiting, wakeRecipient, type WakeDeps } from './wake.js';
 
 export { cloudSessionFor, repoRelative, type CloudSession } from './session.js';
 
@@ -181,6 +182,8 @@ export function createCloudProxyServer(
   session: CloudSession,
   connect: (session: CloudSession) => Promise<Client>,
   env: NodeJS.ProcessEnv = process.env,
+  /** Told of each message sent, to wake a recipient whose app has closed it. */
+  wake: typeof wakeRecipient = wakeRecipient,
 ): McpServer {
   const server = new McpServer(
     { name: 'concord-mcp', version: VERSION },
@@ -206,6 +209,18 @@ export function createCloudProxyServer(
     });
     return attempt;
   };
+  const withClient = async <T>(
+    projectKey: string,
+    use: (client: Client) => Promise<T>,
+  ): Promise<T> => {
+    const attempt = clientFor(projectKey);
+    try {
+      return await use(await attempt);
+    } catch (error) {
+      forget(projectKey, attempt);
+      throw error;
+    }
+  };
   const closeClients = async (): Promise<void> => {
     const attempts = [...clients.values()];
     clients.clear();
@@ -225,15 +240,19 @@ export function createCloudProxyServer(
     }
   };
 
-  server.server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const attempt = clientFor(session.projectKey);
-    try {
-      return await (await attempt).listTools();
-    } catch (error) {
-      forget(session.projectKey, attempt);
-      throw error;
-    }
+  const wakeDeps = (projectKey: string): WakeDeps => ({
+    env,
+    waiting: async (messageId) => {
+      const shown = await withClient(projectKey, (client) =>
+        client.callTool({ name: 'inspect_work', arguments: { message_id: messageId } }),
+      );
+      return stillWaiting(shown.structuredContent, messageId);
+    },
   });
+
+  server.server.setRequestHandler(ListToolsRequestSchema, () =>
+    withClient(session.projectKey, (client) => client.listTools()),
+  );
 
   server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
@@ -246,24 +265,21 @@ export function createCloudProxyServer(
           content: [{ type: 'text', text: 'denied' in route ? route.denied : route.error }],
         };
       }
-      const attempt = clientFor(route.projectKey);
-      try {
-        const requestMeta = parseOpenCodeRequestIdentityMetadata(request.params._meta);
-        return await (
-          await attempt
-        ).callTool({
+      const result = await withClient(route.projectKey, (client) =>
+        client.callTool({
           name,
           arguments: forwardedArguments(
             name,
             args,
             { ...session, repoRoot: route.repoRoot, checkoutRoot: route.checkoutRoot },
-            requestMeta,
+            parseOpenCodeRequestIdentityMetadata(request.params._meta),
           ),
-        });
-      } catch (error) {
-        forget(route.projectKey, attempt);
-        throw error;
-      }
+        }),
+      );
+      const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
+      // Not awaited: the message is sent, and its sender has work to do.
+      if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
+      return result;
     } catch (error) {
       return failure(error instanceof Error ? error.message : String(error));
     }

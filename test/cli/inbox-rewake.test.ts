@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,10 +16,13 @@ import { z } from 'zod';
 
 import {
   claimWaiter,
+  defaultWaiterDir,
   hostsRewake,
   renderRewake,
   REWAKE_HEADER,
+  rewakeWaits,
   standDownWhenSuperseded,
+  supersedeWaiter,
 } from '../../src/cli/commands/inbox-rewake.js';
 import { codexThreadHostable, embeddingHost } from '../../src/cli/embedding-host.js';
 import { observeHookEvent } from '../../src/cli/commands/inbox-observe.js';
@@ -42,6 +54,29 @@ describe('asyncRewake waiter for SDK-hosted Claude Code', () => {
     expect(hostsRewake({})).toBe(false);
   });
 
+  it('waits for SDK hosts, which have no plugin monitor to cover them', () => {
+    expect(rewakeWaits({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' }, undefined)).toBe(true);
+    // Even a stray receiver beat must not silence an SDK session's only path.
+    expect(rewakeWaits({ CLAUDE_CODE_ENTRYPOINT: 'sdk-py' }, true)).toBe(true);
+  });
+
+  it('never waits for -p one-shot runs', () => {
+    expect(rewakeWaits({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }, false)).toBe(false);
+    expect(rewakeWaits({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }, undefined)).toBe(false);
+  });
+
+  it('waits for an interactive session only while no receiver beats', () => {
+    const cli = { CLAUDE_CODE_ENTRYPOINT: 'cli' };
+    // The plugin monitor is alive: a waiter would only duplicate it.
+    expect(rewakeWaits(cli, true)).toBe(false);
+    // The monitor failed to (re)arm — the gap #180 tracks after /resume.
+    expect(rewakeWaits(cli, false)).toBe(true);
+    // An unknown receiver state still waits: a duplicate waiter is superseded
+    // harmlessly, a missing one loses the message.
+    expect(rewakeWaits(cli, undefined)).toBe(true);
+    expect(rewakeWaits({}, false)).toBe(true);
+  });
+
   it('frames each message the way the monitor does, so the agent knows who and which id', () => {
     const text = renderRewake([message('m-1', 'take\nschema.ts'), message('m-2', 'ok')]);
 
@@ -61,11 +96,13 @@ describe('asyncRewake waiter for SDK-hosted Claude Code', () => {
     expect(first.superseded()).toBe(true);
     expect(second.superseded()).toBe(false);
 
-    // A superseded waiter leaving must not take the newer waiter's claim with it.
+    // A superseded waiter leaving must not take the newer waiter's claim with
+    // it — release never unlinks, so even the owner's own release leaves its
+    // claim in place rather than opening the lost-watcher race.
     first.release();
     expect(second.superseded()).toBe(false);
     second.release();
-    expect(second.superseded()).toBe(true);
+    expect(second.superseded()).toBe(false);
   });
 
   it('keeps separate agents separate', () => {
@@ -85,6 +122,36 @@ describe('asyncRewake waiter for SDK-hosted Claude Code', () => {
     claimWaiter('claude-code:4f2a91c7', 'token-2', dir);
 
     await expect(stopped).resolves.toBeUndefined();
+  });
+
+  it('claims under the user Concord dir by default, not the shared temp dir', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-home-'));
+    expect(defaultWaiterDir({ HOME: home, USERPROFILE: home })).toBe(
+      join(home, '.concord', 'concord-rewake'),
+    );
+  });
+
+  it('never writes a claim through a planted symlink', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
+    const target = join(dir, 'target.txt');
+    writeFileSync(target, 'untouched');
+    const agentId = 'claude-code:symlink01';
+    // Plant what an attacker in a shared dir could: a symlink at the
+    // predictable claim path pointing at a file of their choosing.
+    const key = createHash('sha256').update(agentId).digest('hex').slice(0, 16);
+    const claim = join(dir, `${key}.waiter`);
+    try {
+      symlinkSync(target, claim, 'file');
+    } catch {
+      // Windows without developer mode cannot create file symlinks.
+      return;
+    }
+
+    claimWaiter(agentId, 'token-1', dir);
+
+    expect(readFileSync(target, 'utf8')).toBe('untouched');
+    expect(lstatSync(claim).isSymbolicLink()).toBe(false);
+    expect(readFileSync(claim, 'utf8').trim()).toBe('token-1');
   });
 });
 
@@ -171,5 +238,90 @@ describe('relay plugin hooks', () => {
     expect(
       matchers.some((matcher) => matcher.split('|').includes('mcp__conductor__AskUserQuestion')),
     ).toBe(true);
+  });
+});
+
+describe('supersedeWaiter', () => {
+  it('stands an armed waiter down within a superseded check', () => {
+    const env = { HOME: mkdtempSync(join(tmpdir(), 'concord-home-')) };
+    const dir = defaultWaiterDir(env);
+    const waiter = claimWaiter('claude-code:aaaa0000', 'token-armed', dir);
+    expect(waiter.superseded()).toBe(false);
+
+    supersedeWaiter('claude-code:aaaa0000', dir);
+
+    expect(waiter.superseded()).toBe(true);
+  });
+
+  it('creates nothing when no waiter is armed — a foreign repository stays clean', () => {
+    const env = { HOME: mkdtempSync(join(tmpdir(), 'concord-home-')) };
+    const dir = defaultWaiterDir(env);
+
+    supersedeWaiter('claude-code:aaaa0000', dir);
+
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('leaves the waiter of a different agent alone', () => {
+    const env = { HOME: mkdtempSync(join(tmpdir(), 'concord-home-')) };
+    const dir = defaultWaiterDir(env);
+    const other = claimWaiter('claude-code:bbbb1111', 'token-other', dir);
+
+    supersedeWaiter('claude-code:aaaa0000', dir);
+
+    expect(other.superseded()).toBe(false);
+  });
+});
+
+describe('waiter claims', () => {
+  function claimFile(dir: string, agentId: string): string {
+    const key = createHash('sha256').update(agentId).digest('hex').slice(0, 16);
+    return join(dir, `${key}.waiter`);
+  }
+
+  it('leaves the newer claim untouched when a superseded waiter releases', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
+    const agent = 'claude-code:aaaa0000';
+    const first = claimWaiter(agent, 'token-old', dir);
+    const second = claimWaiter(agent, 'token-new', dir);
+
+    // A paused superseded waiter resuming inside what used to be its critical
+    // section was the lost-watcher race: its unlink deleted the newer claim.
+    // Release is a no-op now, so the newer claim survives unconditionally.
+    first.release();
+
+    expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-new');
+    expect(second.superseded()).toBe(false);
+  });
+
+  it('never removes the claim file on release, even for the owning waiter', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
+    const agent = 'claude-code:aaaa0000';
+    const waiter = claimWaiter(agent, 'token-1', dir);
+
+    waiter.release();
+
+    // A leftover claim with a dead token is harmless: the next claim
+    // overwrites it, and superseded() compares tokens rather than existence.
+    expect(readFileSync(claimFile(dir, agent), 'utf8').trim()).toBe('token-1');
+    expect(waiter.superseded()).toBe(false);
+  });
+
+  it('is superseded once a newer token replaces the claim', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
+    const agent = 'claude-code:aaaa0000';
+    const first = claimWaiter(agent, 'token-old', dir);
+    claimWaiter(agent, 'token-new', dir);
+
+    expect(first.superseded()).toBe(true);
+  });
+
+  it('treats a missing claim file as superseded', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'concord-rewake-'));
+    const agent = 'claude-code:aaaa0000';
+    const waiter = claimWaiter(agent, 'token-1', dir);
+    rmSync(claimFile(dir, agent));
+
+    expect(waiter.superseded()).toBe(true);
   });
 });

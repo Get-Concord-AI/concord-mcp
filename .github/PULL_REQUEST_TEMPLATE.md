@@ -8,7 +8,7 @@ Briefly describe the change and the problem it solves.
       typecasts, layered modules)
 - [ ] The change is focused and reviewable
 - [ ] Added/updated tests for behaviour changes
-- [ ] `pnpm lint && pnpm typecheck && pnpm test && pnpm build` passes locally
+- [ ] `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build` passes locally
 - [ ] Checked for existing utilities/types before adding new ones
 
 ## Notes for reviewers

@@ -4,6 +4,7 @@
  * and Node refuses to spawn those without a shell.
  */
 import {
+  execFile,
   spawn,
   spawnSync,
   type ChildProcess,
@@ -11,6 +12,7 @@ import {
   type SpawnSyncReturns,
 } from 'node:child_process';
 import { join, win32 } from 'node:path';
+import { promisify } from 'node:util';
 
 const BATCH_EXTENSION = /\.(?:cmd|bat)$/iu;
 
@@ -77,6 +79,22 @@ export function spawnCommandSync(
     windowsHide: true,
     windowsVerbatimArguments: target.windowsVerbatimArguments,
   });
+}
+
+/** `spawnCommandSync` without blocking: resolves to what it printed, and rejects if it fails. */
+export async function execCommand(
+  file: string,
+  args: readonly string[],
+  options: SpawnCommandOptions,
+): Promise<string> {
+  const target = invocation(file, args, options.env);
+  const { stdout } = await promisify(execFile)(target.command, target.args, {
+    ...options,
+    encoding: 'utf8',
+    windowsHide: true,
+    windowsVerbatimArguments: target.windowsVerbatimArguments,
+  });
+  return stdout;
 }
 
 /**

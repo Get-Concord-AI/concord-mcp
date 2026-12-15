@@ -27,6 +27,14 @@ const hookOutput = z.object({
   }),
 });
 
+const postToolUseOutput = z.object({
+  hookSpecificOutput: z.object({
+    hookEventName: z.literal('PostToolUse'),
+    additionalContext: z.string(),
+  }),
+});
+const stopOutput = z.object({ decision: z.literal('block'), reason: z.string() });
+
 function context(output: string): string {
   return hookOutput.parse(JSON.parse(output)).hookSpecificOutput.additionalContext;
 }
@@ -42,8 +50,10 @@ describe('Devin hook events', () => {
   it('recognises only the events Concord installs', () => {
     expect(isDevinHookEvent('devin-session-start')).toBe(true);
     expect(isDevinHookEvent('devin-user-prompt-submit')).toBe(true);
+    expect(isDevinHookEvent('devin-post-tool-use')).toBe(true);
+    expect(isDevinHookEvent('devin-stop')).toBe(true);
     expect(isDevinHookEvent('devin-session-end')).toBe(true);
-    expect(isDevinHookEvent('devin-stop')).toBe(false);
+    expect(isDevinHookEvent('devin-pre-tool-use')).toBe(false);
     expect(isDevinHookEvent('session-start')).toBe(false);
   });
 
@@ -84,6 +94,46 @@ describe('local Devin hooks', () => {
       context(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-user-prompt-submit')),
     ).toContain('PINEAPPLE-42');
     expect(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-user-prompt-submit')).toBe('{}');
+  });
+
+  it('injects a waiting message after a tool, once', () => {
+    handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-session-start');
+    handleRegisterAgent(repos, { agent_id: 'codex:peer0001', kind: 'codex' });
+    handleSendAgentMessage(repos, {
+      operation: 'prompt',
+      agentId: 'codex:peer0001',
+      toAgentId: DEVIN.agentId,
+      content: 'Mid-turn tool context.',
+      idempotencyKey: 'k-tool',
+    });
+
+    const output = postToolUseOutput.parse(
+      JSON.parse(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-post-tool-use')),
+    );
+    expect(output).toMatchObject({
+      hookSpecificOutput: { hookEventName: 'PostToolUse' },
+    });
+    expect(output.hookSpecificOutput.additionalContext).toContain('Mid-turn tool context.');
+    expect(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-post-tool-use')).toBe('{}');
+  });
+
+  it('blocks stop with a waiting message and stays silent when the inbox is empty', () => {
+    handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-session-start');
+    handleRegisterAgent(repos, { agent_id: 'codex:peer0001', kind: 'codex' });
+    handleSendAgentMessage(repos, {
+      operation: 'prompt',
+      agentId: 'codex:peer0001',
+      toAgentId: DEVIN.agentId,
+      content: 'Turn-end message.',
+      idempotencyKey: 'k-stop',
+    });
+
+    const output = stopOutput.parse(
+      JSON.parse(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-stop')),
+    );
+    expect(output).toMatchObject({ decision: 'block' });
+    expect(output.reason).toContain('Turn-end message.');
+    expect(handleLocalDevinHook(repos, DEVIN, '/repo', 'devin-stop')).toBe('{}');
   });
 
   it('disconnects the endpoint at session end', () => {
@@ -183,6 +233,35 @@ describe('cloud Devin hooks', () => {
     expect(await handleCloudDevinHook(empty, DEVIN, repoRoot, 'devin-user-prompt-submit')).toBe(
       '{}',
     );
+  });
+
+  it('drains cloud messages after a tool and before stop', async () => {
+    const message = {
+      id: 'msg-2',
+      senderAgentKey: 'codex:bbbb2222',
+      taskKey: null,
+      replyToMessageId: null,
+      content: 'Cloud busy-turn hello',
+      createdAt: NOW,
+      deliveredAt: NOW,
+    };
+    const withMail = runtimeWith([['POST /v1/messages/drain', () => ok({ messages: [message] })]]);
+    const postTool = postToolUseOutput.parse(
+      JSON.parse(await handleCloudDevinHook(withMail, DEVIN, repoRoot, 'devin-post-tool-use')),
+    );
+    expect(postTool).toMatchObject({
+      hookSpecificOutput: { hookEventName: 'PostToolUse' },
+    });
+    expect(postTool.hookSpecificOutput.additionalContext).toContain('Cloud busy-turn hello');
+
+    const stopRuntime = runtimeWith([
+      ['POST /v1/messages/drain', () => ok({ messages: [message] })],
+    ]);
+    const stop = stopOutput.parse(
+      JSON.parse(await handleCloudDevinHook(stopRuntime, DEVIN, repoRoot, 'devin-stop')),
+    );
+    expect(stop).toMatchObject({ decision: 'block' });
+    expect(stop.reason).toContain('Cloud busy-turn hello');
   });
 
   it('asks nothing of the cloud at session end', async () => {

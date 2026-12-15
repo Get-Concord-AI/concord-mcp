@@ -61,6 +61,9 @@ export function buildDashboardSnapshot(
     generatedAt: new Date(now).toISOString(),
     status: buildStatus(repos, now),
     tasks,
-    events: repos.events.list().slice(-100).reverse(),
+    // Only the tail of the log is shown, and this runs on every refresh
+    // (once a second by default): read the newest rows rather than the whole
+    // table, then discard all but a hundred.
+    events: repos.events.listRecent(100),
   };
 }

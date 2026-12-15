@@ -1,4 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+import { stripBom } from './text.js';
 import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
@@ -20,6 +22,7 @@ const userConfigSchema = z
     globalOpenclawFiles: z.array(z.string()).optional(),
     autoAdapters: z.boolean().optional(),
     cloudLink: z.boolean().optional(),
+    wakeSessions: z.boolean().optional(),
   })
   .loose();
 /** The whole file as JSON, so settings this version does not know survive a write. */
@@ -39,6 +42,8 @@ export interface UserConfig {
    * or true, a signed-in machine works through Concord Cloud.
    */
   readonly cloudLink?: boolean;
+  /** False to leave closed sessions closed when another agent messages them (`cloud/wake.ts`). */
+  readonly wakeSessions?: boolean;
 }
 
 /** `~/.concord/`, home to the machine-wide store and the user's settings. */
@@ -60,7 +65,7 @@ function userConfigPath(env: NodeJS.ProcessEnv): string {
  */
 export function readUserConfig(env: NodeJS.ProcessEnv): UserConfig {
   try {
-    const raw: unknown = JSON.parse(readFileSync(userConfigPath(env), 'utf8'));
+    const raw: unknown = JSON.parse(stripBom(readFileSync(userConfigPath(env), 'utf8')));
     const parsed = userConfigSchema.parse(raw);
     return {
       ...(parsed.globalMode === undefined ? {} : { globalMode: parsed.globalMode }),
@@ -72,6 +77,7 @@ export function readUserConfig(env: NodeJS.ProcessEnv): UserConfig {
         : { globalOpenclawFiles: parsed.globalOpenclawFiles }),
       ...(parsed.autoAdapters === undefined ? {} : { autoAdapters: parsed.autoAdapters }),
       ...(parsed.cloudLink === undefined ? {} : { cloudLink: parsed.cloudLink }),
+      ...(parsed.wakeSessions === undefined ? {} : { wakeSessions: parsed.wakeSessions }),
     };
   } catch {
     return {};
@@ -83,7 +89,7 @@ export function writeUserConfig(env: NodeJS.ProcessEnv, update: UserConfig): str
   const path = userConfigPath(env);
   let current: z.infer<typeof storedConfigSchema> = {};
   try {
-    current = storedConfigSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    current = storedConfigSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))));
   } catch {
     // Missing or unreadable: start from the update alone.
   }

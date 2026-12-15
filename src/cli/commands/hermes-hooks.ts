@@ -2,11 +2,11 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import { hermesSessionCwd } from '../../db/hermes-session.js';
 import type { Repositories } from '../../db/index.js';
 import { hookSessionId, resolveIdentity, type AgentIdentity } from '../../domain/identity.js';
-import { buildRoster } from '../../domain/presence.js';
 import { renderInboxBody, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { hermesHome } from '../../install/hermes-config.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
@@ -79,9 +79,7 @@ export function handleLocalHermesHook(
     ? {
         agentId: identity.agentId,
         workspaceId: workspace.workspaceId,
-        others: buildRoster(repos.agents.list(), Date.now()).filter(
-          (peer) => peer.agentId !== identity.agentId,
-        ),
+        others: presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
       }
     : undefined;
   return hermesHookOutput(start, drainInbox(repos, identity.agentId, PROVIDER));

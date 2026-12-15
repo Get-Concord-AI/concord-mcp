@@ -15,6 +15,8 @@ export interface NewEvent {
 export interface EventRepository {
   record(event: NewEvent): EventRecord;
   list(): EventRecord[];
+  /** The newest `limit` events, newest first. */
+  listRecent(limit: number): EventRecord[];
   listByTask(taskId: string): EventRecord[];
 }
 
@@ -35,6 +37,9 @@ export function createEventRepository(
   const listByTaskStmt = db.prepare(
     'SELECT * FROM events WHERE project = ? AND task_id = ? ORDER BY created_at ASC, id ASC',
   );
+  const listRecentStmt = db.prepare(
+    'SELECT * FROM events WHERE project = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+  );
 
   return {
     record(event) {
@@ -54,6 +59,10 @@ export function createEventRepository(
     },
     list() {
       const raw: unknown = listStmt.all(project);
+      return rawListSchema.parse(raw).map(parseEventRow);
+    },
+    listRecent(limit) {
+      const raw: unknown = listRecentStmt.all(project, limit);
       return rawListSchema.parse(raw).map(parseEventRow);
     },
     listByTask(taskId) {

@@ -52,6 +52,7 @@ import { handleUpdateTask, type UpdateTaskResult } from './update-task.js';
 import {
   AgentMessageDeliveryError,
   handleSendAgentMessageWithDelivery,
+  missingTaskError,
   type AgentMessageDispatcher,
   type SendAgentMessageResult,
 } from './agent-messages.js';
@@ -87,9 +88,7 @@ type WithActor<T> = T & { agent_id: string };
 
 function taskOrThrow(repos: Repositories, taskId: string): TaskRecord {
   const task = repos.tasks.get(taskId);
-  if (task === undefined) {
-    throw new Error(`Task ${taskId} does not exist. Call start_work first.`);
-  }
+  if (task === undefined) throw missingTaskError(repos, taskId);
   return task;
 }
 
@@ -250,9 +249,12 @@ export function handleUpdateWork(
       dispatcher,
     );
   }
+  const taskId = updateRequired(input.task_id, 'task_id', operation);
+  const kind = updateRequired(input.kind, 'kind', operation);
+  taskOrThrow(repos, taskId);
   return handleUpdateTask(repos, {
-    task_id: updateRequired(input.task_id, 'task_id', operation),
-    kind: updateRequired(input.kind, 'kind', operation),
+    task_id: taskId,
+    kind,
     content: input.content,
     agent_id: input.agent_id,
     agent: input.agent_id,
@@ -366,6 +368,7 @@ export function handleFinishWork(
   input: WithActor<FinishWorkInput>,
 ): FinishWorkResult {
   const transact = repos.db.transaction(() => {
+    taskOrThrow(repos, input.task_id);
     const evidence = handleHandoff(repos, {
       task_id: input.task_id,
       status: input.outcome,
@@ -445,6 +448,7 @@ export function registerWorkflowTools(
   requestIdentity?: (
     meta: OpenCodeRequestIdentityMetadata | undefined,
   ) => AgentIdentity | undefined,
+  ancestors?: () => number[],
 ): void {
   interface WorkflowToolResponse {
     content: { type: 'text'; text: string }[];
@@ -538,7 +542,11 @@ export function registerWorkflowTools(
     };
   };
 
-  const { sessionForRequest, takeDriftAdvisory } = liveSession(session, requestIdentity);
+  const { sessionForRequest, takeDriftAdvisory } = liveSession(
+    session,
+    requestIdentity,
+    ancestors === undefined ? {} : { ancestors },
+  );
 
   /** Once per session: env identity and the hook-bound session diverged. */
   const withDriftAdvisory = <T extends WorkflowToolResponse>(result: T): T => {

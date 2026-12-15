@@ -14,6 +14,12 @@ import {
 const SESSION = 'a1b2c3d4-e5f6-7890';
 
 describe('resolveIdentity', () => {
+  it('asks an Amp agent for its own id instead of borrowing an inherited session', () => {
+    const inherited = { CLAUDE_CODE_SESSION_ID: SESSION, CONCORD_AGENT_KIND: 'amp' };
+    expect(resolveServerIdentity(inherited)).toBeUndefined();
+    expect(resolveActorId(undefined, 'amp:alpha', 'amp')).toBe('amp:alpha');
+    expect(() => resolveActorId(undefined, undefined, 'amp')).toThrow('amp:<short name>');
+  });
   it('binds the OpenHands server to the current conversation even inside another harness', () => {
     const env = {
       CONCORD_AGENT_KIND: 'openhands',

@@ -22,6 +22,10 @@ export const harnessNames = [
   'qwen',
   'kiro',
   'deepseek',
+  'cline',
+  'vibe',
+  'amp',
+  'junie',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -106,7 +110,8 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
     },
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
-    installedDetail: 'Native plugin monitor wakes idle sessions; lifecycle hooks cover busy turns.',
+    installedDetail:
+      'Native plugin monitor can wake idle sessions; lifecycle hooks cover busy turns.',
     unsupportedDetail: 'Claude Code does not meet the verified plugin monitor baseline (2.1.105).',
   },
   codex: {
@@ -144,7 +149,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
-      'A one-shot Cursor background Shell monitor wakes the agent with each message; lifecycle hooks register identity and provide stop-hook fallback.',
+      'A one-shot Cursor background Shell monitor can wake the agent with each message; lifecycle hooks register identity and provide stop-hook fallback.',
     unsupportedDetail:
       'Cursor does not meet the verified background Shell monitor baseline (3.0.0).',
   },
@@ -185,7 +190,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
-    installedDetail: 'Hooks cover busy turns; a Grok persistent monitor wakes idle sessions.',
+    installedDetail: 'Hooks cover busy turns; a Grok persistent monitor can wake idle sessions.',
     unsupportedDetail: 'Grok Build does not meet the verified hook/monitor baseline (1.0.0).',
   },
   goose: {
@@ -263,7 +268,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
-      'A one-shot Antigravity background command wakes the idle agent with each message; lifecycle hooks register identity and drain messages into busy turns.',
+      'A one-shot Antigravity background command can wake the idle agent with each message; lifecycle hooks register identity and drain messages into busy turns.',
     unsupportedDetail: 'Antigravity executable not found or environment not detected.',
   },
   'copilot-cli': {
@@ -296,9 +301,11 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       completion: 'native',
       background: false,
       verified: false,
+      backgroundShell: { supported: true, completionStartsTurn: false },
     },
     installedCapabilities: ['pull', 'steer', 'busy'],
-    installedDetail: 'Devin CLI hooks register sessions and inject inbox messages on user prompts.',
+    installedDetail:
+      'Devin CLI hooks register sessions and inject inbox messages after tool calls, before stop, and on user prompts; background shells cannot wake an idle session.',
     unsupportedDetail: 'Devin CLI must be v3000.3 or newer for dedicated MCP config files.',
   },
   opencode: {
@@ -372,6 +379,82 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'DeepSeek Harness has a native MCP registration. Use a unique CONCORD_AGENT_ID per host and register/drain its durable inbox; idle wake-up is not verified.',
     unsupportedDetail: 'DeepSeek Harness MCP configuration was verified with 0.2.2-rc.1.',
+  },
+  cline: {
+    name: 'cline',
+    executable: 'cline',
+    minimumVersion: [3, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Cline is registered with Concord through its global MCP settings; lifecycle hooks register each task and, in the VS Code extension, inject inbox messages on prompt submit. CLI sessions pull from the durable inbox; idle wake-up is not verified.',
+    unsupportedDetail: 'Cline lifecycle hooks and MCP settings need Cline v3.0.0 or newer.',
+  },
+  vibe: {
+    name: 'vibe',
+    executable: 'vibe',
+    // Hooks with a session_id payload and `[[mcp_servers]]` config are the
+    // verified baseline; confirmed against Vibe 3.1.3.
+    minimumVersion: [3, 1, 3],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Mistral Vibe is registered with Concord MCP and lifecycle hooks. Idle wake-up is not verified, so messages reach it only while a turn runs.',
+    unsupportedDetail: 'Mistral Vibe must be v3.1.3 or newer.',
+  },
+  amp: {
+    name: 'amp',
+    executable: 'amp',
+    minimumVersion: [0, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
+    unsupportedDetail: 'Amp was not detected: no `amp` on PATH and no ~/.config/amp directory.',
+  },
+  junie: {
+    name: 'junie',
+    executable: 'junie',
+    // Lifecycle hooks are Early Access only; 26.11.0 is the earliest Junie
+    // release the hooks/MCP setup was verified against.
+    minimumVersion: [26, 11, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
+    unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
   },
 };
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { listenerNudge } from './listener-nudge.js';
+
 /**
  * Grok has no plugin monitor that starts on its own, and its SessionStart hook
  * output never reaches the model. The only way a Grok session starts Concord's
@@ -49,14 +51,16 @@ export function grokMonitorNudge(
   const result = grokStopSchema.safeParse(parsed);
   if (!result.success) return undefined;
   const stop = result.data;
-  if (stop.stopHookActive === true || stop.subagentType !== undefined) return undefined;
-  if (stop.reason !== undefined && stop.reason !== 'end_turn') return undefined;
+  const eligible =
+    stop.stopHookActive !== true &&
+    stop.subagentType === undefined &&
+    (stop.reason === undefined || stop.reason === 'end_turn');
   const running = (stop.backgroundTasks ?? []).some((task) =>
     [task.description, task.command].some((text) => text?.includes(MONITOR_COMMAND) === true),
   );
-  if (running) return undefined;
-  return (
-    'Concord: this session is not watching for messages from other agents. Start a persistent ' +
-    `\`monitor\` (persistent: true) for \`${grokMonitorCommand(agentId)}\`, then end your turn.`
+  return listenerNudge(
+    { eligible, receiverIsActive, listenerInBackground: running },
+    'Start a persistent ' +
+      `\`monitor\` (persistent: true) for \`${grokMonitorCommand(agentId)}\`, then end your turn.`,
   );
 }
