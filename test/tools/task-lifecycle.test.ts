@@ -21,6 +21,7 @@ import {
   handleReopenTask,
 } from '../../src/tools/task-lifecycle.js';
 import { handleUpdateTask } from '../../src/tools/update-task.js';
+import { handleFinishWork } from '../../src/tools/workflow.js';
 
 describe('versioned task lifecycle', () => {
   let repos: Repositories;
@@ -734,5 +735,113 @@ describe('versioned task lifecycle', () => {
       dbA.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('allows a human-owner delegate to close stale owned and unowned work and records audit metadata, while keeping finish_work owner-only', () => {
+    const staleAt = Date.now() - 40 * 60 * 1000;
+    const now = Date.now();
+    handleRegisterAgent(
+      repos,
+      { agent_id: 'claude-code:away', kind: 'claude-code', owner: 'alex' },
+      staleAt,
+    );
+    handleRegisterAgent(repos, { agent_id: 'codex:delegate', kind: 'codex', owner: 'alex' }, now);
+    handleRegisterAgent(repos, { agent_id: 'codex:other', kind: 'codex', owner: 'sam' }, now);
+
+    handleClaimWork(repos, {
+      task_id: 'TASK-STALE-CLOSE',
+      title: 'Stale owned task',
+      owner: 'alex',
+      agent_id: 'claude-code:away',
+    });
+    handleClaimWork(repos, {
+      task_id: 'TASK-UNOWNED-STALE-CLOSE',
+      title: 'Stale unowned task',
+      agent_id: 'claude-code:away',
+    });
+    repos.agents.upsert(
+      { agentId: 'claude-code:away', kind: 'claude-code', owner: 'alex' },
+      new Date(staleAt).toISOString(),
+    );
+
+    // Non-delegate cannot close owned task.
+    expect(() =>
+      handleCloseTask(
+        repos,
+        {
+          task_id: 'TASK-STALE-CLOSE',
+          agent_id: 'codex:other',
+          expected_version: 1,
+          reason: 'wrong owner',
+        },
+        now,
+      ),
+    ).toThrow(/current owner/u);
+
+    // Ordinary finish_work remains strictly owner-only even for a delegate.
+    expect(() =>
+      handleFinishWork(repos, {
+        task_id: 'TASK-STALE-CLOSE',
+        agent_id: 'codex:delegate',
+        outcome: 'closed',
+        what_changed: 'Attempted delegated finish_work',
+        expected_version: 1,
+      }),
+    ).toThrow(/cannot record handoff evidence/u);
+
+    // Delegate cannot close while the original holder is still active.
+    expect(() =>
+      handleCloseTask(
+        repos,
+        {
+          task_id: 'TASK-STALE-CLOSE',
+          agent_id: 'codex:delegate',
+          expected_version: 1,
+          reason: 'holder still active',
+        },
+        staleAt + 1000,
+      ),
+    ).toThrow(/still active/u);
+
+    // Once the holder is stale/away, the delegate can close the owned task with delegated audit metadata.
+    const closed = handleCloseTask(
+      repos,
+      {
+        task_id: 'TASK-STALE-CLOSE',
+        agent_id: 'codex:delegate',
+        expected_version: 1,
+        outcome: 'closed',
+        reason: 'Holder session ended',
+      },
+      now,
+    );
+
+    expect(closed.task.status).toBe('closed');
+    expect(closed.ownershipEvent.actorAgentId).toBe('codex:delegate');
+    expect(closed.ownershipEvent.transition).toBe('close');
+    expect(closed.ownershipEvent.reason).toBe('Holder session ended');
+
+    const closeEvent = repos.events
+      .listByTask('TASK-STALE-CLOSE')
+      .find((event) => event.tool === 'close_task');
+    expect(closeEvent?.detail).toBe('1 -> 2 (delegated by human owner alex)');
+
+    // Delegate can also close an unowned stale task once the holder is away.
+    const closedUnowned = handleCloseTask(
+      repos,
+      {
+        task_id: 'TASK-UNOWNED-STALE-CLOSE',
+        agent_id: 'codex:delegate',
+        expected_version: 1,
+        outcome: 'closed',
+        reason: 'Unowned stale task cleanup',
+      },
+      now,
+    );
+    expect(closedUnowned.task.status).toBe('closed');
+    const unownedCloseEvent = repos.events
+      .listByTask('TASK-UNOWNED-STALE-CLOSE')
+      .find((event) => event.tool === 'close_task');
+    expect(unownedCloseEvent?.detail).toBe('1 -> 2 (delegated by human owner alex)');
   });
 });
