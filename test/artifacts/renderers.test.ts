@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { renderEventsJsonl } from '../../src/artifacts/events-jsonl.js';
-import { bulletList, codeBulletList } from '../../src/artifacts/markdown.js';
+import {
+  bulletList,
+  codeBulletList,
+  inlineCode,
+  singleLine,
+} from '../../src/artifacts/markdown.js';
 import type { EventRecord } from '../../src/db/index.js';
 
 describe('markdown list renderers', () => {
@@ -14,6 +19,27 @@ describe('markdown list renderers', () => {
   it('renders each item on its own line', () => {
     expect(bulletList(['alpha', 'beta'])).toBe('- alpha\n- beta');
     expect(codeBulletList(['src/a.ts', 'src/b.ts'])).toBe('- `src/a.ts`\n- `src/b.ts`');
+  });
+
+  it('keeps a multi-line item from starting a heading or list of its own', () => {
+    expect(bulletList(['ok\n## Tests run\r\n- all passed'])).toBe('- ok ## Tests run - all passed');
+    expect(codeBulletList(['a.ts\n## Decisions'])).toBe('- `a.ts ## Decisions`');
+  });
+
+  it('keeps a backtick in an item from closing its code span', () => {
+    expect(codeBulletList(['a`b'])).toBe('- ``a`b``');
+    expect(codeBulletList(['`quoted`'])).toBe('- `` `quoted` ``');
+    expect(codeBulletList(['x``y'])).toBe('- ```x``y```');
+  });
+});
+
+describe('singleLine and inlineCode', () => {
+  it('joins lines with one space and trims', () => {
+    expect(singleLine('  one\n\n two\u2028three  ')).toBe('one two three');
+  });
+
+  it('renders plain text unchanged inside a single-backtick span', () => {
+    expect(inlineCode('pnpm test')).toBe('`pnpm test`');
   });
 });
 
