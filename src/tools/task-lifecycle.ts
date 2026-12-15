@@ -33,6 +33,7 @@ interface TransitionRequest {
   leaseExpiresAt: string | null;
   reason: string | null;
   eventToAgentId?: string | null;
+  delegatedByOwner?: string | undefined;
 }
 
 function registeredAgent(repos: Repositories, agentId: string): AgentRecord {
@@ -132,13 +133,21 @@ function executeTransition(repos: Repositories, request: TransitionRequest): Tas
     toStatus: updated.status,
     fromVersion: request.task.version,
     toVersion: updated.version,
-    reason: request.reason,
+    reason:
+      request.reason ??
+      (request.delegatedByOwner === undefined
+        ? null
+        : `Delegated by human owner ${request.delegatedByOwner}`),
   });
+  const versionDetail = `${String(request.task.version)} -> ${String(updated.version)}`;
   repos.events.record({
     taskId: request.task.taskId,
     tool: request.tool,
     status: 'success',
-    detail: `${String(request.task.version)} -> ${String(updated.version)}`,
+    detail:
+      request.delegatedByOwner === undefined
+        ? versionDetail
+        : `${versionDetail} (delegated by human owner ${request.delegatedByOwner})`,
   });
   repos.agents.recordActivity(request.actorAgentId);
   return { task: updated, ownershipEvent };
@@ -252,11 +261,16 @@ export function handleReassignTask(
     if (task.status === 'closed' || task.status === 'complete') {
       throw new Error(`Task ${task.taskId} is ${task.status}; reopen it before reassignment.`);
     }
+    let delegatedByOwner: string | undefined;
     if (task.agentId !== actor.agentId) {
       const unfinishedClaimed = CLAIMED_STATUSES.has(task.status);
       const staleUnowned =
         task.owner === null && unfinishedClaimed && !hasPresentHolder(repos, task, checkNow);
-      const canForce = isHumanSupervisor(actor, task) || staleUnowned;
+      const delegated = isHumanSupervisor(actor, task);
+      const canForce = delegated || staleUnowned;
+      if (delegated && actor.owner !== null) {
+        delegatedByOwner = actor.owner;
+      }
       if (input.force !== true || !canForce) {
         if (task.owner === null && task.status === 'proposed') {
           throw new Error(
@@ -302,26 +316,51 @@ export function handleReassignTask(
       leaseExpiresAt: leaseDeadline(input.lease_seconds, checkNow),
       reason: input.reason,
       eventToAgentId: input.to_agent_id,
+      delegatedByOwner,
     });
   });
   return transact.immediate();
 }
 
-export function handleCloseTask(repos: Repositories, input: CloseTaskInput): TaskLifecycleResult {
-  const actor = registeredAgent(repos, input.agent_id);
-  const task = taskAtVersion(repos, input.task_id, input.expected_version);
-  requireOwner(task, actor);
-  return applyTransition(repos, {
-    task,
-    transition: 'close',
-    tool: 'close_task',
-    actorAgentId: actor.agentId,
-    status: input.outcome ?? 'closed',
-    agentId: task.agentId,
-    assignedAgentId: null,
-    leaseExpiresAt: null,
-    reason: input.reason,
+export function handleCloseTask(
+  repos: Repositories,
+  input: CloseTaskInput,
+  now?: number,
+): TaskLifecycleResult {
+  const transact = repos.db.transaction(() => {
+    const checkNow = now ?? Date.now();
+    const actor = registeredAgent(repos, input.agent_id);
+    const task = taskAtVersion(repos, input.task_id, input.expected_version);
+    let delegatedByOwner: string | undefined;
+    if (task.agentId !== actor.agentId) {
+      const canDelegateClose =
+        actor.owner !== null && (task.owner === null || actor.owner === task.owner);
+      if (!canDelegateClose) {
+        requireOwner(task, actor);
+      }
+      if (hasPresentHolder(repos, task, checkNow)) {
+        throw new Error(
+          `Agent ${actor.agentId} cannot close ${task.taskId} while its current owner (${task.agentId ?? 'unassigned'}) is still active.`,
+        );
+      }
+      if (actor.owner !== null) {
+        delegatedByOwner = actor.owner;
+      }
+    }
+    return executeTransition(repos, {
+      task,
+      transition: 'close',
+      tool: 'close_task',
+      actorAgentId: actor.agentId,
+      status: input.outcome ?? 'closed',
+      agentId: task.agentId,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+      reason: input.reason,
+      delegatedByOwner,
+    });
   });
+  return transact.immediate();
 }
 
 export function handleReopenTask(repos: Repositories, input: ReopenTaskInput): TaskLifecycleResult {
