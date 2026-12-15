@@ -341,6 +341,8 @@ export const migrations: readonly string[] = [
   ALTER TABLE task_updates ADD COLUMN resolved_at TEXT;
   ALTER TABLE task_updates ADD COLUMN reopens INTEGER REFERENCES task_updates(id);
 
+  -- A wording already asked on the task through update_work is reused, and a
+  -- wording repeated in the packet is recorded once, as recordOpenQuestions does.
   INSERT INTO task_updates (project, task_id, kind, content, agent, created_at)
   SELECT r.project, r.task_id, 'question', question.value, t.agent, r.created_at
   FROM reviews r
@@ -350,6 +352,12 @@ export const migrations: readonly string[] = [
   JOIN tasks t ON t.project = r.project AND t.task_id = r.task_id
   JOIN json_each(r.open_questions) question
   WHERE t.status = 'review_ready' AND question.type = 'text'
-  ORDER BY r.id, question.key;
+    AND NOT EXISTS (
+      SELECT 1 FROM task_updates asked
+      WHERE asked.project = r.project AND asked.task_id = r.task_id
+        AND asked.kind = 'question' AND asked.content = question.value
+    )
+  GROUP BY r.id, question.value
+  ORDER BY r.id, MIN(question.key);
   `,
 ];

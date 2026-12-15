@@ -61,6 +61,25 @@ describe('migration 023: resolvable questions', () => {
     expect(repos.taskUpdates.listOpenQuestions('TASK-2')).toEqual([]);
   });
 
+  it('reuses a question already asked and records a repeated wording once', () => {
+    const { filename, legacy } = version22Store();
+    insertTask(legacy, 'TASK-1', 'review_ready');
+    legacy
+      .prepare(
+        `INSERT INTO task_updates (project, task_id, kind, content, agent, created_at)
+         VALUES ('', 'TASK-1', 'question', 'Keep the v1 API?', 'codex', ?)`,
+      )
+      .run(NOW);
+    insertReview(legacy, 'TASK-1', ['Keep the v1 API?', 'Log retries?', 'Log retries?']);
+    legacy.close();
+
+    const repos = createRepositories(openDatabase(filename));
+
+    expect(
+      repos.taskUpdates.listOpenQuestions('TASK-1').map((question) => question.content),
+    ).toEqual(['Keep the v1 API?', 'Log retries?']);
+  });
+
   it('leaves existing updates unlinked and unresolved', () => {
     const { filename, legacy } = version22Store();
     insertTask(legacy, 'TASK-1', 'active');
