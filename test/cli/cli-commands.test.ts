@@ -63,6 +63,31 @@ describe('buildAdoption', () => {
       reviewReady: false,
     });
   });
+
+  it('does not count a failed call as adoption', () => {
+    // Failure events exist now — a refused call leaves a trace like any other.
+    // Adoption means the stage happened, not that it was attempted and refused.
+    const repos = createRepositories(openDatabase(':memory:'));
+    repos.events.record({
+      taskId: 'TASK-1',
+      tool: 'claim_work',
+      status: 'error',
+      detail: 'the claim was refused',
+    });
+    repos.events.record({ taskId: 'TASK-1', tool: 'update_task', status: 'success', detail: null });
+    handleClaimWork(repos, { task_id: 'TASK-2', title: 'B' });
+
+    const adoption = buildAdoption(repos.events.list());
+    const one = adoption.find((a) => a.taskId === 'TASK-1');
+    const two = adoption.find((a) => a.taskId === 'TASK-2');
+    expect(one).toEqual({
+      taskId: 'TASK-1',
+      startWork: false,
+      finishWork: false,
+      reviewReady: false,
+    });
+    expect(two?.startWork).toBe(true);
+  });
 });
 
 describe('CLI read/export commands', () => {

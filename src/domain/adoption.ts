@@ -11,11 +11,14 @@ export interface TaskAdoption {
 /**
  * Summarize tool adoption per task from the event log. This makes skipped tools
  * visible even on clients where the workflow cannot be enforced.
+ *
+ * Only successful calls count: a failed call records an event too, and adoption
+ * means the stage happened — not that it was attempted and refused.
  */
 export function buildAdoption(events: readonly EventRecord[]): TaskAdoption[] {
   const byTask = new Map<string, Set<ToolName>>();
   for (const event of events) {
-    if (event.taskId === null) {
+    if (event.taskId === null || event.status !== 'success') {
       continue;
     }
     const tools = byTask.get(event.taskId) ?? new Set<ToolName>();
