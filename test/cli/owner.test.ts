@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   registerOwnerCommand,
+  runOwnerClose,
   runOwnerList,
   runOwnerRegister,
   runOwnerUnregister,
@@ -36,13 +37,18 @@ afterEach(() => {
 });
 
 describe('concord owner', () => {
-  it('registers the owner subcommands (register, unregister, list)', () => {
+  it('registers the owner subcommands (register, unregister, list, close)', () => {
     const program = new Command();
     registerOwnerCommand(program);
 
     const ownerCmd = program.commands.find((cmd) => cmd.name() === 'owner');
     expect(ownerCmd).toBeDefined();
-    expect(ownerCmd?.commands.map((cmd) => cmd.name())).toEqual(['register', 'unregister', 'list']);
+    expect(ownerCmd?.commands.map((cmd) => cmd.name())).toEqual([
+      'register',
+      'unregister',
+      'list',
+      'close',
+    ]);
   });
 
   it('links, lists, and unregisters a human-owner delegate without bumping presence timestamps', () => {
@@ -145,6 +151,43 @@ describe('concord owner', () => {
     expect(reassigned.task.status).toBe('assigned');
     expect(reassigned.task.assignedAgentId).toBe('codex:helper');
     expect(reassigned.ownershipEvent.actorAgentId).toBe('codex:helper');
-    expect(reassigned.ownershipEvent.reason).toBe('Recover stale claim');
+    expect(reassigned.ownershipEvent.reason).toBe(
+      'Recover stale claim (delegated by human owner alex)',
+    );
+  });
+
+  it('closes a stale owned task through concord owner close', () => {
+    const dir = repoDir();
+    const staleIso = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+    const ctx = openContext(dir);
+    handleRegisterAgent(ctx.repos, {
+      agent_id: 'claude-code:dead',
+      kind: 'claude-code',
+      owner: 'alex',
+    });
+    handleClaimWork(ctx.repos, {
+      task_id: 'TASK-CLOSE-CLI',
+      title: 'Owned stale task to close',
+      owner: 'alex',
+      agent_id: 'claude-code:dead',
+    });
+    ctx.repos.agents.upsert(
+      { agentId: 'claude-code:dead', kind: 'claude-code', owner: 'alex' },
+      staleIso,
+    );
+    handleRegisterAgent(ctx.repos, { agent_id: 'codex:helper', kind: 'codex' });
+    ctx.repos.db.close();
+
+    runOwnerRegister(dir, 'codex:helper', 'alex');
+    const output = runOwnerClose(dir, 'TASK-CLOSE-CLI', 'codex:helper', 1, 'Session crashed');
+    expect(output).toBe('Closed TASK-CLOSE-CLI at version 2 via delegate codex:helper.');
+
+    const after = openContext(dir);
+    const task = after.repos.tasks.get('TASK-CLOSE-CLI');
+    const events = after.repos.ownershipEvents.listByTask('TASK-CLOSE-CLI');
+    after.repos.db.close();
+
+    expect(task?.status).toBe('closed');
+    expect(events.at(-1)?.reason).toBe('Session crashed (delegated by human owner alex)');
   });
 });

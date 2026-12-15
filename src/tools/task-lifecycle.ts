@@ -94,6 +94,17 @@ function leaseDeadline(leaseSeconds: number | undefined, now: number): string | 
   return leaseSeconds === undefined ? null : new Date(now + leaseSeconds * 1000).toISOString();
 }
 
+function formatOwnershipReason(
+  reason: string | null,
+  delegatedByOwner: string | undefined,
+): string | null {
+  if (delegatedByOwner === undefined) {
+    return reason;
+  }
+  const tag = `(delegated by human owner ${delegatedByOwner})`;
+  return reason === null || reason.length === 0 ? tag : `${reason} ${tag}`;
+}
+
 function executeTransition(repos: Repositories, request: TransitionRequest): TaskLifecycleResult {
   const updated = repos.tasks.transition({
     taskId: request.task.taskId,
@@ -133,11 +144,7 @@ function executeTransition(repos: Repositories, request: TransitionRequest): Tas
     toStatus: updated.status,
     fromVersion: request.task.version,
     toVersion: updated.version,
-    reason:
-      request.reason ??
-      (request.delegatedByOwner === undefined
-        ? null
-        : `Delegated by human owner ${request.delegatedByOwner}`),
+    reason: formatOwnershipReason(request.reason, request.delegatedByOwner),
   });
   const versionDetail = `${String(request.task.version)} -> ${String(updated.version)}`;
   repos.events.record({
@@ -322,7 +329,29 @@ export function handleReassignTask(
   return transact.immediate();
 }
 
-export function handleCloseTask(
+export function handleCloseTask(repos: Repositories, input: CloseTaskInput): TaskLifecycleResult {
+  const actor = registeredAgent(repos, input.agent_id);
+  const task = taskAtVersion(repos, input.task_id, input.expected_version);
+  requireOwner(task, actor);
+  return applyTransition(repos, {
+    task,
+    transition: 'close',
+    tool: 'close_task',
+    actorAgentId: actor.agentId,
+    status: input.outcome ?? 'closed',
+    agentId: task.agentId,
+    assignedAgentId: null,
+    leaseExpiresAt: null,
+    reason: input.reason,
+  });
+}
+
+/**
+ * Admin recovery path: let a registered human-owner delegate close a stale
+ * claimed task whose current holder is no longer present. Keeps ordinary
+ * `finish_work` (`handleCloseTask`) strictly holder-only.
+ */
+export function handleCloseStaleTask(
   repos: Repositories,
   input: CloseTaskInput,
   now?: number,
@@ -331,6 +360,11 @@ export function handleCloseTask(
     const checkNow = now ?? Date.now();
     const actor = registeredAgent(repos, input.agent_id);
     const task = taskAtVersion(repos, input.task_id, input.expected_version);
+    if (!CLAIMED_STATUSES.has(task.status)) {
+      throw new Error(
+        `Task ${task.taskId} is ${task.status}; only unfinished claimed work can be closed via stale recovery.`,
+      );
+    }
     let delegatedByOwner: string | undefined;
     if (task.agentId !== actor.agentId) {
       const canDelegateClose =
@@ -352,7 +386,7 @@ export function handleCloseTask(
       transition: 'close',
       tool: 'close_task',
       actorAgentId: actor.agentId,
-      status: input.outcome ?? 'closed',
+      status: 'closed',
       agentId: task.agentId,
       assignedAgentId: null,
       leaseExpiresAt: null,

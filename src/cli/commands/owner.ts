@@ -1,6 +1,15 @@
 import type { Command } from '@commander-js/extra-typings';
 
+import { handleCloseStaleTask } from '../../tools/task-lifecycle.js';
 import { openContext } from '../context.js';
+
+function parseExpectedVersion(raw: string): number {
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed <= 0 || String(parsed) !== raw.trim()) {
+    throw new Error(`Expected version must be a positive integer, got ${raw}.`);
+  }
+  return parsed;
+}
 
 /** Link a registered agent in `.concord/concord.db` to a workspace human owner. */
 export function runOwnerRegister(cwd: string, agentId: string, ownerName: string): string {
@@ -15,23 +24,26 @@ export function runOwnerRegister(cwd: string, agentId: string, ownerName: string
 
   const context = openContext(cwd);
   try {
-    const existing = context.repos.agents.get(normalizedAgentId);
-    if (existing === undefined) {
-      throw new Error(
-        `Agent ${normalizedAgentId} is not registered in this workspace. Register the agent first before assigning a human owner.`,
-      );
-    }
-    if (existing.owner !== null && existing.owner !== normalizedOwner) {
-      throw new Error(
-        `Agent ${normalizedAgentId} is already registered to human owner ${existing.owner}.`,
-      );
-    }
-    if (existing.owner === normalizedOwner) {
-      return `Agent ${normalizedAgentId} is already registered as a delegate for human owner ${normalizedOwner}.`;
-    }
+    const transact = context.repos.db.transaction(() => {
+      const existing = context.repos.agents.get(normalizedAgentId);
+      if (existing === undefined) {
+        throw new Error(
+          `Agent ${normalizedAgentId} is not registered in this workspace. Register the agent first before assigning a human owner.`,
+        );
+      }
+      if (existing.owner !== null && existing.owner !== normalizedOwner) {
+        throw new Error(
+          `Agent ${normalizedAgentId} is already registered to human owner ${existing.owner}.`,
+        );
+      }
+      if (existing.owner === normalizedOwner) {
+        return `Agent ${normalizedAgentId} is already registered as a delegate for human owner ${normalizedOwner}.`;
+      }
 
-    context.repos.agents.setOwner(normalizedAgentId, normalizedOwner);
-    return `Registered ${normalizedAgentId} as a delegate for human owner ${normalizedOwner}.`;
+      context.repos.agents.setOwner(normalizedAgentId, normalizedOwner);
+      return `Registered ${normalizedAgentId} as a delegate for human owner ${normalizedOwner}.`;
+    });
+    return transact.immediate();
   } finally {
     context.repos.db.close();
   }
@@ -46,16 +58,19 @@ export function runOwnerUnregister(cwd: string, agentId: string): string {
 
   const context = openContext(cwd);
   try {
-    const existing = context.repos.agents.get(normalizedAgentId);
-    if (existing === undefined) {
-      throw new Error(`Agent ${normalizedAgentId} is not registered in this workspace.`);
-    }
-    if (existing.owner === null) {
-      return `Agent ${normalizedAgentId} has no human owner registered.`;
-    }
-    const previousOwner = existing.owner;
-    context.repos.agents.setOwner(normalizedAgentId, null);
-    return `Unregistered ${normalizedAgentId} from human owner ${previousOwner}.`;
+    const transact = context.repos.db.transaction(() => {
+      const existing = context.repos.agents.get(normalizedAgentId);
+      if (existing === undefined) {
+        throw new Error(`Agent ${normalizedAgentId} is not registered in this workspace.`);
+      }
+      if (existing.owner === null) {
+        return `Agent ${normalizedAgentId} has no human owner registered.`;
+      }
+      const previousOwner = existing.owner;
+      context.repos.agents.setOwner(normalizedAgentId, null);
+      return `Unregistered ${normalizedAgentId} from human owner ${previousOwner}.`;
+    });
+    return transact.immediate();
   } finally {
     context.repos.db.close();
   }
@@ -73,6 +88,34 @@ export function runOwnerList(cwd: string): string {
       return 'No human-owner delegates registered.';
     }
     return delegates.join('\n');
+  } finally {
+    context.repos.db.close();
+  }
+}
+
+/** Close a stale claimed task as a registered human-owner delegate. */
+export function runOwnerClose(
+  cwd: string,
+  taskId: string,
+  agentId: string,
+  expectedVersion: number,
+  reason: string,
+): string {
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length === 0) {
+    throw new Error('Reason must be non-empty.');
+  }
+
+  const context = openContext(cwd);
+  try {
+    const result = handleCloseStaleTask(context.repos, {
+      task_id: taskId,
+      agent_id: agentId,
+      expected_version: expectedVersion,
+      reason: normalizedReason,
+      outcome: 'closed',
+    });
+    return `Closed ${result.task.taskId} at version ${String(result.task.version)} via delegate ${agentId}.`;
   } finally {
     context.repos.db.close();
   }
@@ -105,6 +148,28 @@ export function registerOwnerCommand(program: Command): void {
     .description('List registered human-owner delegates')
     .action(() => {
       const output = runOwnerList(process.cwd());
+      process.stdout.write(`${output}\n`);
+    });
+
+  owner
+    .command('close')
+    .description('Close a stale claimed task as a registered human-owner delegate')
+    .argument('<task-id>', 'Task id to close')
+    .requiredOption('--agent <agent-id>', 'Registered delegate agent id')
+    .requiredOption('--expected-version <version>', 'Expected task version', parseExpectedVersion)
+    .option(
+      '--reason <text>',
+      'Reason for closing the stale task',
+      'Closed stale claim via owner delegate',
+    )
+    .action((taskId, options) => {
+      const output = runOwnerClose(
+        process.cwd(),
+        taskId,
+        options.agent,
+        options.expectedVersion,
+        options.reason,
+      );
       process.stdout.write(`${output}\n`);
     });
 }
