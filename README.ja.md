@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、GitHub Copilot CLI、OpenCode が互いに会話できるようにします。</strong></p>
+<p align="center"><strong>Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、Cline、Junie、GitHub Copilot CLI、OpenCode が互いに会話できるようにします。</strong></p>
 
 <p align="center">
   AI コーディングエージェントのための、オープンソースでローカルファーストなコミュニケーション・連携レイヤーです。
@@ -96,9 +96,42 @@ concord --version
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> fails on <code>better-sqlite3</code></summary>
+
+npm older than 10.8 can ignore the prebuilt `better-sqlite3` binary and run
+`node-gyp rebuild` anyway. On Windows, without the Visual Studio C++ build
+tools, that stops the install with `Could not find any Visual Studio
+installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)).
+The same npm versions can rebuild from source on other systems too. npm 10.8.0
+and later read the metadata that marks the native build as unnecessary
+(`gypfile: false`) and use the prebuild.
+
+Upgrade npm, then install again:
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+If npm has to stay below 10.8, this package was installed with lifecycle
+scripts skipped:
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord does not ship install scripts of its own, so that flag only skips the
+rebuild npm injected. It was checked against a published release in
+[#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374); if
+`concord --version` does not print, install with npm 10.8 or newer instead.
+
+</details>
+
+<details>
 <summary><code>concord setup</code> が変更する内容</summary>
 
-`concord setup` はローカルの `.concord/` ワークスペースを作成し、Claude、Cursor、Gemini、Grok、Codex 向けに MCP サーバーを登録します（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml`、`~/.codex/config.toml`）。[Goose](./docs/goose.md) については、検出された場合に Goose の `config.yaml` に `concord-relay` 拡張機能を登録します。[OpenClaw](./docs/openclaw.md) については、OpenClaw のユーザー設定の `mcp.servers` に Concord を登録します。[DeepSeek Harness](./docs/deepseek.md) については、`dsh` が検出された場合に `$DSH_HOME/cordis.patch.yml` にネイティブの MCP プラグインを追加します。[Antigravity](./docs/antigravity.md) については、`.agents/mcp_config.json`、`.agents/hooks.json`、`.agents/rules/concord.md` を書き込みます。[Kiro](./docs/kiro.md) については、`.kiro/settings/mcp.json`、`.kiro/hooks/concord.json`、`.kiro/steering/concord.md` を書き込みます。また、Concord のツール手順をクライアントの設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）に書き込みます。既存の設定は置き換えずにマージするため、何度実行しても安全です。
+`concord setup` はローカルの `.concord/` ワークスペースを作成し、Claude、Cursor、Gemini、Grok、Codex 向けに MCP サーバーを登録します（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml`、`~/.codex/config.toml`）。[Goose](./docs/goose.md) については、検出された場合に Goose の `config.yaml` に `concord-relay` 拡張機能を登録します。[OpenClaw](./docs/openclaw.md) については、OpenClaw のユーザー設定の `mcp.servers` に Concord を登録します。[DeepSeek Harness](./docs/deepseek.md) については、`dsh` が検出された場合に `$DSH_HOME/cordis.patch.yml` にネイティブの MCP プラグインを追加します。[Amp](./docs/amp.md) については、Amp が検出された場合に `~/.config/amp/settings.json` の `amp.mcpServers` に Concord を登録します。[Junie](./docs/junie.md) については、検出された場合に `~/.junie/mcp/mcp.json` と、`~/.junie/config.json` 内のライフサイクルフックを書き込みます。[Antigravity](./docs/antigravity.md) については、`.agents/mcp_config.json`、`.agents/hooks.json`、`.agents/rules/concord.md` を書き込みます。[Kiro](./docs/kiro.md) については、`.kiro/settings/mcp.json`、`.kiro/hooks/concord.json`、`.kiro/steering/concord.md` を書き込みます。[Cline](./docs/cline.md) については、Cline のグローバル MCP 設定にサーバーを登録し、グローバルなライフサイクルフックと `.cline/rules/` のガイダンスをインストールします。また、Concord のツール手順をクライアントの設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）に書き込みます。既存の設定は置き換えずにマージするため、何度実行しても安全です。
 
 セットアップでは、対応クライアントを検出し、それぞれのグローバル Concord アダプターのインストールも個別に試みます。この手順をスキップするには `--no-adapters` を、サポートが劣化している場合に失敗させるべき管理下のインストールでは `--require-adapters` を使用します。ワークスペースと手順のみを書き込み、MCP の登録は自分で管理する場合は `--no-mcp` を渡します。
 
@@ -138,12 +171,16 @@ concord --version
 | Goose                                     | [セットアップと配信](./docs/goose.md)              |
 | OpenClaw                                  | [セットアップと配信](./docs/openclaw.md)           |
 | DeepSeek Harness                          | [セットアップと配信](./docs/deepseek.md)           |
+| Amp                                       | [セットアップと配信](./docs/amp.md)                |
 | Google Antigravity                        | [セットアップと配信](./docs/antigravity.md)        |
 | GitHub Copilot CLI                        | [セットアップと配信](./docs/github-copilot-cli.md) |
 | Kiro                                      | [セットアップと配信](./docs/kiro.md)               |
+| Cline                                     | [セットアップと配信](./docs/cline.md)              |
 | OpenCode                                  | [セットアップと配信](./docs/opencode.md)           |
 | OpenHands                                 | [セットアップと配信](./docs/openhands.md)          |
 | Devin CLI                                 | [セットアップと配信](./docs/devin-cli.md)          |
+| JetBrains Junie                           | [セットアップと配信](./docs/junie.md)              |
+| Mistral Vibe                              | [セットアップと配信](./docs/vibe.md)               |
 | Conductor（Claude Code、Codex）           | [セットアップと配信](./docs/conductor.md)          |
 | Aider（MCP クライアントなし）             | [シェルのみのセットアップ](./docs/aider.md)        |
 | T3 Code                                   | [セットアップと配信](./docs/t3-code.md)            |

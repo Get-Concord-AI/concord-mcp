@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>讓 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、GitHub Copilot CLI 和 OpenCode 彼此對話。</strong></p>
+<p align="center"><strong>讓 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、Cline、Junie、GitHub Copilot CLI 和 OpenCode 彼此對話。</strong></p>
 
 <p align="center">
   專為 AI 程式開發 Agent 打造的開源、本機優先的通訊與協調層。
@@ -96,9 +96,42 @@ concord --version
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> fails on <code>better-sqlite3</code></summary>
+
+npm older than 10.8 can ignore the prebuilt `better-sqlite3` binary and run
+`node-gyp rebuild` anyway. On Windows, without the Visual Studio C++ build
+tools, that stops the install with `Could not find any Visual Studio
+installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)).
+The same npm versions can rebuild from source on other systems too. npm 10.8.0
+and later read the metadata that marks the native build as unnecessary
+(`gypfile: false`) and use the prebuild.
+
+Upgrade npm, then install again:
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+If npm has to stay below 10.8, this package was installed with lifecycle
+scripts skipped:
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord does not ship install scripts of its own, so that flag only skips the
+rebuild npm injected. It was checked against a published release in
+[#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374); if
+`concord --version` does not print, install with npm 10.8 or newer instead.
+
+</details>
+
+<details>
 <summary><code>concord setup</code> 會變更什麼</summary>
 
-`concord setup` 會建立本機 `.concord/` 工作區，並為 Claude、Cursor、Gemini、Grok 和 Codex 註冊 MCP 伺服器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。對於 [Goose](./docs/goose.md)，偵測到後會在 Goose 的 `config.yaml` 中註冊 `concord-relay` 擴充功能。對於 [OpenClaw](./docs/openclaw.md)，它會在 OpenClaw 使用者設定的 `mcp.servers` 中註冊 Concord。對於 [DeepSeek Harness](./docs/deepseek.md)，偵測到 `dsh` 時它會向 `$DSH_HOME/cordis.patch.yml` 加入一個原生 MCP 外掛。對於 [Antigravity](./docs/antigravity.md)，它會寫入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。對於 [Kiro](./docs/kiro.md)，它會寫入 `.kiro/settings/mcp.json`、`.kiro/hooks/concord.json` 和 `.kiro/steering/concord.md`。它也會把 Concord 的工具說明寫入你的用戶端設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它會合併到現有設定中而不是取代，可以安全地重複執行。
+`concord setup` 會建立本機 `.concord/` 工作區，並為 Claude、Cursor、Gemini、Grok 和 Codex 註冊 MCP 伺服器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。對於 [Goose](./docs/goose.md)，偵測到後會在 Goose 的 `config.yaml` 中註冊 `concord-relay` 擴充功能。對於 [OpenClaw](./docs/openclaw.md)，它會在 OpenClaw 使用者設定的 `mcp.servers` 中註冊 Concord。對於 [DeepSeek Harness](./docs/deepseek.md)，偵測到 `dsh` 時它會向 `$DSH_HOME/cordis.patch.yml` 加入一個原生 MCP 外掛。對於 [Amp](./docs/amp.md)，偵測到 Amp 時它會在 `~/.config/amp/settings.json` 的 `amp.mcpServers` 中註冊 Concord。對於 [Junie](./docs/junie.md)，偵測到後會寫入 `~/.junie/mcp/mcp.json`，並在 `~/.junie/config.json` 中寫入生命週期 hook。對於 [Antigravity](./docs/antigravity.md)，它會寫入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。對於 [Kiro](./docs/kiro.md)，它會寫入 `.kiro/settings/mcp.json`、`.kiro/hooks/concord.json` 和 `.kiro/steering/concord.md`。對於 [Cline](./docs/cline.md)，它會在 Cline 的全域 MCP 設定中註冊伺服器，並安裝全域生命週期 hook 以及 `.cline/rules/` 中的使用指引。它也會把 Concord 的工具說明寫入你的用戶端設定（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它會合併到現有設定中而不是取代，可以安全地重複執行。
 
 setup 也會偵測受支援的用戶端，並分別嘗試安裝它們的全域 Concord 配接器。使用 `--no-adapters` 可略過這一步；在支援降級時應該失敗的受管安裝中，請使用 `--require-adapters`。傳入 `--no-mcp` 則只寫入工作區和說明，由你自行管理 MCP 註冊。
 
@@ -138,12 +171,16 @@ setup 也會偵測受支援的用戶端，並分別嘗試安裝它們的全域 C
 | Goose                             | [設定與傳遞](./docs/goose.md)              |
 | OpenClaw                          | [設定與傳遞](./docs/openclaw.md)           |
 | DeepSeek Harness                  | [設定與傳遞](./docs/deepseek.md)           |
+| Amp                               | [設定與傳遞](./docs/amp.md)                |
 | Google Antigravity                | [設定與傳遞](./docs/antigravity.md)        |
 | GitHub Copilot CLI                | [設定與傳遞](./docs/github-copilot-cli.md) |
 | Kiro                              | [設定與傳遞](./docs/kiro.md)               |
+| Cline                             | [設定與傳遞](./docs/cline.md)              |
 | OpenCode                          | [設定與傳遞](./docs/opencode.md)           |
 | OpenHands                         | [設定與傳遞](./docs/openhands.md)          |
 | Devin CLI                         | [設定與傳遞](./docs/devin-cli.md)          |
+| JetBrains Junie                   | [設定與傳遞](./docs/junie.md)              |
+| Mistral Vibe                      | [設定與傳遞](./docs/vibe.md)               |
 | Conductor（Claude Code、Codex）   | [設定與傳遞](./docs/conductor.md)          |
 | Aider（無 MCP 用戶端）            | [僅 Shell 設定](./docs/aider.md)           |
 | T3 Code                           | [設定與傳遞](./docs/t3-code.md)            |

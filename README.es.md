@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Haz que Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, GitHub Copilot CLI y OpenCode hablen entre sí.</strong></p>
+<p align="center"><strong>Haz que Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, Cline, Junie, GitHub Copilot CLI y OpenCode hablen entre sí.</strong></p>
 
 <p align="center">
   La capa de comunicación y coordinación de código abierto y local-first para agentes de programación con IA.
@@ -96,9 +96,42 @@ Un gestor de versiones de Node como [nvm](https://github.com/nvm-sh/nvm) tambié
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> fails on <code>better-sqlite3</code></summary>
+
+npm older than 10.8 can ignore the prebuilt `better-sqlite3` binary and run
+`node-gyp rebuild` anyway. On Windows, without the Visual Studio C++ build
+tools, that stops the install with `Could not find any Visual Studio
+installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)).
+The same npm versions can rebuild from source on other systems too. npm 10.8.0
+and later read the metadata that marks the native build as unnecessary
+(`gypfile: false`) and use the prebuild.
+
+Upgrade npm, then install again:
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+If npm has to stay below 10.8, this package was installed with lifecycle
+scripts skipped:
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord does not ship install scripts of its own, so that flag only skips the
+rebuild npm injected. It was checked against a published release in
+[#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374); if
+`concord --version` does not print, install with npm 10.8 or newer instead.
+
+</details>
+
+<details>
 <summary>Qué cambia <code>concord setup</code></summary>
 
-`concord setup` crea el espacio de trabajo local `.concord/` y registra el servidor MCP para Claude, Cursor, Gemini, Grok y Codex (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml` y `~/.codex/config.toml`). Para [Goose](./docs/goose.md), registra la extensión `concord-relay` en el `config.yaml` de Goose cuando lo detecta. Para [OpenClaw](./docs/openclaw.md), registra Concord bajo `mcp.servers` en la configuración de usuario de OpenClaw. Para [DeepSeek Harness](./docs/deepseek.md), añade un complemento MCP nativo a `$DSH_HOME/cordis.patch.yml` cuando se detecta `dsh`. Para [Antigravity](./docs/antigravity.md), escribe `.agents/mcp_config.json`, `.agents/hooks.json` y `.agents/rules/concord.md`. Para [Kiro](./docs/kiro.md), escribe `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json` y `.kiro/steering/concord.md`. También escribe las instrucciones de las herramientas de Concord en las configuraciones de tus clientes (`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`). Combina los cambios con la configuración existente en lugar de reemplazarla, y es seguro volver a ejecutarlo.
+`concord setup` crea el espacio de trabajo local `.concord/` y registra el servidor MCP para Claude, Cursor, Gemini, Grok y Codex (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml` y `~/.codex/config.toml`). Para [Goose](./docs/goose.md), registra la extensión `concord-relay` en el `config.yaml` de Goose cuando lo detecta. Para [OpenClaw](./docs/openclaw.md), registra Concord bajo `mcp.servers` en la configuración de usuario de OpenClaw. Para [DeepSeek Harness](./docs/deepseek.md), añade un complemento MCP nativo a `$DSH_HOME/cordis.patch.yml` cuando se detecta `dsh`. Para [Amp](./docs/amp.md), registra Concord bajo `amp.mcpServers` en `~/.config/amp/settings.json` cuando se detecta Amp. Para [Junie](./docs/junie.md), escribe `~/.junie/mcp/mcp.json` y hooks de ciclo de vida en `~/.junie/config.json` cuando lo detecta. Para [Antigravity](./docs/antigravity.md), escribe `.agents/mcp_config.json`, `.agents/hooks.json` y `.agents/rules/concord.md`. Para [Kiro](./docs/kiro.md), escribe `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json` y `.kiro/steering/concord.md`. Para [Cline](./docs/cline.md), registra el servidor en la configuración MCP global de Cline e instala hooks globales de ciclo de vida, además de instrucciones en `.cline/rules/`. También escribe las instrucciones de las herramientas de Concord en las configuraciones de tus clientes (`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`). Combina los cambios con la configuración existente en lugar de reemplazarla, y es seguro volver a ejecutarlo.
 
 `concord setup` también detecta los clientes compatibles e intenta instalar sus adaptadores globales de Concord de forma independiente. Usa `--no-adapters` para omitir ese paso o `--require-adapters` en instalaciones gestionadas que deban fallar si la compatibilidad queda degradada. Pasa `--no-mcp` para escribir solo el espacio de trabajo y las instrucciones, y gestionar tú mismo el registro de MCP.
 
@@ -138,12 +171,16 @@ Los comandos de la CLI y los hooks respaldados por la nube no abren el almacén 
 | Goose                                                    | [Configuración y entrega](./docs/goose.md)              |
 | OpenClaw                                                 | [Configuración y entrega](./docs/openclaw.md)           |
 | DeepSeek Harness                                         | [Configuración y entrega](./docs/deepseek.md)           |
+| Amp                                                      | [Configuración y entrega](./docs/amp.md)                |
 | Google Antigravity                                       | [Configuración y entrega](./docs/antigravity.md)        |
 | GitHub Copilot CLI                                       | [Configuración y entrega](./docs/github-copilot-cli.md) |
 | Kiro                                                     | [Configuración y entrega](./docs/kiro.md)               |
+| Cline                                                    | [Configuración y entrega](./docs/cline.md)              |
 | OpenCode                                                 | [Configuración y entrega](./docs/opencode.md)           |
 | OpenHands                                                | [Configuración y entrega](./docs/openhands.md)          |
 | Devin CLI                                                | [Configuración y entrega](./docs/devin-cli.md)          |
+| JetBrains Junie                                          | [Configuración y entrega](./docs/junie.md)              |
+| Mistral Vibe                                             | [Configuración y entrega](./docs/vibe.md)               |
 | Conductor (Claude Code, Codex)                           | [Configuración y entrega](./docs/conductor.md)          |
 | Aider (sin cliente MCP)                                  | [Configuración solo con shell](./docs/aider.md)         |
 | T3 Code                                                  | [Configuración y entrega](./docs/t3-code.md)            |
