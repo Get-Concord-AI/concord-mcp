@@ -11,6 +11,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 
 import { readUserConfig, writeUserConfig } from '../../src/config/user-config.js';
@@ -18,6 +20,7 @@ import { createRepositories, openDatabase, openRepositories } from '../../src/db
 import { registerPullEndpoint, workspaceExists } from '../../src/cli/commands/inbox.js';
 import { watchedDirectory } from '../../src/cli/commands/watch.js';
 import { openContext } from '../../src/cli/context.js';
+import { createServer } from '../../src/server.js';
 import { handleSendAgentMessage } from '../../src/tools/agent-messages.js';
 import { WorkspaceManager } from '../../src/workspaces/manager.js';
 import {
@@ -209,6 +212,58 @@ describe('nested repository stores', () => {
 });
 
 describe('messages across projects', () => {
+  it('rejects a replay of a prompt from a different project with the same task id', async () => {
+    const db = openDatabase(':memory:');
+    const first = createRepositories(db, 'github.com/org/a');
+    const second = createRepositories(db, 'github.com/org/b');
+    registerPullEndpoint(first, 'codex:a', 'codex');
+    registerPullEndpoint(first, 'codex:b', 'codex');
+    first.tasks.create({ ...task, title: 'Task in A' });
+    second.tasks.create({ ...task, title: 'Task in B' });
+
+    const connect = async (repos: ReturnType<typeof createRepositories>) => {
+      const server = createServer(repos);
+      const client = new Client({ name: 'project-test', version: '1.0.0' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+      return { client, server };
+    };
+    const [a, b] = await Promise.all([connect(first), connect(second)]);
+    const prompt = {
+      name: 'update_work',
+      arguments: {
+        operation: 'prompt',
+        agent_id: 'codex:a',
+        to_agent_id: 'codex:b',
+        task_id: 'TASK-1',
+        content: 'Please check the result.',
+        idempotency_key: 'check-result',
+      },
+    };
+
+    try {
+      const sent = await a.client.callTool(prompt);
+      expect(sent.isError).not.toBe(true);
+
+      const replay = await a.client.callTool(prompt);
+      expect(replay.structuredContent).toMatchObject({ idempotent_replay: true });
+      expect(first.agentMessages.listByTask('TASK-1')).toHaveLength(1);
+
+      const fromSecondProject = await b.client.callTool(prompt);
+      expect(fromSecondProject.isError).toBe(true);
+      expect(JSON.stringify(fromSecondProject.content)).toContain(
+        'idempotency_key was already used for a different message',
+      );
+      expect(second.agentMessages.listByTask('TASK-1')).toEqual([]);
+    } finally {
+      for (const { client, server } of [a, b]) {
+        await client.close();
+        await server.close();
+      }
+      db.close();
+    }
+  });
+
   it("keep a reply on the prompt's task, not the replier's task of the same id", () => {
     const db = openDatabase(':memory:');
     const first = createRepositories(db, 'github.com/org/a');
