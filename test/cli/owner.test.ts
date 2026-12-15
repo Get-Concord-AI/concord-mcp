@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -185,9 +185,13 @@ describe('concord owner', () => {
     const after = openContext(dir);
     const task = after.repos.tasks.get('TASK-CLOSE-CLI');
     const events = after.repos.ownershipEvents.listByTask('TASK-CLOSE-CLI');
+    const concordPath = after.concordPath;
     after.repos.db.close();
 
     expect(task?.status).toBe('closed');
     expect(events.at(-1)?.reason).toBe('Session crashed (delegated by human owner alex)');
+    const workStatePath = join(concordPath, 'WORK_STATE.json');
+    expect(existsSync(workStatePath)).toBe(true);
+    expect(readFileSync(workStatePath, 'utf8')).toContain('"status": "closed"');
   });
 });

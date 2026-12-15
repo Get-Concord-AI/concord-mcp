@@ -1,5 +1,6 @@
 import type { Command } from '@commander-js/extra-typings';
 
+import { writeArtifacts } from '../../artifacts/index.js';
 import { handleCloseStaleTask } from '../../tools/task-lifecycle.js';
 import { openContext } from '../context.js';
 
@@ -115,6 +116,7 @@ export function runOwnerClose(
       reason: normalizedReason,
       outcome: 'closed',
     });
+    writeArtifacts(context.concordPath, context.repos);
     return `Closed ${result.task.taskId} at version ${String(result.task.version)} via delegate ${agentId}.`;
   } finally {
     context.repos.db.close();
