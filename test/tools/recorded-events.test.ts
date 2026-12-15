@@ -48,6 +48,7 @@ function brokenEvents(): EventRepository {
     record: () => {
       throw new Error('SQLITE_BUSY: database is locked');
     },
+    listRecent: (limit: number) => events.listRecent(limit),
     list: () => events.list(),
     listByTask: (taskId: string) => events.listByTask(taskId),
   };
@@ -470,13 +471,13 @@ describe('failed calls through the MCP server', () => {
       expect(result.isError).toBe(true);
 
       // The caller still sees the real failure, not a recording artifact.
-      expect(JSON.stringify(result)).toContain('is not claimed');
+      expect(JSON.stringify(result)).toContain('does not exist in this workspace');
 
       const failures = repos.events.list().filter((event) => event.status === 'error');
       expect(failures).toHaveLength(1);
       expect(failures[0]?.tool).toBe('update_work');
       expect(failures[0]?.taskId).toBe('TASK-nope');
-      expect(failures[0]?.detail).toContain('is not claimed');
+      expect(failures[0]?.detail).toContain('does not exist in this workspace');
     } finally {
       await close(harness);
     }
