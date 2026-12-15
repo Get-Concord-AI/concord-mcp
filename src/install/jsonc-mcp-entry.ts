@@ -15,21 +15,24 @@ import { AGENT_KIND_ENV, CONCORD_SERVER_COMMAND, CONCORD_SERVER_KEY } from './mc
  * the user's comments, formatting, key order and other servers survive.
  *
  * `serversKey` is the top-level property that holds the client's servers
- * (`mcpServers` for Devin, `amp.mcpServers` for Amp). `kind` is pinned in the
- * entry's environment so a client started from another harness's shell does
- * not adopt that harness's inherited session id as its own.
+ * (`mcpServers` for Devin, `amp.mcpServers` for Amp, `mcp` for Crush). `kind`
+ * is pinned in the entry's environment so a client started from another
+ * harness's shell does not adopt that harness's inherited session id as its own.
  */
 export interface JsoncMcpEntry {
   readonly serversKey: string;
   readonly kind: string;
+  /** Scalar fields the client requires on every entry, such as Crush's `type: "stdio"`. */
+  readonly fields?: Readonly<Record<string, string>>;
 }
 
-function concordEntry(existing: JsonObject, kind: string): JsonObject {
+function concordEntry(existing: JsonObject, spec: JsoncMcpEntry): JsonObject {
   const env = existing['env'];
   return {
     ...existing,
+    ...spec.fields,
     command: CONCORD_SERVER_COMMAND,
-    env: { ...(isJsonObject(env) ? env : {}), [AGENT_KIND_ENV]: kind },
+    env: { ...(isJsonObject(env) ? env : {}), [AGENT_KIND_ENV]: spec.kind },
   };
 }
 
@@ -41,7 +44,7 @@ export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntr
   if (servers !== undefined && !isJsonObject(servers)) {
     throw new Error(`${spec.serversKey} must be an object`);
   }
-  const entry = JSON.stringify(concordEntry({}, spec.kind));
+  const entry = JSON.stringify(concordEntry({}, spec));
   const range = propertyObject(source, spec.serversKey);
   if (range !== undefined) {
     const serverRange = propertyObject(
@@ -56,11 +59,16 @@ export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntr
       if (
         old['command'] === CONCORD_SERVER_COMMAND &&
         isJsonObject(env) &&
-        env[AGENT_KIND_ENV] === spec.kind
+        env[AGENT_KIND_ENV] === spec.kind &&
+        Object.entries(spec.fields ?? {}).every(([key, value]) => old[key] === value)
       ) {
         return source;
       }
-      const next = JSON.stringify(concordEntry(old, spec.kind));
+      // An entry of another kind (Crush `type: "http"` with a url) is replaced, not merged.
+      const sameShape = Object.entries(spec.fields ?? {}).every(
+        ([key, value]) => old[key] === undefined || old[key] === value,
+      );
+      const next = JSON.stringify(concordEntry(sameShape ? old : {}, spec));
       return `${source.slice(0, start)}${next}${source.slice(end + 1)}`;
     }
     const comma = needsLeadingComma(source, range.close, Object.keys(servers ?? {}).length > 0);

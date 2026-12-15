@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- [Crush](./docs/crush.md) support: `concord setup` registers Concord's MCP
+  server and hooks in Crush 1.0's global `crush.json`, and Crush sessions receive
+  messages after their tool calls ([#525](https://github.com/Get-Concord-AI/concord-mcp/issues/525)).
+
 ## [0.29.0] - 2026-12-14
 
 ### Added

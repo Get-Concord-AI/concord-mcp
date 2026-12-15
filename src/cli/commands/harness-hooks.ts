@@ -37,14 +37,14 @@ export interface HarnessHookSpec {
   /** Repository root for one hook invocation. */
   readonly repoRoot: (env: NodeJS.ProcessEnv, rawJson: string) => string;
   /**
-   * When the harness drops SessionStart's additionalContext (Junie does, per
-   * its documented hook limitations), deliver the identity briefing on the
-   * session's first UserPromptSubmit instead — the one hook whose context
-   * always reaches the model. Delivery is marked per session id (or the
-   * agent id when the payload names none) in the machine temp dir, so a
-   * resumed session is not briefed twice and `/clear` (a new session id) is.
+   * When the harness drops SessionStart's additionalContext, deliver the
+   * identity briefing on the session's first UserPromptSubmit (Junie) or, when
+   * no prompt hook carries context, its first post-tool-use (Crush). Delivery
+   * is marked per session id (or the agent id when the payload names none) in
+   * the machine temp dir, so a resumed session is not briefed twice and
+   * `/clear` (a new session id) is.
    */
-  readonly briefOnFirstPrompt?: boolean;
+  readonly briefOn?: BriefingPoint;
   /**
    * Pin the repository root against inherited env overrides. `repoRoot` comes
    * from the hook payload, but `resolveRepoRoot` prefers `CONCORD_REPO_ROOT`,
@@ -63,6 +63,9 @@ export interface HarnessHookSpec {
    */
   readonly busyTurnEvents?: boolean;
 }
+
+/** Where a harness that drops SessionStart context gets its identity briefing. */
+export type BriefingPoint = 'first-prompt' | 'first-tool-use';
 
 export interface HarnessHooks {
   /** Whether `event` is one of this harness's lifecycle events. */
@@ -132,12 +135,13 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
   }
 
   /**
-   * Prompt-submit context that leads with the session briefing: the same
-   * identity text SessionStart would have carried, followed by whatever the
-   * inbox drained. Used by harnesses whose SessionStart context never reaches
-   * the model (see `briefOnFirstPrompt`).
+   * Hook context that leads with the session briefing: the same identity text
+   * SessionStart would have carried, followed by whatever the inbox drained.
+   * Used by harnesses whose SessionStart context never reaches the model (see
+   * `briefOn`).
    */
-  function briefedPromptSubmitOutput(
+  function briefedOutput(
+    hookEventName: 'UserPromptSubmit' | 'PostToolUse',
     agentId: string,
     others: readonly RosterLine[],
     messages: readonly DeliverableMessage[],
@@ -146,14 +150,14 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
     const body = messages.length === 0 ? '' : `\n\n${renderInboxBody(messages)}`;
     return JSON.stringify({
       hookSpecificOutput: {
-        hookEventName: 'UserPromptSubmit',
+        hookEventName,
         additionalContext: `${briefing}${body}`,
       },
     });
   }
 
   /**
-   * Whether this is the session's first prompt submit, for harnesses briefing
+   * Whether this is the session's first briefing point, for harnesses briefing
    * there. The receipt is a marker file in the machine temp dir keyed by the
    * session — the hook payload's session id when it names one, else the agent
    * id (ids carry colons, which Windows filenames forbid, so the key is
@@ -161,12 +165,13 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
    * per conversation, a resumed session keeps its context and is not briefed
    * again, and a new session id — `/clear`, a fresh start — briefs once more.
    */
-  function firstPromptBriefingMarker(
+  function briefingMarker(
+    at: BriefingPoint,
     agentId: string,
     env: NodeJS.ProcessEnv,
     sessionId: string | undefined,
   ): string | undefined {
-    if (spec.briefOnFirstPrompt !== true) return undefined;
+    if (spec.briefOn !== at) return undefined;
     const hash = createHash('sha256')
       .update(sessionId ?? agentId)
       .digest('hex')
@@ -175,28 +180,39 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
     return join(markerDir, `concord-${spec.kind}-briefed-${hash}`);
   }
 
-  function needsFirstPromptBriefing(
+  /**
+   * This call's briefing at `at`: `due` when the harness briefs there and the
+   * session has not been briefed; `output` leads the drained context with it,
+   * then marks it delivered.
+   */
+  function briefingFor(
+    at: BriefingPoint,
     agentId: string,
     env: NodeJS.ProcessEnv,
     sessionId: string | undefined,
-  ): boolean {
-    const marker = firstPromptBriefingMarker(agentId, env, sessionId);
-    return marker !== undefined && !existsSync(marker);
+  ): {
+    due: boolean;
+    output(roster: readonly RosterLine[], drained: readonly DeliverableMessage[]): string;
+  } {
+    const marker = briefingMarker(at, agentId, env, sessionId);
+    return {
+      due: marker !== undefined && !existsSync(marker),
+      output(roster, drained) {
+        const hookEventName = at === 'first-prompt' ? 'UserPromptSubmit' : 'PostToolUse';
+        const output = briefedOutput(hookEventName, agentId, roster, drained);
+        try {
+          if (marker !== undefined) writeFileSync(marker, agentId, { flag: 'wx' });
+        } catch {
+          // A lost race or an unwritable temp dir only costs the once-only
+          // guarantee — the briefing still reaches the model this once.
+        }
+        return output;
+      },
+    };
   }
 
-  function markFirstPromptBriefing(
-    agentId: string,
-    env: NodeJS.ProcessEnv,
-    sessionId: string | undefined,
-  ): void {
-    const marker = firstPromptBriefingMarker(agentId, env, sessionId);
-    if (marker === undefined) return;
-    try {
-      writeFileSync(marker, agentId, { flag: 'wx' });
-    } catch {
-      // A lost race or an unwritable temp dir only costs the once-only
-      // guarantee — the briefing still reaches the model this once.
-    }
+  function localRoster(repos: Repositories, agentId: string): RosterLine[] {
+    return presentRoster(repos).filter((peer) => peer.agentId !== agentId);
   }
 
   function endSession(repos: Repositories, agentId: string): void {
@@ -216,29 +232,24 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
       case events.sessionStart:
         ensureAgentRegistered(repos, identity, repoRoot);
         registerPullEndpoint(repos, identity.agentId, spec.kind);
-        return sessionStartOutput(
-          identity.agentId,
-          presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
-        );
+        return sessionStartOutput(identity.agentId, localRoster(repos, identity.agentId));
       case events.promptSubmit: {
         const drained = drainInbox(repos, identity.agentId, spec.kind);
-        if (needsFirstPromptBriefing(identity.agentId, env, sessionId)) {
-          const output = briefedPromptSubmitOutput(
-            identity.agentId,
-            presentRoster(repos).filter((peer) => peer.agentId !== identity.agentId),
-            drained,
-          );
-          markFirstPromptBriefing(identity.agentId, env, sessionId);
-          return output;
-        }
-        return promptSubmitOutput(drained);
+        const briefing = briefingFor('first-prompt', identity.agentId, env, sessionId);
+        return briefing.due
+          ? briefing.output(localRoster(repos, identity.agentId), drained)
+          : promptSubmitOutput(drained);
       }
       case events.sessionEnd:
         endSession(repos, identity.agentId);
         return NO_OUTPUT;
       default:
         if (spec.busyTurnEvents === true && event === postToolUseEvent) {
-          return busyTurnOutput('post-tool-use', drainInbox(repos, identity.agentId, spec.kind));
+          const drained = drainInbox(repos, identity.agentId, spec.kind);
+          const briefing = briefingFor('first-tool-use', identity.agentId, env, sessionId);
+          return briefing.due
+            ? briefing.output(localRoster(repos, identity.agentId), drained)
+            : busyTurnOutput('post-tool-use', drained);
         }
         if (spec.busyTurnEvents === true && event === stopEvent) {
           return busyTurnOutput('stop', drainInbox(repos, identity.agentId, spec.kind));
@@ -267,24 +278,21 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
       case events.promptSubmit: {
         // Roster first: it is the one piece that can fail, and draining or
         // marking before it would lose the batch and the briefing together.
-        if (needsFirstPromptBriefing(identity.agentId, env, sessionId)) {
-          const roster = await cloudRoster(runtime, identity.agentId);
-          const drainedFirst = await drainFromCloud(runtime, identity.agentId, spec.kind);
-          const briefed = briefedPromptSubmitOutput(identity.agentId, roster, drainedFirst);
-          markFirstPromptBriefing(identity.agentId, env, sessionId);
-          return briefed;
-        }
+        const briefing = briefingFor('first-prompt', identity.agentId, env, sessionId);
+        const roster = briefing.due ? await cloudRoster(runtime, identity.agentId) : [];
         const drained = await drainFromCloud(runtime, identity.agentId, spec.kind);
-        return promptSubmitOutput(drained);
+        return briefing.due ? briefing.output(roster, drained) : promptSubmitOutput(drained);
       }
       case events.sessionEnd:
         return NO_OUTPUT;
       default:
         if (spec.busyTurnEvents === true && event === postToolUseEvent) {
-          return busyTurnOutput(
-            'post-tool-use',
-            await drainFromCloud(runtime, identity.agentId, spec.kind),
-          );
+          const briefing = briefingFor('first-tool-use', identity.agentId, env, sessionId);
+          const roster = briefing.due ? await cloudRoster(runtime, identity.agentId) : [];
+          const drained = await drainFromCloud(runtime, identity.agentId, spec.kind);
+          return briefing.due
+            ? briefing.output(roster, drained)
+            : busyTurnOutput('post-tool-use', drained);
         }
         if (spec.busyTurnEvents === true && event === stopEvent) {
           return busyTurnOutput('stop', await drainFromCloud(runtime, identity.agentId, spec.kind));

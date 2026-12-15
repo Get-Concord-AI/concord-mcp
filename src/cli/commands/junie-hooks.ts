@@ -62,7 +62,7 @@ const hooks = createHarnessHooks({
   // Junie ignores SessionStart's additionalContext outright (documented hook
   // limitation), so the identity briefing rides the first UserPromptSubmit —
   // the one event whose context always reaches the model.
-  briefOnFirstPrompt: true,
+  briefOn: 'first-prompt',
   // Junie passes the project root on the hook payload; pinning keeps an
   // inherited CLAUDE_PROJECT_DIR/DEVIN_PROJECT_DIR/CONCORD_REPO_ROOT from
   // registering the session in the wrong workspace.
