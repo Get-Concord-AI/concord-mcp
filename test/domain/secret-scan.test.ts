@@ -65,10 +65,13 @@ describe('redactSecrets', () => {
     expect(result.text).toBe('key:\n[REDACTED:private-key]');
   });
 
-  it('keeps the Bearer scheme and replaces only the token', () => {
-    const result = redactSecrets(`Authorization: Bearer ${repeat('p', 32)}`);
-    expect(result.text).toBe('Authorization: Bearer [REDACTED:bearer-token]');
-  });
+  it.each(['Bearer', 'bearer', 'BEARER'])(
+    'keeps the %s scheme and replaces only the token',
+    (scheme) => {
+      const result = redactSecrets(`Authorization: ${scheme} ${repeat('p', 32)}`);
+      expect(result.text).toBe(`Authorization: ${scheme} [REDACTED:bearer-token]`);
+    },
+  );
 
   it('keeps the user and host of a URL and replaces only its password', () => {
     const result = redactSecrets('DATABASE: postgres://app:s3cr3t-pass@db.internal:5432/main');

@@ -75,7 +75,8 @@ const PRIVATE_KEY_PATTERN =
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;
 
 // `Authorization: Bearer …`: only the token is replaced.
-const BEARER_PATTERN = /\b(Bearer\s+)(?![[])[A-Za-z0-9._~+/-]{16,}=*/g;
+// The scheme is case-insensitive in HTTP (RFC 9110), so `bearer` counts too.
+const BEARER_PATTERN = /\b(Bearer\s+)(?![[])[A-Za-z0-9._~+/-]{16,}=*/gi;
 
 // `scheme://user:password@host`: only the password is replaced. Every part is
 // bounded so the scan stays linear on long runs of letters.

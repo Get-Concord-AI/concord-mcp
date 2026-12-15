@@ -32,7 +32,7 @@ export function redactToolArguments<T>(
 
 interface ToolResponse {
   content: { type: 'text'; text: string }[];
-  structuredContent?: Record<string, unknown>;
+  structuredContent?: object;
 }
 
 /** Tell the agent what was redacted, by kind and count, never by value. */

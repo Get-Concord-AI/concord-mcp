@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { writeUserConfig } from '../../src/config/user-config.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
+import type { UpdateWorkInput } from '../../src/domain/schemas.js';
 import { createServer } from '../../src/server.js';
 
 // Built at run time so no credential-shaped literal sits in the source.
@@ -122,7 +123,10 @@ describe('secret redaction in the workflow tools', () => {
 
   it('redacts the reason a decision supersedes another', async () => {
     await start();
-    const record = (content: string, extra: Record<string, unknown> = {}) =>
+    const record = (
+      content: string,
+      extra: Partial<Pick<UpdateWorkInput, 'supersedes' | 'supersede_reason'>> = {},
+    ) =>
       harness.client.callTool({
         name: 'update_work',
         arguments: { task_id: 'TASK-1', agent_id: AGENT, kind: 'decision', content, ...extra },
