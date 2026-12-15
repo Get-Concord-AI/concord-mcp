@@ -217,7 +217,7 @@ function alertLines(snapshot: DashboardSnapshot): ReactNode[] {
   for (const question of snapshot.status.openQuestions) {
     lines.push(
       <Text key={`question-${String(question.questionId)}`} color="magenta" wrap="truncate-end">
-        ? {question.taskId}: {question.question}
+        ? {question.taskId} #{String(question.questionId)}: {question.question}
       </Text>,
     );
   }
