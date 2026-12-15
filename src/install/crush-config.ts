@@ -8,7 +8,11 @@ import {
   upsertHooksConfig,
   type HooksConfigOps,
 } from './hooks-config.js';
-import { hasJsoncMcpEntry, removeJsoncMcpEntry, upsertJsoncMcpEntry } from './jsonc-mcp-entry.js';
+import {
+  hasCurrentJsoncMcpEntry,
+  removeJsoncMcpEntry,
+  upsertJsoncMcpEntry,
+} from './jsonc-mcp-entry.js';
 
 /**
  * Concord's stdio server under `mcp` and its hooks under `hooks` in Crush's
@@ -45,12 +49,15 @@ export function removeCrushConfig(text: string): string {
   return removeJsoncMcpEntry(removeHooksConfig(text, CRUSH_HOOKS), CRUSH_ENTRY);
 }
 
-/** Whether `crush.json` registers a `concord` server and all of Concord's hooks. */
+/**
+ * Whether `crush.json` holds Concord's current stdio server and all of its hooks.
+ * A `concord` entry with another command or type is not installed.
+ */
 export function crushConfigInstalled(env: NodeJS.ProcessEnv = process.env): boolean {
   const path = crushConfigPath(env);
   return (
     existsSync(path) &&
-    hasJsoncMcpEntry(readFileSync(path, 'utf8'), CRUSH_ENTRY) &&
+    hasCurrentJsoncMcpEntry(readFileSync(path, 'utf8'), CRUSH_ENTRY) &&
     hooksInstalled(CRUSH_HOOKS, env)
   );
 }

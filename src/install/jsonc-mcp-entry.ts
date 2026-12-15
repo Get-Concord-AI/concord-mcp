@@ -104,3 +104,12 @@ export function hasJsoncMcpEntry(text: string, spec: Pick<JsoncMcpEntry, 'server
     return false;
   }
 }
+
+/** Whether the file already holds Concord's current entry, as `upsertJsoncMcpEntry` writes it; false for unparsable text. */
+export function hasCurrentJsoncMcpEntry(text: string, spec: JsoncMcpEntry): boolean {
+  try {
+    return upsertJsoncMcpEntry(text, spec) === text;
+  } catch {
+    return false;
+  }
+}

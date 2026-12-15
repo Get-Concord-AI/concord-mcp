@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -69,5 +69,56 @@ describe('Crush config', () => {
     if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(uninstallCrushConfig(env)).toBe(path);
     expect(parseJsoncObject(readFileSync(path, 'utf8'))).toEqual({ mcp: {} });
+  });
+
+  it('keeps strict JSON strict, since Crush rejects comments and trailing commas', () => {
+    const fresh = upsertCrushConfig(undefined);
+    expect(JSON.parse(fresh)).toEqual({ mcp: { concord: SERVER }, hooks: HOOKS });
+
+    const source = `${JSON.stringify(
+      {
+        options: { debug: true },
+        mcp: { github: { type: 'http', url: 'https://example.test/mcp' } },
+        hooks: { PostToolUse: [{ matcher: '^bash$', command: './log.sh' }] },
+      },
+      null,
+      2,
+    )}\n`;
+    const updated = upsertCrushConfig(source);
+    expect(JSON.parse(updated)).toEqual({
+      options: { debug: true },
+      mcp: { github: { type: 'http', url: 'https://example.test/mcp' }, concord: SERVER },
+      hooks: {
+        ...HOOKS,
+        PostToolUse: [{ matcher: '^bash$', command: './log.sh' }, ...HOOKS.PostToolUse],
+      },
+    });
+    expect(JSON.parse(removeCrushConfig(updated))).toEqual(JSON.parse(source));
+    expect(JSON.parse(removeCrushConfig(fresh))).toEqual({ mcp: {} });
+  });
+
+  it('does not report a broken concord server as installed', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-crush-'));
+    homes.push(home);
+    const env = { HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') };
+    const path = installCrushConfig(env);
+    expect(crushConfigInstalled(env)).toBe(true);
+
+    for (const concord of [{}, { ...SERVER, command: 'other' }, { ...SERVER, type: 'http' }]) {
+      writeFileSync(path, JSON.stringify({ mcp: { concord }, hooks: HOOKS }));
+      expect(crushConfigInstalled(env)).toBe(false);
+    }
+    writeFileSync(path, JSON.stringify({ mcp: { concord: SERVER }, hooks: HOOKS }));
+    expect(crushConfigInstalled(env)).toBe(true);
+    const customized = {
+      ...SERVER,
+      args: ['--verbose'],
+      timeout: 30,
+      env: { ...SERVER.env, DEBUG: '1' },
+    };
+    writeFileSync(path, JSON.stringify({ hooks: HOOKS, mcp: { concord: customized } }, null, 4));
+    expect(crushConfigInstalled(env)).toBe(true);
+    writeFileSync(path, '{ not json');
+    expect(crushConfigInstalled(env)).toBe(false);
   });
 });
