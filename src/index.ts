@@ -4,8 +4,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { startBackgroundAdapterCheck } from './adapter-check.js';
 import { cloudSessionFor, connectCloud, createCloudProxyServer } from './cloud/proxy.js';
 import { LINKED_MACHINE_MESSAGE, linkedMachine } from './cloud/target.js';
+import { recordWakeAddress } from './cloud/wake-address.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from './config/paths.js';
-import { resolveOpenCodeRequestIdentity, resolveServerIdentity } from './domain/identity.js';
+import {
+  resolveOpenCodeRequestIdentity,
+  resolveServerIdentity,
+  type OpenCodeRequestIdentityMetadata,
+} from './domain/identity.js';
+import { keepSessionVersion, recordActiveSessionVersion } from './config/session-diagnostics.js';
 import { VERSION } from './version.js';
 
 async function main(): Promise<void> {
@@ -14,10 +20,15 @@ async function main(): Promise<void> {
   // this agent's identity is known before the transport connects — and it is the
   // same id the relay CLI derives for the same session.
   const identity = resolveServerIdentity(process.env);
+  if (identity !== undefined) keepSessionVersion(identity.agentId);
   // OpenCode passes its session id on each MCP request, not in the environment.
   const requestIdentity =
     process.env['CONCORD_AGENT_KIND']?.trim() === 'opencode'
-      ? resolveOpenCodeRequestIdentity
+      ? (meta: OpenCodeRequestIdentityMetadata | undefined) => {
+          const opened = resolveOpenCodeRequestIdentity(meta);
+          if (opened !== undefined) recordActiveSessionVersion(opened.agentId);
+          return opened;
+        }
       : undefined;
 
   // A machine linked to Concord Cloud works through it everywhere: no local
@@ -32,6 +43,7 @@ async function main(): Promise<void> {
   // Adapter repair is an independent child command and runs in either mode.
   const adapterCheck = startBackgroundAdapterCheck(identity, process.env);
   if (cloud !== undefined) {
+    recordWakeAddress(process.env, identity);
     const proxy = createCloudProxyServer(cloud, connectCloud);
     await proxy.connect(new StdioServerTransport());
     return;

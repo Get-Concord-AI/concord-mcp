@@ -26,14 +26,26 @@ Concord merges the hooks by event and removes only its own commands when global
 mode is disabled. Re-running setup is safe.
 
 The lifecycle hooks use Devin's documented `SessionStart`, `UserPromptSubmit`,
-and `SessionEnd` events. Each event payload on stdin has a stable `session_id`;
-Concord derives `devin:<hash>` from that value instead of relying on an
-interactive-only environment variable. Devin also sets `DEVIN_PROJECT_DIR`.
-`UserPromptSubmit` drains pending messages and returns them as
-`hookSpecificOutput.additionalContext`, so delivery happens on the next user
-prompt. The same identity works in `devin -p` and CI whenever Devin invokes the
-configured hooks; hook invocation in those modes has not been runtime checked
-in this environment.
+`PostToolUse`, `Stop` and `SessionEnd` events. Each event payload on stdin has a
+stable `session_id`; Concord derives `devin:<hash>` from that value instead of
+relying on an interactive-only environment variable. Devin also sets
+`DEVIN_PROJECT_DIR`. The same identity works in `devin -p` and CI whenever Devin
+invokes the configured hooks; hook invocation in those modes has not been
+runtime checked in this environment.
+
+Messages reach a Devin session at three points:
+
+- after a tool call (`PostToolUse`) and with the next user prompt
+  (`UserPromptSubmit`), as `hookSpecificOutput.additionalContext`
+- before a turn ends (`Stop`), which keeps the turn open so Devin can act on
+  them
+
+Nothing wakes an idle Devin session: a message that arrives after the turn has
+ended waits for the next prompt. Do not run `concord inbox watch` in a Devin
+session. It can take a message before the hooks see it.
+
+If you set up Devin with an earlier Concord version, run `concord setup` again
+to install the `PostToolUse` and `Stop` hooks.
 
 When handing work to cloud Devin, use `transfer_work` to hand off or release
 your claim before the handoff. Cloud Devin cannot access local Concord state;
@@ -55,5 +67,4 @@ The exact runtime hook invocation and non-interactive behavior should be checked
 against the installed Devin CLI version before relying on automatic delivery in
 CI. If a session needs to retrieve a message manually, copy the `agent_id` from
 the SessionStart context and run `concord inbox drain --agent <agent-id> --provider devin`
-from the repository. The prompt submission hook normally drains this same local
-or cloud-linked inbox automatically.
+from the repository. The hooks normally drain this same inbox automatically.

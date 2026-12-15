@@ -1,3 +1,4 @@
+import { removeImportedCursorHooks } from '../../install/codex-imported-hooks.js';
 import type { Command } from '@commander-js/extra-typings';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -284,6 +285,8 @@ export async function runSetup(cwd: string, options: SetupOptions = {}): Promise
     const migratedCursorConfig = globalOn ? undefined : removeGlobalCursorConcord(env);
     if (migratedCursorConfig !== undefined) written.push(migratedCursorConfig);
     written.push(installCodexMcpConfig(env));
+    const importedHooks = removeImportedCursorHooks(env);
+    if (importedHooks !== undefined) written.push(importedHooks);
     if (writeRepoFiles) written.push(installDevinMcpConfig(env, repoRoot));
   }
   // Global mode runs inside the adapter step, before readiness is judged, so the

@@ -3,10 +3,12 @@ import { dirname } from 'node:path';
 import type { Repositories, TaskRecord, TaskStatus } from '../db/index.js';
 import { effectiveEndpointCapabilities } from '../domain/delivery.js';
 import { detectOverlaps } from '../domain/overlap.js';
-import { endpointPromptable } from '../domain/delivery.js';
+import { endpointPromptable, reachableAgents } from '../domain/delivery.js';
 import { renderRosterLines } from '../domain/presence-render.js';
 import {
   buildRoster,
+  presentAgents,
+  rosterCount,
   detectStaleClaims,
   type PresenceEntry,
   type StaleClaim,
@@ -65,6 +67,7 @@ export interface StatusView {
   /** Registered agents with derived liveness — "who is here and what they are
    * doing", most-live first. */
   presence: PresenceEntry[];
+  olderAgentCount: number;
   /** Active claims whose owning agent has gone away or never registered. */
   staleClaims: StaleClaim[];
   /** Prompt addressability without exposing provider session handles. */
@@ -93,8 +96,11 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
   // rows out of the hot path so long-lived workspaces do not pay to parse them.
   const tasks = repos.tasks.listByStatuses(STATUS_VIEW_STATUSES);
   const agents = repos.agents.list();
+  const endpoints = repos.agentEndpoints.list();
+  const reachable = reachableAgents(endpoints, now);
+  const present = presentAgents(agents, now, reachable);
   const endpointsByAgent = new Map(
-    repos.agentEndpoints.list().map((endpoint) => [endpoint.agentId, endpoint] as const),
+    endpoints.map((endpoint) => [endpoint.agentId, endpoint] as const),
   );
   const activeStatuses = new Set<TaskStatus>(ACTIVE_STATUSES);
   const active = tasks.filter((task) => activeStatuses.has(task.status));
@@ -182,9 +188,10 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
     overlaps,
     reviewReady,
     openQuestions,
-    presence: buildRoster(agents, now),
+    presence: buildRoster(present, now, reachable),
+    olderAgentCount: agents.length - present.length,
     staleClaims: detectStaleClaims(active, agents, now, undefined, assignmentTimes),
-    communications: agents.map((agent) => {
+    communications: present.map((agent) => {
       const endpoint = endpointsByAgent.get(agent.agentId);
       return {
         agentId: agent.agentId,
@@ -216,6 +223,7 @@ function staleDetail(claim: StaleClaim): string {
 export function renderStatusText(view: StatusView): string {
   const lines = ['Concord workspace', '', "Who's here"];
   lines.push(...renderRosterLines(view.presence));
+  lines.push(rosterCount(view.presence.length, view.olderAgentCount));
 
   lines.push('', 'Live prompting');
   if (view.communications.length === 0) {

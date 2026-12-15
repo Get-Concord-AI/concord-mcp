@@ -6,6 +6,133 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-14
+
+### Added
+
+- `concord doctor` now checks whether sessions can actually receive messages:
+  registration, active claims, whether a listener is alive, the version each
+  one runs, and recent hook failures
+  ([#501](https://github.com/Get-Concord-AI/concord-mcp/issues/501)).
+- On machines linked to Concord Cloud, a message to a Claude Code session that
+  T3 Code has closed opens that session again, once it is clear it will not be
+  received otherwise. Threads that are archived, settled or snoozed are left
+  alone, and a session is woken at most six times an hour. Only messages sent
+  from the same machine do this. Set `"wakeSessions": false` in
+  `~/.concord/config.json` to turn it off.
+- Devin CLI sessions receive messages while they work: after each tool call,
+  and before a turn ends. Run `concord setup` again to install the new hooks.
+
+### Changed
+
+- The agent list shows only agents that are present or can still be woken, and
+  says how many older ones it left out. Page through those with `inspect_work`
+  and `agents: "older"`, or `concord who --archived`. Looking up an agent by id
+  works as before
+  ([#498](https://github.com/Get-Concord-AI/concord-mcp/issues/498)).
+- Sessions are told at startup to call `start_work` before editing. Clients
+  whose hooks allow it also get one reminder at the first edit made without a
+  claim ([#499](https://github.com/Get-Concord-AI/concord-mcp/issues/499)).
+- The dashboard reads only the newest events, so it stays fast in a workspace
+  with a long history.
+
+### Fixed
+
+- Codex no longer runs the hooks it imports from Cursor, which registered a
+  second agent nobody could reach. `concord setup` and `concord doctor --fix`
+  remove the imported Concord hooks
+  ([#500](https://github.com/Get-Concord-AI/concord-mcp/issues/500)).
+- Concord's Codex relay joins a thread only where Codex already has it open,
+  and exits when it cannot join, instead of staying behind as a hidden process
+  ([#500](https://github.com/Get-Concord-AI/concord-mcp/issues/500)).
+- Codex idle wake survives a restart of the Codex TUI. The `host-codex` relay
+  now stops when its app-server connection closes, so the next session for the
+  thread starts its own relay instead of finding the endpoint still marked
+  connected ([#473](https://github.com/Get-Concord-AI/concord-mcp/issues/473)).
+- Long Codex threads can be joined: Concord no longer asks for their whole turn
+  history, which could overwhelm the connection
+  ([#478](https://github.com/Get-Concord-AI/concord-mcp/issues/478)).
+- Gemini CLI sessions whose inbox listener has stopped are asked to start it
+  again on the next prompt.
+- On machines linked to Concord Cloud, messages sent to a session its app had
+  closed or that had crashed were marked delivered without being shown. The
+  next session now reads past an unanswered check the old one left behind, and
+  the idle waiter stops when the session that started it is gone.
+- Hooks no longer fail when a tool's result is large or arrives in pieces.
+- A task that is missing because the command ran in another workspace now gives
+  an error that names the workspace searched and says how to reach the right
+  one.
+- Settings files saved with a byte order mark, as some Windows editors do, are
+  read correctly instead of failing setup or being ignored.
+
+## [0.28.0] - 2026-12-08
+
+### Added
+
+- Amp support ([docs/amp.md](./docs/amp.md)): when the `amp` CLI or
+  `~/.config/amp` is present, `concord setup` registers Concord under
+  `amp.mcpServers` in Amp's user settings (`settings.json`, or
+  `settings.jsonc` when that is the file in use), pinning
+  `CONCORD_AGENT_KIND=amp`. Amp hands MCP servers no thread id, so an Amp
+  agent passes a stable `amp:<name>` agent_id; delivery is busy-only, global
+  mode writes `~/.config/amp/AGENTS.md`, and uninstall removes only
+  Concord's entry.
+- Mistral Vibe adapter: `concord setup` registers the Concord MCP server in
+  `~/.vibe/config.toml` and installs six lifecycle hooks in
+  `~/.vibe/hooks.toml` (session start/end plus inbox drain and read-receipt
+  observation), gated on Vibe 3.1.3+. Delivery is busy-only — Vibe has no
+  verified idle wake-up — and global mode manages the Concord instruction
+  block in `$VIBE_HOME/AGENTS.md`, which carries the peer-message trust
+  guidance. Setup and uninstall only touch entries matching the shape
+  Concord writes, so a hand-written `concord` server or a `concord-*` hook
+  the user added themselves is left alone, and hook commands pin the
+  workspace to the payload's project directory.
+- Junie support ([docs/junie.md](./docs/junie.md)) on Junie 26.11.0+:
+  `concord setup` writes the MCP server to `~/.junie/mcp/mcp.json` and
+  lifecycle hooks to `~/.junie/config.json`, pinning the workspace to the
+  hook payload's project path. Because Junie drops SessionStart's
+  additionalContext, the first-prompt identity briefing rides the first
+  `UserPromptSubmit` instead (marked per session id), and inbox delivery is
+  busy-only — Junie has no idle wake-up.
+- Cline support ([docs/cline.md](./docs/cline.md)): `concord setup` registers
+  Concord in Cline's global MCP settings for the CLI and VS Code extension
+  with a `CONCORD_MANAGED` marker, installs lifecycle hooks that register a
+  per-task `cline:<hash>` identity and deliver inbox messages on prompt
+  submit in the extension, and writes the Concord rules.
+
+### Changed
+
+- Global-mode disable now re-checks remembered MCP registrations against the
+  current file before removing them, and Concord-written entries may carry a
+  `CONCORD_MANAGED` marker (used by Cline); hand-written replacements survive.
+
+### Fixed
+
+- Client settings files that end an object with a JSONC trailing comma (Amp's
+  `settings.jsonc`, Devin's `mcp_config.json` and `config.json`, Junie's
+  `config.json`) are now read instead of refused, and setup no longer writes a
+  second comma when inserting into one.
+- Mistral Vibe setup no longer mistakes a nested array inside a multi-line
+  TOML value for a table header, which could make it write a duplicate
+  `mcp_servers` or `hooks` key.
+- A rewake waiter no longer outlives its session: `SessionEnd` supersedes the
+  armed waiter's claim, so the agent stops looking live — and messages stop
+  being "delivered" to a stderr nobody reads — within a second of the session
+  ending.
+- The cloud rewake fallback no longer clears a healthy monitor's receiver
+  lease or watching state on teardown: receivers record an ownership token in
+  the agent state and only release what is still theirs.
+- The fallback waiter now arms at every Stop and stays dormant while a
+  receiver beats, taking over the moment the lease actually lapses — a monitor
+  crashing just before Stop no longer leaves messages queued until the next
+  Stop.
+- Rewake waiter claims are only ever replaced by a newer claim, never
+  unlinked: a superseded waiter resuming after a pause (laptop sleep,
+  SIGSTOP, heavy load) can no longer delete the newer waiter's claim on exit,
+  so a session never ends up with nobody watching.
+- The OpenClaw live receiver heartbeats and clears its receiver lease under
+  its own owner token, matching the owner-scoped lease discipline.
+
 ## [0.27.0] - 2026-12-06
 
 ### Added
@@ -1124,7 +1251,9 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.28.0...v0.29.0
+[0.28.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.24.0...v0.25.0

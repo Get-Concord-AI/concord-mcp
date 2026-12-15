@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import type { Repositories } from '../../db/index.js';
 import { monitorCapabilityFor } from '../../domain/delivery.js';
+import { monitorInstanceId } from '../live-identity.js';
 import { executablePath } from '../../install/adapters/probe.js';
 import { listOpenclawAgents } from '../../install/openclaw-workspaces.js';
 import { openclawGateway, OpenclawSessionAdapter } from '../../relay/openclaw-gateway.js';
@@ -35,13 +36,14 @@ export async function deliverOpenclawInbox(
   adapter: OpenclawSessionAdapter,
   stop: AbortSignal,
 ): Promise<void> {
+  const owner = monitorInstanceId(process.env);
   registerPullEndpoint(repos, agentId, KIND, Date.now(), monitorCapabilityFor(KIND));
-  heartbeatReceiver(repos, agentId, POLL_MS);
+  heartbeatReceiver(repos, agentId, POLL_MS, owner);
   repos.agents.heartbeat(agentId);
   repos.agentMessages.sweepStale();
   for (const message of repos.agentMessages.listPendingForRecipient(agentId)) {
     if (stop.aborted) return;
-    heartbeatReceiver(repos, agentId, POLL_MS);
+    heartbeatReceiver(repos, agentId, POLL_MS, owner);
     const runId = await adapter.inject({
       version: RELAY_PROTOCOL_VERSION,
       type: 'deliver',
@@ -84,7 +86,7 @@ async function watchLocal(
   } finally {
     const endpoint = repos.agentEndpoints.getByAgent(agentId);
     if (endpoint !== undefined && !superseded())
-      repos.agentEndpoints.clearReceiver(endpoint.endpointId);
+      repos.agentEndpoints.clearReceiver(endpoint.endpointId, monitorInstanceId(process.env));
   }
 }
 
@@ -146,8 +148,7 @@ export async function launchOpenclaw(rawAgent: string, cwd: string = process.cwd
         KIND,
         false,
         (messages, signal) => deliverToSession(access.runtime, agentId, adapter, messages, signal),
-        claim.superseded,
-        stop.signal,
+        { replaced: claim.superseded, signal: stop.signal },
       );
       return;
     }

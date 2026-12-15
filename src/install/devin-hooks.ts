@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { jsonValueSchema, type JsonObject, type JsonValue } from './json-value.js';
 
-const EVENTS = ['SessionStart', 'UserPromptSubmit', 'SessionEnd'] as const;
+const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd'] as const;
 
 interface DevinCommandHook extends JsonObject {
   type: 'command';

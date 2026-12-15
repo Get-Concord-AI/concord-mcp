@@ -93,7 +93,7 @@ pnpm build            # emit dist/ from src/
 pnpm format           # prettier --write
 ```
 
-Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` before pushing.
+Run `pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build` before pushing.
 
 ## PR workflow
 

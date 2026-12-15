@@ -57,6 +57,25 @@ describe('simplified workflow MCP contract', () => {
     }
   });
 
+  it.each([
+    { name: 'update_work', input: { kind: 'progress', content: 'Progress' } },
+    { name: 'finish_work', input: { expected_version: 1, what_changed: 'Finished' } },
+  ])('names the workspace when $name cannot find a task', async ({ name, input }) => {
+    const harness = await connect({ ...repos, checkoutRoot: '/work/app' });
+    try {
+      const result = await harness.client.callTool({
+        name,
+        arguments: { ...input, task_id: 'TASK-ELSEWHERE', agent_id: 'codex:owner' },
+      });
+      expect(result.isError).toBe(true);
+      const text = JSON.stringify(result.content);
+      expect(text).toContain('Task TASK-ELSEWHERE does not exist in this workspace (/work/app).');
+      expect(text).toContain('pass the task’s workspace_id');
+    } finally {
+      await close(harness);
+    }
+  });
+
   it('surfaces an available update once through background MCP tool output', async () => {
     const harness = await connect(repos, undefined, {
       currentVersion: '0.10.1',

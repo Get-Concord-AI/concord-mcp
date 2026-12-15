@@ -142,6 +142,8 @@ export interface RunWorkOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly stdin: { readonly isTTY: () => boolean; readonly read: () => Uint8Array };
+  /** Test seam: replaces the process-table walk that binds the server to its client. */
+  readonly ancestors?: () => number[];
 }
 
 export type WorkRunResult =
@@ -329,6 +331,7 @@ export async function runWork(
     server = createServer(workspaceManager.current().repos, {
       workspaceManager,
       ...(identity === undefined ? {} : { identity }),
+      ...(options.ancestors === undefined ? {} : { ancestors: options.ancestors }),
       getAvailableUpdate: () => update,
       onToolWrite: (workspace) => {
         if (workspace !== undefined) writeArtifacts(workspace.concordPath, workspace.repos);

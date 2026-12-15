@@ -8,6 +8,11 @@ import {
 } from '../../src/domain/harness-config.js';
 
 describe('harness configuration', () => {
+  it('keeps Amp delivery busy-only until idle wake-up is verified', () => {
+    expect(HARNESS_CONFIGS.amp.defaultCapability.reach).toEqual(['busy']);
+    expect(configuredMonitorCapabilityFor('amp').reach).toEqual(['busy']);
+    expect(HARNESS_CONFIGS.amp.monitor).toMatchObject({ background: false, verified: false });
+  });
   it('keeps DeepSeek inbox delivery busy-only even when a monitor is requested', () => {
     expect(HARNESS_CONFIGS.deepseek.defaultCapability.reach).toEqual(['busy']);
     expect(configuredMonitorCapabilityFor('deepseek').reach).toEqual(['busy']);
@@ -49,6 +54,17 @@ describe('harness configuration', () => {
     });
     expect(HARNESS_CONFIGS.codex.monitor.lifecycle).toBe('managed');
     expect(HARNESS_CONFIGS.codex.monitor.completion).toBe('controller');
+  });
+
+  it('documents Devin busy-turn hook delivery without idle shell wake-up', () => {
+    expect(HARNESS_CONFIGS.devin.monitor).toMatchObject({
+      background: false,
+      verified: false,
+      backgroundShell: { supported: true, completionStartsTurn: false },
+    });
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('after tool calls');
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('before stop');
+    expect(HARNESS_CONFIGS.devin.installedDetail).toContain('cannot wake an idle session');
   });
 
   it('renders guidance from the configured commands', () => {

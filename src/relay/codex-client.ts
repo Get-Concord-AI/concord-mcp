@@ -16,7 +16,17 @@ const responseSchema = z
   })
   .loose();
 
+const loadedThreadsSchema = z
+  .object({ data: z.array(z.string()), nextCursor: z.string().nullish() })
+  .loose();
+
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 10_000;
+
+/**
+ * How often to ping the proxy. `codex app-server proxy` outlives the server it
+ * relays to and only notices that server is gone when asked to write to it.
+ */
+const PROXY_PING_MS = 15_000;
 
 interface PendingRequest {
   resolve(value: unknown): void;
@@ -99,6 +109,9 @@ export class CodexDaemonClient {
   private readonly pending = new Map<number, PendingRequest>();
   private activeTurnId: string | undefined;
   private readonly listeners: ((notification: CodexNotification) => void)[] = [];
+  private readonly disconnectListeners: (() => void)[] = [];
+  private closing = false;
+  private disconnected = false;
 
   constructor(
     private readonly command = 'codex',
@@ -114,6 +127,19 @@ export class CodexDaemonClient {
   /** Receive every app-server notification (item and turn events). */
   onNotification(listener: (notification: CodexNotification) => void): void {
     this.listeners.push(listener);
+  }
+
+  /**
+   * Called once when an established app-server connection ends without
+   * {@link close}: the app-server exited or dropped the socket. A listener
+   * added after that has happened is called right away.
+   */
+  onDisconnect(listener: () => void): void {
+    if (this.disconnected) {
+      queueMicrotask(listener);
+      return;
+    }
+    this.disconnectListeners.push(listener);
   }
 
   async connect(): Promise<void> {
@@ -134,8 +160,41 @@ export class CodexDaemonClient {
     this.notify('initialized', {});
   }
 
+  /**
+   * Join a thread this app-server already has open, or disconnect and throw.
+   *
+   * Codex lets one process write a thread. A thread open here is safe to join,
+   * whichever app shows it and whether it is new or resumed: its turns run in
+   * the one process that writes it. Any other thread belongs to another
+   * process, such as an app running its own `codex app-server`. Resuming that
+   * one would at best be refused and at worst take it over.
+   */
   async resumeThread(threadId: string): Promise<void> {
-    await this.request('thread/resume', { threadId });
+    try {
+      if (!(await this.hasOpenThread(threadId))) {
+        throw new Error(
+          `Codex thread ${threadId} is not open in this app-server; another process runs it. ` +
+            'Concord delivers to it through its hooks instead.',
+        );
+      }
+      await this.request('thread/resume', { threadId, excludeTurns: true });
+    } catch (error) {
+      // Otherwise the open connection keeps a host that serves nothing running.
+      this.close();
+      throw error;
+    }
+  }
+
+  private async hasOpenThread(threadId: string): Promise<boolean> {
+    let cursor: string | undefined;
+    do {
+      const page = loadedThreadsSchema.parse(
+        await this.request('thread/loaded/list', cursor === undefined ? {} : { cursor }),
+      );
+      if (page.data.includes(threadId)) return true;
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    return false;
   }
 
   request(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> {
@@ -157,6 +216,7 @@ export class CodexDaemonClient {
   }
 
   close(): void {
+    this.closing = true;
     this.child?.kill();
     this.socket?.close();
     this.child = undefined;
@@ -204,7 +264,7 @@ export class CodexDaemonClient {
         if (typeof event.data === 'string') this.onFrame(event.data);
       });
       socket.addEventListener('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -220,7 +280,7 @@ export class CodexDaemonClient {
       this.failAll(error);
     });
     child.once('exit', (code) => {
-      this.failAll(new Error(`Codex app-server exited (${String(code)}).`));
+      this.lost(new Error(`Codex app-server exited (${String(code)}).`));
     });
     const stream = proxyStdio(child);
     const options: ClientRequestArgs = {
@@ -243,6 +303,13 @@ export class CodexDaemonClient {
         settled = true;
         clearTimeout(timer);
         this.socket = socket;
+        const pinging = setInterval(() => {
+          if (socket.readyState === WsWebSocket.OPEN) socket.ping();
+        }, PROXY_PING_MS);
+        pinging.unref();
+        socket.once('close', () => {
+          clearInterval(pinging);
+        });
         resolve();
       });
       socket.once('error', (error: Error) => {
@@ -258,7 +325,7 @@ export class CodexDaemonClient {
         if (text !== undefined) this.onFrame(text);
       });
       socket.on('close', () => {
-        this.failAll(new Error('Codex app-server WebSocket closed.'));
+        this.lost(new Error('Codex app-server WebSocket closed.'));
       });
     });
   }
@@ -299,6 +366,19 @@ export class CodexDaemonClient {
   private dropPending(id: number, pending: PendingRequest): void {
     if (pending.timer !== undefined) clearTimeout(pending.timer);
     this.pending.delete(id);
+  }
+
+  private lost(error: Error): void {
+    const connected = this.child !== undefined || this.socket !== undefined;
+    const child = this.child;
+    this.failAll(error);
+    if (!connected || this.closing) return;
+    // failAll() drops the handle; a stdio proxy still waiting on stdin would
+    // otherwise keep the process alive after the relay stops.
+    child?.kill();
+    this.closing = true;
+    this.disconnected = true;
+    for (const listener of this.disconnectListeners) listener();
   }
 
   private failAll(error: Error): void {
