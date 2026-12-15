@@ -191,22 +191,26 @@ function resolveHandoff(
   return transact.immediate();
 }
 
-function expireHandoff(
+export function expireHandoffIfDue(
   repos: Repositories,
   task: TaskRecord,
   handoff: HandoffRecord,
   actorAgentId: string,
-): HandoffLifecycleResult {
-  return resolveHandoff(
-    repos,
-    task,
-    handoff,
-    actorAgentId,
-    'expired',
-    handoff.fromAgentId ?? task.agentId ?? '',
-    'expire_handoff',
-    'handoff expired',
-  );
+  now: number = Date.now(),
+): HandoffLifecycleResult | undefined {
+  if (handoff.expiresAt !== null && Date.parse(handoff.expiresAt) <= now) {
+    return resolveHandoff(
+      repos,
+      task,
+      handoff,
+      actorAgentId,
+      'expired',
+      handoff.fromAgentId ?? task.agentId ?? '',
+      'expire_handoff',
+      'handoff expired',
+    );
+  }
+  return undefined;
 }
 
 export function handleAcceptHandoff(
@@ -220,9 +224,8 @@ export function handleAcceptHandoff(
   if (handoff.toAgentId !== input.agent_id) {
     throw new Error(`Handoff ${String(handoff.id)} is not addressed to ${input.agent_id}.`);
   }
-  if (handoff.expiresAt !== null && Date.parse(handoff.expiresAt) <= now) {
-    return expireHandoff(repos, task, handoff, input.agent_id);
-  }
+  const expired = expireHandoffIfDue(repos, task, handoff, input.agent_id, now);
+  if (expired !== undefined) return expired;
   return resolveHandoff(
     repos,
     task,
