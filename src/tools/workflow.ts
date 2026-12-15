@@ -20,16 +20,22 @@ import type { TelemetryRecorder } from '../telemetry/events.js';
 import type { WorkspaceContext } from '../workspaces/manager.js';
 import { SocketAgentMessageDispatcher } from '../relay/socket-dispatcher.js';
 import {
+  finishWorkInputSchema,
   finishWorkInputShape,
   type FinishWorkInput,
   inspectWorkInputShape,
+  startWorkInputSchema,
   startWorkInputShape,
   type StartWorkInput,
+  transferWorkInputSchema,
   transferWorkInputShape,
   type TransferWorkInput,
+  updateWorkInputSchema,
   updateWorkInputShape,
   type UpdateWorkInput,
 } from '../domain/schemas.js';
+import type { SecretKind } from '../domain/secret-scan.js';
+import { redactToolArguments, withRedactionNotice } from './secret-redaction.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
   handleAcceptHandoff,
@@ -564,9 +570,13 @@ export function registerWorkflowTools(
     result: T,
     callRepos: Repositories = repos,
     meta?: OpenCodeRequestIdentityMetadata,
+    redacted: readonly SecretKind[] = [],
   ): T =>
-    withAdapterAdvisory(
-      withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+    withRedactionNotice(
+      withAdapterAdvisory(
+        withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+      ),
+      redacted,
     );
 
   const withActor = <T extends { agent_id?: string | undefined }>(
@@ -591,7 +601,8 @@ export function registerWorkflowTools(
         'when needed, claim the declared scope, and return actionable overlap warnings.',
       inputSchema: startWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(startWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const requestSession = sessionForRequest(repos, requestMeta);
@@ -644,6 +655,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        findings,
       );
     },
   );
@@ -680,14 +692,15 @@ export function registerWorkflowTools(
         'Record task context or deliver a live prompt/reply to another promptable workspace agent.',
       inputSchema: updateWorkInputShape,
     },
-    async (args, extra) => {
+    async (input, extra) => {
+      const { args, findings } = redactToolArguments(updateWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       // Delivery awaits, and the client's folder may become the active workspace meanwhile:
       // the whole call stays with the workspace it started in.
       const callRepos = workspace?.repos ?? repos;
       const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
-        withSessionAdvisories(result, callRepos, requestMeta);
+        withSessionAdvisories(result, callRepos, requestMeta, findings);
       const telemetryWorkspaceRoot = workspace?.repoRoot;
       const messageTaskId =
         args.task_id ??
@@ -833,7 +846,8 @@ export function registerWorkflowTools(
         'offer an evidence-bearing handoff, or reopen terminal work.',
       inputSchema: transferWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(transferWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
@@ -859,6 +873,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        findings,
       );
     },
   );
@@ -872,7 +887,8 @@ export function registerWorkflowTools(
         'review-ready, or close it with a complete/closed outcome.',
       inputSchema: finishWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(finishWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleFinishWork(repos, withActor(repos, args, requestMeta));
@@ -920,6 +936,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        findings,
       );
     },
   );

@@ -22,6 +22,8 @@ import {
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { CONCORD_SERVER_INSTRUCTIONS } from '../install/instructions.js';
+import { secretRedactionEnabled } from '../config/user-config.js';
+import { redactFreeText, redactionNotice } from '../domain/secret-scan.js';
 import { VERSION } from '../version.js';
 import { HttpClientTransport } from './http-transport.js';
 import { repoRelative, type CloudSession } from './session.js';
@@ -49,6 +51,9 @@ const WRITE_TOOLS = new Set(['start_work', 'update_work', 'transfer_work', 'fini
 
 const toolArguments = z.record(z.string(), z.json());
 type ToolArguments = z.infer<typeof toolArguments>;
+/** A tool result's content blocks and structured content, kept as they came. */
+const resultContent = z.array(z.record(z.string(), z.json()));
+const resultStructured = z.record(z.string(), z.json()).catch({});
 
 /** A tool call's arguments as the cloud should receive them. */
 export function forwardedArguments(
@@ -257,7 +262,13 @@ export function createCloudProxyServer(
   server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
       const { name } = request.params;
-      const args = toolArguments.parse(request.params.arguments ?? {});
+      const parsed = toolArguments.parse(request.params.arguments ?? {});
+      // Credentials never leave the machine: redacted here, as the local tools do.
+      const redaction =
+        WRITE_TOOLS.has(name) && secretRedactionEnabled(env)
+          ? redactFreeText(parsed)
+          : { args: parsed, findings: [] };
+      const args = redaction.args;
       const route = routeForArgs(session, args, allowedRoots);
       if ('denied' in route || 'error' in route) {
         return {
@@ -279,7 +290,18 @@ export function createCloudProxyServer(
       const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
       // Not awaited: the message is sent, and its sender has work to do.
       if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
-      return result;
+      const notice = redactionNotice(redaction.findings);
+      const content = resultContent.safeParse(result.content);
+      // A result of another shape goes back untouched rather than lose content.
+      if (notice === undefined || !content.success) return result;
+      return {
+        ...result,
+        content: [...content.data, { type: 'text', text: notice }],
+        structuredContent: {
+          ...resultStructured.parse(result.structuredContent),
+          secrets_redacted: [...new Set(redaction.findings)].sort(),
+        },
+      };
     } catch (error) {
       return failure(error instanceof Error ? error.message : String(error));
     }
