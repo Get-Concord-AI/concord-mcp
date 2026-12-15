@@ -134,7 +134,12 @@ export function createTaskUpdateRepository(
           .all(project, ...chunk);
         questions.push(...rawListSchema.parse(raw).map(parseTaskUpdateRow));
       }
-      return questions;
+      // Each chunk is sorted on its own; sort the whole list so the order holds
+      // across chunk boundaries.
+      return questions.sort(
+        (a, b) =>
+          a.taskId.localeCompare(b.taskId) || a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
+      );
     },
     findReopening(questionId) {
       const raw: unknown = findReopeningStmt.get(project, questionId);

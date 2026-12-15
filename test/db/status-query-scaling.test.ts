@@ -71,6 +71,23 @@ describe('status query scaling repositories', () => {
     expect(repos.taskUpdates.listOpenQuestionsForTasks([])).toEqual([]);
   });
 
+  it('keeps open questions ordered by task across query chunks', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    const taskIds = Array.from({ length: 501 }, (_, index) => `T${String(index).padStart(3, '0')}`);
+    for (const taskId of taskIds) {
+      repos.tasks.create({ ...baseTask, taskId, status: 'review_ready' });
+    }
+    // Ask the last task first, so its row would lead if chunks were only appended.
+    for (const taskId of [...taskIds].reverse()) {
+      repos.taskUpdates.create({ taskId, kind: 'question', content: taskId, agent: null });
+    }
+
+    const ordered = repos.taskUpdates
+      .listOpenQuestionsForTasks([...taskIds].reverse())
+      .map((question) => question.taskId);
+    expect(ordered).toEqual(taskIds);
+  });
+
   it('loads the latest review for multiple tasks in one repository call', () => {
     const repos = createRepositories(openDatabase(':memory:'));
     repos.tasks.create({ ...baseTask, taskId: 'A', status: 'review_ready' });
