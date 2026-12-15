@@ -1,12 +1,12 @@
 import type { HandoffRecord, ReviewRecord, TaskRecord } from '../db/index.js';
-import { bulletList, codeBulletList, singleLine } from './markdown.js';
+import { bulletList, codeBulletList, inlineText, plainText } from './markdown.js';
 
 function renderProvenance(review: ReviewRecord): string {
   if (review.provenance.length === 0) {
     return '_None_';
   }
   return review.provenance
-    .map((entry) => `- ${singleLine(entry.field)}: ${singleLine(entry.source)}`)
+    .map((entry) => `- ${plainText(entry.field)}: ${inlineText(entry.source)}`)
     .join('\n');
 }
 
@@ -35,7 +35,7 @@ export function renderReviewPacketMarkdown(
   const decisions = handoff?.decisions ?? [];
 
   return [
-    `# Review Packet: ${singleLine(task.taskId)} — ${singleLine(task.title)}`,
+    `# Review Packet: ${inlineText(task.taskId)} — ${inlineText(task.title)}`,
     '',
     '## Plan',
     '',

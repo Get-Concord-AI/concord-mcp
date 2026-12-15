@@ -1,19 +1,19 @@
 import type { HandoffRecord, TaskRecord } from '../db/index.js';
-import { bulletList, codeBulletList, singleLine } from './markdown.js';
+import { bulletList, codeBulletList, inlineText } from './markdown.js';
 
 /** Render a human-readable HANDOFF.md for a task and its latest handoff. */
 export function renderHandoffMarkdown(task: TaskRecord, handoff: HandoffRecord): string {
   const outcome = handoff.reportedOutcome;
   return [
-    `# Handoff: ${singleLine(task.taskId)} — ${singleLine(task.title)}`,
+    `# Handoff: ${inlineText(task.taskId)} — ${inlineText(task.title)}`,
     '',
     `**Status:** ${handoff.status}`,
     `**Delivery:** ${handoff.deliveryStatus}`,
-    `**From agent:** ${singleLine(handoff.fromAgentId ?? task.agentId ?? task.agent ?? 'unknown')}`,
-    `**To agent:** ${singleLine(handoff.toAgentId ?? 'not offered')}`,
+    `**From agent:** ${inlineText(handoff.fromAgentId ?? task.agentId ?? task.agent ?? 'unknown')}`,
+    `**To agent:** ${inlineText(handoff.toAgentId ?? 'not offered')}`,
     `**Task version:** ${String(handoff.taskVersion ?? task.version)}`,
     `**Expires:** ${handoff.expiresAt ?? 'not set'}`,
-    `**Branch:** ${singleLine(task.branch ?? 'unknown')}`,
+    `**Branch:** ${inlineText(task.branch ?? 'unknown')}`,
     '',
     '## What changed',
     '',

@@ -33,6 +33,41 @@ describe('markdown list renderers', () => {
   });
 });
 
+describe('plain text items cannot open a block or an HTML tag', () => {
+  it.each([
+    ['## Tests run', '- \\## Tests run'],
+    ['> quoted', '- \\> quoted'],
+    ['- nested', '- \\- nested'],
+    ['1. first', '- 1\\. first'],
+    ['```', '- \\```'],
+    ['---', '- \\---'],
+  ])('escapes a leading block marker in %j', (item, rendered) => {
+    expect(bulletList([item])).toBe(rendered);
+  });
+
+  it('leaves a marker that is not at the start of the text alone', () => {
+    expect(bulletList(['fixed #12 and a > b'])).toBe('- fixed #12 and a > b');
+  });
+
+  it('escapes an HTML tag but not a comparison', () => {
+    expect(bulletList(['<h2>Tests run</h2>'])).toBe('- \\<h2>Tests run\\</h2>');
+    expect(bulletList(['a < b'])).toBe('- a < b');
+  });
+});
+
+describe('large input', () => {
+  it('collapses a very long run of spaces in linear time', () => {
+    const started = performance.now();
+    expect(singleLine(`a${' '.repeat(200_000)}b`)).toBe(`a${' '.repeat(200_000)}b`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('sizes a code fence for many separate backtick runs without overflowing the stack', () => {
+    const text = '`a'.repeat(150_000);
+    expect(inlineCode(text).startsWith('`` `a')).toBe(true);
+  });
+});
+
 describe('singleLine and inlineCode', () => {
   it('joins lines with one space and trims', () => {
     expect(singleLine('  one\n\n two\u2028three  ')).toBe('one two three');
