@@ -2,11 +2,13 @@ import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 
 const URL_ELICITATION_REQUIRED: number = ErrorCode.UrlElicitationRequired;
 
-export interface ToolErrorResult {
-  [key: string]: unknown;
+// A type alias, not an interface: the MCP SDK's result type has an index
+// signature, which an object type alias satisfies implicitly.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type ToolErrorResult = {
   isError: true;
   content: { type: 'text'; text: string }[];
-}
+};
 
 /**
  * A thrown tool error as the MCP SDK would report it, built here so the

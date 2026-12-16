@@ -152,7 +152,7 @@ export function takeMessageNote(
 export function appendMessageNote<
   T extends {
     content: { type: 'text'; text: string }[];
-    structuredContent?: Record<string, unknown>;
+    structuredContent?: object;
   },
 >(result: T, repos: Repositories, caller: MessageNoteCaller): T {
   const note = takeMessageNote(repos, caller);

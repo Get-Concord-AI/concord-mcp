@@ -583,6 +583,7 @@ export function registerWorkflowTools(
 
   /** Run a tool body; an error it throws still carries the caller's advisories and messages. */
   const guarded = async <T extends WorkflowToolResponse>(
+    callRepos: Repositories,
     meta: OpenCodeRequestIdentityMetadata | undefined,
     caller: MessageNoteCaller | undefined,
     body: () => T | Promise<T>,
@@ -590,7 +591,7 @@ export function registerWorkflowTools(
     try {
       return await body();
     } catch (error) {
-      return withSessionAdvisories(toolErrorResult(error), repos, meta, caller);
+      return withSessionAdvisories(toolErrorResult(error), callRepos, meta, caller);
     }
   };
 
@@ -617,10 +618,10 @@ export function registerWorkflowTools(
       inputSchema: startWorkInputShape,
     },
     (args, extra) => {
+      const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
-      return guarded(requestMeta, caller, () => {
-        const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
+      return guarded(repos, requestMeta, caller, () => {
         const requestSession = sessionForRequest(repos, requestMeta);
         // The session's kind wins alongside its id: the id embeds the kind, so
         // registering under a different one would describe an agent that is not
@@ -694,10 +695,10 @@ export function registerWorkflowTools(
       },
     },
     (args, extra) => {
+      const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
-      return guarded(requestMeta, caller, () => {
-        const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
+      return guarded(repos, requestMeta, caller, () => {
         const result = handleInspectWork(
           repos,
           args,
@@ -723,13 +724,13 @@ export function registerWorkflowTools(
       inputSchema: updateWorkInputShape,
     },
     (args, extra) => {
+      const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
-      const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
-      return guarded(requestMeta, caller, async () => {
-        const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-        // Delivery awaits, and the client's folder may become the active workspace meanwhile:
-        // the whole call stays with the workspace it started in.
-        const callRepos = workspace?.repos ?? repos;
+      // Delivery awaits, and the client's folder may become the active workspace meanwhile:
+      // the whole call stays with the workspace it started in.
+      const callRepos = workspace?.repos ?? repos;
+      const caller = messageNoteCaller(sessionForRequest(callRepos, requestMeta), args.agent_id);
+      return guarded(callRepos, requestMeta, caller, async () => {
         const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
           withSessionAdvisories(result, callRepos, requestMeta, caller);
         const telemetryWorkspaceRoot = workspace?.repoRoot;
@@ -880,10 +881,10 @@ export function registerWorkflowTools(
       inputSchema: transferWorkInputShape,
     },
     (args, extra) => {
+      const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
-      return guarded(requestMeta, caller, () => {
-        const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
+      return guarded(repos, requestMeta, caller, () => {
         const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
         recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
         onWrite?.(workspace);
@@ -923,10 +924,10 @@ export function registerWorkflowTools(
       inputSchema: finishWorkInputShape,
     },
     (args, extra) => {
+      const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
-      return guarded(requestMeta, caller, () => {
-        const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
+      return guarded(repos, requestMeta, caller, () => {
         const result = handleFinishWork(repos, withActor(repos, args, requestMeta));
         const finishedTaskFlowId = taskFlowId(telemetry, result.task.taskId);
         if (finishedTaskFlowId !== undefined) {
