@@ -22,8 +22,8 @@ export interface AgentRepository {
   upsert(agent: NewAgent, at?: string): AgentRecord;
   get(agentId: string): AgentRecord | undefined;
   list(): AgentRecord[];
-  /** Update only the human owner of a registered agent without bumping presence timestamps. */
-  setOwner(agentId: string, owner: string | null): AgentRecord | undefined;
+  /** Grant or revoke a CLI-only human-owner delegate link without bumping presence timestamps. */
+  setDelegatedOwner(agentId: string, owner: string | null): AgentRecord | undefined;
   heartbeat(agentId: string, at?: string): AgentRecord | undefined;
   /** Never changes the reported status, so a `done` agent that keeps writing stays `done`. */
   recordActivity(agentId: string, at?: string): AgentRecord | undefined;
@@ -86,7 +86,9 @@ export function createAgentRepository(db: ConcordDatabase): AgentRepository {
   const upsertStmt = db.prepare(buildUpsertSql());
   const getStmt = db.prepare('SELECT * FROM agents WHERE agent_id = ?');
   const listStmt = db.prepare('SELECT * FROM agents ORDER BY first_seen ASC, agent_id ASC');
-  const setOwnerStmt = db.prepare('UPDATE agents SET owner = @owner WHERE agent_id = @agent_id');
+  const setDelegatedOwnerStmt = db.prepare(
+    'UPDATE agents SET delegated_owner = @owner WHERE agent_id = @agent_id',
+  );
   const heartbeatStmt = db.prepare(
     'UPDATE agents SET heartbeat_at = @now, last_seen = @now WHERE agent_id = @agent_id',
   );
@@ -140,8 +142,8 @@ export function createAgentRepository(db: ConcordDatabase): AgentRepository {
       const raw: unknown = listStmt.all();
       return rawListSchema.parse(raw).map(parseAgentRow);
     },
-    setOwner(agentId, owner) {
-      setOwnerStmt.run({ agent_id: agentId, owner });
+    setDelegatedOwner(agentId, owner) {
+      setDelegatedOwnerStmt.run({ agent_id: agentId, owner });
       return get(agentId);
     },
     heartbeat(agentId, at = new Date().toISOString()) {

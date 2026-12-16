@@ -44,6 +44,7 @@ describe('versioned task lifecycle', () => {
       kind: 'codex',
       owner: 'alex',
     });
+    repos.agents.setDelegatedOwner('codex:supervisor', 'alex');
     handleClaimWork(repos, {
       task_id: 'TASK-1',
       title: 'Lifecycle',
@@ -749,7 +750,14 @@ describe('versioned task lifecycle', () => {
       staleAt,
     );
     handleRegisterAgent(repos, { agent_id: 'codex:delegate', kind: 'codex', owner: 'alex' }, now);
+    repos.agents.setDelegatedOwner('codex:delegate', 'alex');
     handleRegisterAgent(repos, { agent_id: 'codex:other', kind: 'codex', owner: 'sam' }, now);
+    repos.agents.setDelegatedOwner('codex:other', 'sam');
+    handleRegisterAgent(
+      repos,
+      { agent_id: 'codex:self-declared', kind: 'codex', owner: 'alex' },
+      now,
+    );
 
     handleClaimWork(repos, {
       task_id: 'TASK-STALE-CLOSE',
@@ -791,7 +799,48 @@ describe('versioned task lifecycle', () => {
         },
         now,
       ),
-    ).toThrow(/current owner/u);
+    ).toThrow(/registered delegate for human owner alex/u);
+
+    // Self-declared agent.owner without CLI delegate grant cannot close stale work.
+    expect(() =>
+      handleCloseStaleTask(
+        repos,
+        {
+          task_id: 'TASK-STALE-CLOSE',
+          agent_id: 'codex:self-declared',
+          expected_version: 1,
+          reason: 'self-declared owner',
+        },
+        now,
+      ),
+    ).toThrow(/registered delegate for human owner alex/u);
+
+    // Holder itself cannot bypass delegate or liveness checks via handleCloseStaleTask.
+    expect(() =>
+      handleCloseStaleTask(
+        repos,
+        {
+          task_id: 'TASK-STALE-CLOSE',
+          agent_id: 'claude-code:away',
+          expected_version: 1,
+          reason: 'holder self-close via stale path',
+        },
+        staleAt + 1000,
+      ),
+    ).toThrow(/registered delegate for human owner alex/u);
+    repos.agents.setDelegatedOwner('claude-code:away', 'alex');
+    expect(() =>
+      handleCloseStaleTask(
+        repos,
+        {
+          task_id: 'TASK-STALE-CLOSE',
+          agent_id: 'claude-code:away',
+          expected_version: 1,
+          reason: 'active holder self-close via stale path',
+        },
+        staleAt + 1000,
+      ),
+    ).toThrow(/still active/u);
 
     // Ordinary finish_work remains strictly holder-only even for a delegate,
     // including on a released (proposed, agentId: null) task.

@@ -32,16 +32,16 @@ export function runOwnerRegister(cwd: string, agentId: string, ownerName: string
           `Agent ${normalizedAgentId} is not registered in this workspace. Register the agent first before assigning a human owner.`,
         );
       }
-      if (existing.owner !== null && existing.owner !== normalizedOwner) {
+      if (existing.delegatedOwner !== null && existing.delegatedOwner !== normalizedOwner) {
         throw new Error(
-          `Agent ${normalizedAgentId} is already registered to human owner ${existing.owner}.`,
+          `Agent ${normalizedAgentId} is already registered to human owner ${existing.delegatedOwner}.`,
         );
       }
-      if (existing.owner === normalizedOwner) {
+      if (existing.delegatedOwner === normalizedOwner) {
         return `Agent ${normalizedAgentId} is already registered as a delegate for human owner ${normalizedOwner}.`;
       }
 
-      context.repos.agents.setOwner(normalizedAgentId, normalizedOwner);
+      context.repos.agents.setDelegatedOwner(normalizedAgentId, normalizedOwner);
       return `Registered ${normalizedAgentId} as a delegate for human owner ${normalizedOwner}.`;
     });
     return transact.immediate();
@@ -64,11 +64,11 @@ export function runOwnerUnregister(cwd: string, agentId: string): string {
       if (existing === undefined) {
         throw new Error(`Agent ${normalizedAgentId} is not registered in this workspace.`);
       }
-      if (existing.owner === null) {
+      if (existing.delegatedOwner === null) {
         return `Agent ${normalizedAgentId} has no human owner registered.`;
       }
-      const previousOwner = existing.owner;
-      context.repos.agents.setOwner(normalizedAgentId, null);
+      const previousOwner = existing.delegatedOwner;
+      context.repos.agents.setDelegatedOwner(normalizedAgentId, null);
       return `Unregistered ${normalizedAgentId} from human owner ${previousOwner}.`;
     });
     return transact.immediate();
@@ -83,8 +83,8 @@ export function runOwnerList(cwd: string): string {
   try {
     const delegates = context.repos.agents
       .list()
-      .filter((agent) => agent.owner !== null)
-      .map((agent) => `${agent.agentId} -> ${agent.owner ?? ''}`);
+      .filter((agent) => agent.delegatedOwner !== null)
+      .map((agent) => `${agent.agentId} -> ${agent.delegatedOwner ?? ''}`);
     if (delegates.length === 0) {
       return 'No human-owner delegates registered.';
     }

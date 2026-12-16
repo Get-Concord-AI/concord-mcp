@@ -67,7 +67,8 @@ describe('concord owner', () => {
     const after = openContext(dir);
     const agent = after.repos.agents.get('codex:delegate');
     after.repos.db.close();
-    expect(agent?.owner).toBe('alex');
+    expect(agent?.delegatedOwner).toBe('alex');
+    expect(agent?.owner).toBeNull();
     expect(agent?.lastSeen).toBe(past);
     expect(agent?.heartbeatAt).toBe(past);
 
@@ -83,7 +84,8 @@ describe('concord owner', () => {
   it('is idempotent when re-registering the same human owner', () => {
     const dir = repoDir();
     const ctx = openContext(dir);
-    ctx.repos.agents.upsert({ agentId: 'codex:delegate', kind: 'codex', owner: 'alex' });
+    ctx.repos.agents.upsert({ agentId: 'codex:delegate', kind: 'codex' });
+    ctx.repos.agents.setDelegatedOwner('codex:delegate', 'alex');
     ctx.repos.db.close();
 
     const output = runOwnerRegister(dir, 'codex:delegate', 'alex');
@@ -95,7 +97,8 @@ describe('concord owner', () => {
   it('rejects unregistered agents, empty inputs, and conflicting human owners', () => {
     const dir = repoDir();
     const ctx = openContext(dir);
-    ctx.repos.agents.upsert({ agentId: 'codex:delegate', kind: 'codex', owner: 'alex' });
+    ctx.repos.agents.upsert({ agentId: 'codex:delegate', kind: 'codex' });
+    ctx.repos.agents.setDelegatedOwner('codex:delegate', 'alex');
     ctx.repos.db.close();
 
     expect(() => runOwnerRegister(dir, 'codex:missing', 'alex')).toThrow(
@@ -193,5 +196,53 @@ describe('concord owner', () => {
     const workStatePath = join(concordPath, 'WORK_STATE.json');
     expect(existsSync(workStatePath)).toBe(true);
     expect(readFileSync(workStatePath, 'utf8')).toContain('"status": "closed"');
+  });
+
+  it('does not treat self-declared agent.owner as a CLI delegate grant', () => {
+    const dir = repoDir();
+    const ctx = openContext(dir);
+    handleRegisterAgent(ctx.repos, {
+      agent_id: 'claude-code:holder',
+      kind: 'claude-code',
+      owner: 'alex',
+    });
+    handleClaimWork(ctx.repos, {
+      task_id: 'TASK-SELF-OWNER',
+      title: 'Task owned by alex',
+      owner: 'alex',
+      agent_id: 'claude-code:holder',
+    });
+    handleRegisterAgent(ctx.repos, {
+      agent_id: 'codex:self-declared',
+      kind: 'codex',
+      owner: 'alex',
+    });
+    ctx.repos.db.close();
+
+    expect(runOwnerList(dir)).toBe('No human-owner delegates registered.');
+
+    // Even the holder itself cannot bypass delegate/liveness checks via concord owner close.
+    expect(() =>
+      runOwnerClose(dir, 'TASK-SELF-OWNER', 'claude-code:holder', 1, 'Bypass attempt'),
+    ).toThrow(/registered delegate for human owner alex/u);
+
+    // Self-declared agent cannot force-reassign or close without CLI registration.
+    const check = openContext(dir);
+    expect(() =>
+      handleReassignTask(check.repos, {
+        task_id: 'TASK-SELF-OWNER',
+        to_agent_id: 'codex:self-declared',
+        agent_id: 'codex:self-declared',
+        expected_version: 1,
+        reason: 'Self-declared owner attempt',
+        force: true,
+      }),
+    ).toThrow(/registered agent for human owner alex/u);
+    check.repos.db.close();
+
+    // CLI registration still succeeds cleanly and is not blocked by self-declared owner.
+    expect(runOwnerRegister(dir, 'codex:self-declared', 'sam')).toBe(
+      'Registered codex:self-declared as a delegate for human owner sam.',
+    );
   });
 });

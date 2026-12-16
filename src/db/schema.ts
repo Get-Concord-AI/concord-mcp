@@ -330,4 +330,10 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE agent_endpoints ADD COLUMN receiver_owner TEXT;
   `,
+  // 023 — CLI-only human-owner delegate grant. Separate from agents.owner
+  // (which an agent can supply via start_work) so MCP calls cannot
+  // self-grant delegate authority.
+  `
+  ALTER TABLE agents ADD COLUMN delegated_owner TEXT;
+  `,
 ];

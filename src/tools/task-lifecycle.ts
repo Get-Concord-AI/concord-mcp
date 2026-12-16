@@ -58,7 +58,9 @@ function taskAtVersion(repos: Repositories, taskId: string, expectedVersion: num
 }
 
 function isHumanSupervisor(actor: AgentRecord, task: TaskRecord): boolean {
-  return actor.owner !== null && task.owner !== null && actor.owner === task.owner;
+  return (
+    actor.delegatedOwner !== null && task.owner !== null && actor.delegatedOwner === task.owner
+  );
 }
 
 function isAgentPresent(repos: Repositories, agentId: string, now: number): boolean {
@@ -275,8 +277,8 @@ export function handleReassignTask(
         task.owner === null && unfinishedClaimed && !hasPresentHolder(repos, task, checkNow);
       const delegated = isHumanSupervisor(actor, task);
       const canForce = delegated || staleUnowned;
-      if (delegated && actor.owner !== null) {
-        delegatedByOwner = actor.owner;
+      if (delegated && actor.delegatedOwner !== null) {
+        delegatedByOwner = actor.delegatedOwner;
       }
       if (input.force !== true || !canForce) {
         if (task.owner === null && task.status === 'proposed') {
@@ -365,21 +367,18 @@ export function handleCloseStaleTask(
         `Task ${task.taskId} is ${task.status}; only unfinished claimed work can be closed via stale recovery.`,
       );
     }
-    let delegatedByOwner: string | undefined;
-    if (task.agentId !== actor.agentId) {
-      const canDelegateClose =
-        actor.owner !== null && (task.owner === null || actor.owner === task.owner);
-      if (!canDelegateClose) {
-        requireOwner(task, actor);
-      }
-      if (hasPresentHolder(repos, task, checkNow)) {
-        throw new Error(
-          `Agent ${actor.agentId} cannot close ${task.taskId} while its current owner (${task.agentId ?? 'unassigned'}) is still active.`,
-        );
-      }
-      if (actor.owner !== null) {
-        delegatedByOwner = actor.owner;
-      }
+    const delegatedOwner = actor.delegatedOwner;
+    if (delegatedOwner === null || (task.owner !== null && delegatedOwner !== task.owner)) {
+      const authority =
+        task.owner === null
+          ? 'a registered human-owner delegate'
+          : `a registered delegate for human owner ${task.owner}`;
+      throw new Error(`Only ${authority} can close stale task ${task.taskId}.`);
+    }
+    if (hasPresentHolder(repos, task, checkNow)) {
+      throw new Error(
+        `Agent ${actor.agentId} cannot close ${task.taskId} while its current owner (${task.agentId ?? 'unassigned'}) is still active.`,
+      );
     }
     return executeTransition(repos, {
       task,
@@ -391,7 +390,7 @@ export function handleCloseStaleTask(
       assignedAgentId: null,
       leaseExpiresAt: null,
       reason: input.reason,
-      delegatedByOwner,
+      delegatedByOwner: delegatedOwner,
     });
   });
   return transact.immediate();
