@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { CONCORD_SERVER_COMMAND, CONCORD_TOML_KEY } from './mcp-config.js';
-import { tomlKeyPath, tomlLines, type TomlLine } from './toml-lines.js';
+import { tomlAssignment, tomlHeader, tomlKeyPath, tomlLines, type TomlLine } from './toml-lines.js';
 
 /** The TOML table Codex reads Concord's server definition from. */
 export const CODEX_SECTION_HEADER = '[mcp_servers.concord]';
@@ -87,29 +87,48 @@ export function upsertCodexMcpServer(existing: string | undefined): string {
 }
 
 function addServerTable(source: string): string {
-  const section = `${CODEX_SECTION_HEADER}\ncommand = "${CONCORD_SERVER_COMMAND}"\n`;
+  const command = `command = "${CONCORD_SERVER_COMMAND}"`;
+  const section = `${CODEX_SECTION_HEADER}\n${command}\n`;
   if (source.trim() === '') {
     return section;
   }
 
   const lines = [...tomlLines(source)];
-  const found = lines.findIndex(
-    (line) => startsStatement(line) && line.text.trim() === CODEX_SECTION_HEADER,
-  );
-  const start = found === -1 ? lines.length : found;
+  const found = lines.findIndex(isServerHeader);
+  if (found !== -1) return setCommand(lines, found, command);
+  return `${withTrailingBlankLine(lines.map((line) => line.text))}${section}`;
+}
 
-  // Our table runs until the next table header; a nested `[mcp_servers.concord.env]`
-  // is such a header, so any subtable the user added is preserved as trailing content.
-  // So are the comments above it, such as the hooks begin marker.
-  let tailStart = found === -1 ? lines.length : tableEnd(lines, found);
-  while (tailStart < lines.length && lines[tailStart]?.text.trim() === '') tailStart += 1;
+/** Concord's own table header, however the user spells or comments it. */
+function isServerHeader(line: TomlLine): boolean {
+  if (!startsStatement(line)) return false;
+  const header = tomlHeader(line.text);
+  return header?.array === false && header.path === 'mcp_servers.concord';
+}
 
-  const head = withTrailingBlankLine(lines.slice(0, start).map((line) => line.text));
-  const tail = lines
-    .slice(tailStart)
-    .map((line) => line.text)
-    .join('\n');
-  return tail === '' ? `${head}${section}` : `${head}${section}\n${tail}`;
+/**
+ * Points an existing table at Concord's command, keeping every other line. A table
+ * with its own `args` or `url` runs the user's own server and is left as it is.
+ */
+function setCommand(lines: readonly TomlLine[], header: number, command: string): string {
+  const texts = lines.map((line) => line.text);
+  const end = tableEnd(lines, header);
+  const assignments = lines
+    .slice(header + 1, end)
+    .map((line) => (startsStatement(line) ? tomlAssignment(line.text) : undefined));
+  if (assignments.some((entry) => entry?.path === 'args' || entry?.path === 'url')) {
+    return texts.join('\n');
+  }
+  const at = assignments.findIndex((entry) => entry?.path === 'command');
+  if (at === -1) {
+    texts.splice(header + 1, 0, command);
+  } else if (!assignments[at]?.value.startsWith(`"${CONCORD_SERVER_COMMAND}"`)) {
+    const first = header + 1 + at;
+    let next = first + 1;
+    while (next < end && lines[next]?.inString === true) next += 1;
+    texts.splice(first, next - first, command);
+  }
+  return texts.join('\n');
 }
 
 const HOOKS_BEGIN = '# >>> concord hooks >>>';

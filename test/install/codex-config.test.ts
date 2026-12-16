@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -412,5 +413,30 @@ describe('removeCodexMcpServer', () => {
   it('ignores header-like lines inside multi-line strings', () => {
     const source = '[notes]\ntext = """\n[mcp_servers.concord]\n"""\n';
     expect(removeCodexMcpServer(source)).toBe(source);
+  });
+});
+
+describe('upsertCodexMcpServer with a table the user wrote', () => {
+  it("leaves the user's own server as it is", () => {
+    const own =
+      '[mcp_servers.concord]\ncommand = "node"\nargs = ["/opt/my-concord/server.js"]\n' +
+      'env = { MY_TOKEN = "abc" }\n';
+    expect(upsertCodexMcpServer(own)).toBe(own);
+  });
+
+  it('keeps the settings a user added to the Concord entry', () => {
+    const out = upsertCodexMcpServer(
+      '[mcp_servers.concord]\ncommand = "concord-mcp"\nstartup_timeout_sec = 60\nenabled = false\n',
+    );
+    expect(out).toContain('startup_timeout_sec = 60');
+    expect(out).toContain('enabled = false');
+  });
+
+  it.each([
+    ['with a comment', '[mcp_servers.concord] # team tool'],
+    ['with a quoted key', '[mcp_servers."concord"]'],
+  ])('does not define the table twice when the header is written %s', (_name, header) => {
+    const out = upsertCodexMcpServer(`${header}\ncommand = "concord-mcp"\n`);
+    expect(() => parse(out)).not.toThrow();
   });
 });
