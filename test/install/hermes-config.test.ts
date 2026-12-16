@@ -336,3 +336,58 @@ describe('Hermes setup leaves the rest of config.yaml alone', () => {
     expect(hermesConfigInstalled(env)).toBe(true);
   });
 });
+
+describe('Hermes setup with YAML anchors and aliases', () => {
+  it.each([
+    [
+      'shares the env setup edits',
+      'mcp_servers:\n  concord:\n    env: &shared\n      CONCORD_REPO_ROOT: /shared\n' +
+        '  other:\n    env: *shared\n',
+      'mcp_servers.other.env',
+      { CONCORD_REPO_ROOT: '/shared' },
+    ],
+    [
+      'merges the env setup edits',
+      'mcp_servers:\n  concord:\n    env: &shared\n      A: 1\n' +
+        '  other:\n    env:\n      <<: *shared\n',
+      'mcp_servers.other.env',
+      { '<<': { A: 1 } },
+    ],
+    [
+      'shares a hook list setup rewrites',
+      'hooks:\n  pre_llm_call: &mine\n    - command: mine.sh\n  post_tool_call: *mine\n',
+      'hooks.post_tool_call',
+      [{ command: 'mine.sh' }],
+    ],
+  ])('leaves another entry unchanged when it %s', (_name, yaml, key, value) => {
+    const { env, path } = fixture();
+    seed(path, yaml);
+    installHermesMcpConfig(env);
+    expect(hermesConfigInstalled(env)).toBe(true);
+    expect(load(readFileSync(path, 'utf8'))).toHaveProperty(key, value);
+  });
+
+  it('keeps long numbers when the entry it edits is the alias', () => {
+    const { env, path } = fixture();
+    seed(
+      path,
+      'mcp_servers:\n  other:\n    env: &shared\n      ID: 1234567890123456789\n' +
+        '  concord:\n    env: *shared # keep\n',
+    );
+    installHermesMcpConfig(env);
+    const written = readFileSync(path, 'utf8');
+    expect(written.match(/ID: 1234567890123456789$/gmu)).toHaveLength(2);
+    // Hermes reads with PyYAML, which rejects an anchor defined twice.
+    expect(written.match(/&shared/gu)).toHaveLength(1);
+    expect(written).toContain('# keep');
+  });
+
+  it('uninstalls a server whose env another one aliases', () => {
+    const { env, path } = fixture();
+    seed(path, 'mcp_servers:\n  concord:\n    env: &mine\n      A: 1\n  other:\n    env: *mine\n');
+    uninstallHermesMcpConfig(env);
+    expect(load(readFileSync(path, 'utf8'))).toEqual({
+      mcp_servers: { other: { env: { A: 1 } } },
+    });
+  });
+});

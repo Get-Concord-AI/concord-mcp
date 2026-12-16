@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import { load } from 'js-yaml';
-import { isMap, parseDocument, type Document } from 'yaml';
+import { isAlias, isMap, isNode, parseDocument, visit, type Document } from 'yaml';
 import { z } from 'zod';
 
 const mappingSchema = z.record(z.string(), z.unknown());
@@ -11,6 +11,21 @@ type Mapping = z.infer<typeof mappingSchema>;
 /** Whether the file holds no YAML at all, which `load` rejects instead of returning nothing. */
 export function isBlankYaml(source: string): boolean {
   return source.split('\n').every((line) => /^\s*(?:#.*)?$/u.test(line));
+}
+
+/** Each alias becomes its own copy, so an edit cannot change or orphan what shares a value. */
+function expandAliases(document: Document): void {
+  visit(document, (_key, alias) => {
+    if (!isAlias(alias)) return undefined;
+    const copy = alias.resolve(document)?.clone();
+    if (!isNode(copy)) return undefined;
+    Object.assign(copy, { comment: alias.comment, commentBefore: alias.commentBefore });
+    // PyYAML, which Hermes reads with, rejects an anchor defined twice.
+    visit(copy, (_copyKey, node) => {
+      if (isNode(node)) delete node.anchor;
+    });
+    return copy;
+  });
 }
 
 function applyChanges(document: Document, path: string[], before: Mapping, after: Mapping): void {
@@ -42,6 +57,7 @@ export function editYamlFile(path: string, next: Mapping): string {
   }
   const before = isBlankYaml(source) ? {} : mappingSchema.parse(load(source) ?? {});
   if (isDeepStrictEqual(before, next)) return source;
+  expandAliases(document);
   applyChanges(document, [], before, next);
   return document.toString({ lineWidth: 0 });
 }
