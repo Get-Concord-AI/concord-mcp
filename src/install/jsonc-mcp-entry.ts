@@ -82,13 +82,28 @@ export function upsertJsoncMcpEntry(text: string | undefined, spec: JsoncMcpEntr
   return `${source.slice(0, close)}${comma ? ',' : ''}\n  "${spec.serversKey}": {\n    "${CONCORD_SERVER_KEY}": ${entry}\n  }\n${source.slice(close)}`;
 }
 
-/** Remove Concord's entry, leaving everything else as written. */
-export function removeJsoncMcpEntry(text: string, spec: Pick<JsoncMcpEntry, 'serversKey'>): string {
+/**
+ * Remove Concord's entry, leaving everything else as written. When the spec
+ * pins `fields`, an entry that sets one of them to another value (a user's own
+ * `type: "http"` server) is not Concord's and stays.
+ */
+export function removeJsoncMcpEntry(
+  text: string,
+  spec: Pick<JsoncMcpEntry, 'serversKey' | 'fields'>,
+): string {
   parseJsoncObject(text);
   const range = propertyObject(text, spec.serversKey);
   if (range === undefined) return text;
   const child = propertyObject(text.slice(range.open, range.close + 1), CONCORD_SERVER_KEY);
   if (child === undefined) return text;
+  const entry = parseJsoncObject(text.slice(range.open + child.open, range.open + child.close + 1));
+  if (
+    Object.entries(spec.fields ?? {}).some(
+      ([key, value]) => entry[key] !== undefined && entry[key] !== value,
+    )
+  ) {
+    return text;
+  }
   return removeProperty(text, range, {
     key: range.open + child.key,
     close: range.open + child.close,

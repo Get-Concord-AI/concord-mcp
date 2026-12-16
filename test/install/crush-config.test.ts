@@ -55,6 +55,11 @@ describe('Crush config', () => {
     });
   });
 
+  it('leaves a user-written concord server of another type in place on uninstall', () => {
+    const source = '{"mcp":{"concord":{"type":"http","url":"https://example.test/mcp"}}}\n';
+    expect(removeCrushConfig(source)).toBe(source);
+  });
+
   it('installs privately where Crush looks, reports itself, and uninstalls', () => {
     const home = mkdtempSync(join(tmpdir(), 'concord-crush-'));
     homes.push(home);
