@@ -616,3 +616,16 @@ describe('Qwen Code registration', () => {
     expect(settings.mcpServers.concord.env.CONCORD_AGENT_KIND).toBe('qwen');
   });
 });
+
+describe('grok config with an array table after the Concord table', () => {
+  const sources = '[[marketplace.sources]]\nname = "team plugins"';
+  const existing = `[mcp_servers.concord]\ncommand = "concord-mcp"\nargs = []\n\n${sources}\n`;
+
+  it('keeps it when Concord is registered again', () => {
+    expect(upsertGrokMcpServer(existing)).toContain(sources);
+  });
+
+  it('keeps it when Concord is removed', () => {
+    expect(removeGrokMcpServer(existing)).toContain(sources);
+  });
+});

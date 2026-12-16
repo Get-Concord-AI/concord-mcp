@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
-import { inlineTableKeys, tomlKeyPath, tomlLines } from './toml-lines.js';
+import { inlineTableKeys, tomlHeader, tomlKeyPath, tomlLines } from './toml-lines.js';
 
 /** The key Concord registers itself under in an `mcpServers` map. */
 export const CONCORD_SERVER_KEY = 'concord';
@@ -283,7 +283,7 @@ export function removeGrokMcpServer(existing: string): string {
   let inOwnedFence = false;
   let inConcordTable = false;
 
-  for (const { text: line, inString } of tomlLines(existing)) {
+  for (const { text: line, inString, inValue } of tomlLines(existing)) {
     if (!inString && line.trim() === GROK_FENCE_START) {
       inOwnedFence = true;
       inConcordTable = false;
@@ -294,9 +294,10 @@ export function removeGrokMcpServer(existing: string): string {
       continue;
     }
 
-    const table = inString ? undefined : /^\s*\[([^\]]+)\]\s*(?:#.*)?$/u.exec(line)?.[1];
+    // `[[array]]` headers end the Concord table too.
+    const table = inString || inValue ? undefined : tomlHeader(line)?.path;
     if (table !== undefined) {
-      inConcordTable = CONCORD_TOML_KEY.test(tomlKeyPath(table));
+      inConcordTable = CONCORD_TOML_KEY.test(table);
       if (inConcordTable) continue;
     }
     if (!inConcordTable) preserved.push(line);
