@@ -591,7 +591,8 @@ export function registerWorkflowTools(
     try {
       return await body();
     } catch (error) {
-      return withSessionAdvisories(toolErrorResult(error), callRepos, meta, caller);
+      const thrown = error instanceof Error ? error : String(error);
+      return withSessionAdvisories(toolErrorResult(thrown), callRepos, meta, caller);
     }
   };
 

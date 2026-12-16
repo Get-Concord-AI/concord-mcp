@@ -15,10 +15,10 @@ export type ToolErrorResult = {
  * result can still carry the caller's advisories and waiting messages. A URL
  * elicitation request is rethrown, exactly as the SDK passes it through.
  */
-export function toolErrorResult(error: unknown): ToolErrorResult {
+export function toolErrorResult(error: Error | string): ToolErrorResult {
   if (error instanceof McpError && error.code === URL_ELICITATION_REQUIRED) throw error;
   return {
     isError: true,
-    content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
+    content: [{ type: 'text', text: typeof error === 'string' ? error : error.message }],
   };
 }
