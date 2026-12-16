@@ -440,3 +440,38 @@ describe('upsertCodexMcpServer with a table the user wrote', () => {
     expect(() => parse(out)).not.toThrow();
   });
 });
+
+describe('Concord registered through a package runner', () => {
+  it('moves a pinned npx registration onto concord-mcp, keeping the other settings', () => {
+    const out = upsertCodexMcpServer(
+      '[mcp_servers.concord]\ncommand = "npx"\nargs = ["-y", "@concord-ai/concord-mcp@0.1.0"]\n' +
+        'startup_timeout_sec = 60\n',
+    );
+    expect(out).toBe('[mcp_servers.concord]\ncommand = "concord-mcp"\nstartup_timeout_sec = 60\n');
+    expect(() => parse(out)).not.toThrow();
+  });
+
+  it('handles args written before the command', () => {
+    const out = upsertCodexMcpServer(
+      '[mcp_servers.concord]\nargs = [\'@concord-ai/concord-mcp\']\ncommand = "npx"\n',
+    );
+    expect(out).toBe('[mcp_servers.concord]\ncommand = "concord-mcp"\n');
+  });
+});
+
+describe("removeCodexMcpServer with the user's own server", () => {
+  it.each([
+    ['its own command and args', 'command = "node"\nargs = ["/opt/my-concord/server.js"]'],
+    ['a url', 'url = "https://example.test/mcp"'],
+  ])('leaves a server with %s, as setup does', (_name, body) => {
+    const source = `[mcp_servers.concord]\n${body}\n\n[mcp_servers.concord.env]\nMY_TOKEN = "abc"\n`;
+    expect(removeCodexMcpServer(source)).toBe(source);
+    expect(upsertCodexMcpServer(source)).toBe(source);
+  });
+
+  it('still removes the npx registration Concord manages', () => {
+    const source =
+      '[mcp_servers.concord]\ncommand = "npx"\nargs = ["-y", "@concord-ai/concord-mcp"]\n\n[tui]\nx = 1\n';
+    expect(removeCodexMcpServer(source)).toBe('[tui]\nx = 1\n');
+  });
+});

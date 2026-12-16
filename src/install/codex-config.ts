@@ -2,8 +2,16 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { CONCORD_SERVER_COMMAND, CONCORD_TOML_KEY } from './mcp-config.js';
-import { tomlAssignment, tomlHeader, tomlKeyPath, tomlLines, type TomlLine } from './toml-lines.js';
+import { CONCORD_SERVER_COMMAND, CONCORD_TOML_KEY, isConcordWrittenEntry } from './mcp-config.js';
+import {
+  decodeTomlBasicString,
+  tomlAssignment,
+  tomlHeader,
+  tomlKeyPath,
+  tomlLines,
+  type TomlAssignment,
+  type TomlLine,
+} from './toml-lines.js';
 
 /** The TOML table Codex reads Concord's server definition from. */
 export const CODEX_SECTION_HEADER = '[mcp_servers.concord]';
@@ -106,28 +114,93 @@ function isServerHeader(line: TomlLine): boolean {
   return header?.array === false && header.path === 'mcp_servers.concord';
 }
 
-/**
- * Points an existing table at Concord's command, keeping every other line. A table
- * with its own `args` or `url` runs the user's own server and is left as it is.
- */
-function setCommand(lines: readonly TomlLine[], header: number, command: string): string {
-  const texts = lines.map((line) => line.text);
+/** A one-line TOML string value, or undefined for anything else. */
+function tomlStringValue(value: string): string | undefined {
+  const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/u.exec(value)?.[1];
+  if (basic !== undefined) return decodeTomlBasicString(basic);
+  return /^'([^']*)'\s*(?:#.*)?$/u.exec(value)?.[1];
+}
+
+/** A one-line TOML array of strings, or undefined for anything else. */
+function tomlStringArray(value: string): string[] | undefined {
+  const body = /^\[(.*)\]\s*(?:#.*)?$/u.exec(value)?.[1];
+  if (body === undefined) return undefined;
+  const item = /\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*(?:,|$)/uy;
+  const items: string[] = [];
+  let index = 0;
+  while (body.slice(index).trim() !== '') {
+    item.lastIndex = index;
+    const quoted = item.exec(body)?.[1];
+    const parsed = quoted === undefined ? undefined : tomlStringValue(quoted);
+    if (parsed === undefined) return undefined;
+    items.push(parsed);
+    index = item.lastIndex;
+  }
+  return items;
+}
+
+/** The assignments of the table at `header`, one per line (undefined where none starts). */
+function tableAssignments(
+  lines: readonly TomlLine[],
+  header: number,
+): { end: number; assignments: (TomlAssignment | undefined)[] } {
   const end = tableEnd(lines, header);
   const assignments = lines
     .slice(header + 1, end)
     .map((line) => (startsStatement(line) ? tomlAssignment(line.text) : undefined));
-  if (assignments.some((entry) => entry?.path === 'args' || entry?.path === 'url')) {
-    return texts.join('\n');
-  }
+  return { end, assignments };
+}
+
+/**
+ * Whether the server table is one Concord manages: no `url`, and either no `args` or the
+ * shape Concord writes or once wrote through a package runner (`isConcordWrittenEntry`).
+ * Anything else runs the user's own server, so setup and uninstall leave it as it is.
+ */
+function isConcordServerTable(assignments: readonly (TomlAssignment | undefined)[]): boolean {
+  if (assignments.some((entry) => entry?.path === 'url')) return false;
+  const argsValue = assignments.find((entry) => entry?.path === 'args')?.value;
+  // A command alone is pointed at Concord's, as it always was.
+  if (argsValue === undefined) return true;
+  const args = tomlStringArray(argsValue);
+  if (args === undefined) return false;
+  const commandValue = assignments.find((entry) => entry?.path === 'command')?.value;
+  const command = commandValue === undefined ? undefined : tomlStringValue(commandValue);
+  return isConcordWrittenEntry(command === undefined ? { args } : { command, args });
+}
+
+interface LineEdit {
+  readonly start: number;
+  readonly count: number;
+  readonly text: readonly string[];
+}
+
+/**
+ * Points Concord's table at Concord's command, keeping every other line. A runner's
+ * `args` naming the package are dropped, since Concord now runs the command directly.
+ */
+function setCommand(lines: readonly TomlLine[], header: number, command: string): string {
+  const texts = lines.map((line) => line.text);
+  const { end, assignments } = tableAssignments(lines, header);
+  if (!isConcordServerTable(assignments)) return texts.join('\n');
+
+  const edits: LineEdit[] = [];
   const at = assignments.findIndex((entry) => entry?.path === 'command');
   if (at === -1) {
-    texts.splice(header + 1, 0, command);
+    edits.push({ start: header + 1, count: 0, text: [command] });
   } else if (!assignments[at]?.value.startsWith(`"${CONCORD_SERVER_COMMAND}"`)) {
     const first = header + 1 + at;
     let next = first + 1;
     while (next < end && lines[next]?.inString === true) next += 1;
-    texts.splice(first, next - first, command);
+    edits.push({ start: first, count: next - first, text: [command] });
   }
+  const argsAt = assignments.findIndex((entry) => entry?.path === 'args');
+  const args = argsAt === -1 ? undefined : tomlStringArray(assignments[argsAt]?.value ?? '');
+  if (args !== undefined && args.length > 0) {
+    edits.push({ start: header + 1 + argsAt, count: 1, text: [] });
+  }
+  // From the bottom up, and a removal before an insertion at the same line.
+  edits.sort((a, b) => b.start - a.start || b.count - a.count);
+  for (const edit of edits) texts.splice(edit.start, edit.count, ...edit.text);
   return texts.join('\n');
 }
 
@@ -509,6 +582,11 @@ export function removeCodexMcpServer(source: string): string {
 /** Each table's own lines, so the comments above the table after it stay. */
 function removeServerTables(source: string): string {
   const lines = [...tomlLines(source)];
+  // The user's own server under Concord's name stays, as setup leaves it.
+  const server = lines.findIndex(isServerHeader);
+  if (server !== -1 && !isConcordServerTable(tableAssignments(lines, server).assignments)) {
+    return source;
+  }
   const removed = new Set<number>();
   for (const [index, line] of lines.entries()) {
     const table = headerKey(line);
