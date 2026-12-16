@@ -15,6 +15,8 @@ import {
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { liveSession } from './live-session.js';
+import { appendMessageNote, messageNoteCaller, type MessageNoteCaller } from './message-note.js';
+import { toolErrorResult, type ToolErrorResult } from './tool-error.js';
 import { recordTaskTransition, taskFlowId } from '../telemetry/task-transitions.js';
 import type { TelemetryRecorder } from '../telemetry/events.js';
 import type { WorkspaceContext } from '../workspaces/manager.js';
@@ -572,18 +574,37 @@ export function registerWorkflowTools(
     };
   };
 
+  /** `caller` is who the call's waiting-message note is for, resolved when it started. */
   const withSessionAdvisories = <T extends WorkflowToolResponse>(
     result: T,
     callRepos: Repositories = repos,
     meta?: OpenCodeRequestIdentityMetadata,
+    caller?: MessageNoteCaller,
     redacted: readonly SecretKind[] = [],
-  ): T =>
-    withRedactionNotice(
+  ): T => {
+    const advised = withRedactionNotice(
       withAdapterAdvisory(
         withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
       ),
       redacted,
     );
+    return caller === undefined ? advised : appendMessageNote(advised, callRepos, caller);
+  };
+
+  /** Run a tool body; an error it throws still carries the caller's advisories and messages. */
+  const guarded = async <T extends WorkflowToolResponse>(
+    callRepos: Repositories,
+    meta: OpenCodeRequestIdentityMetadata | undefined,
+    caller: MessageNoteCaller | undefined,
+    body: () => T | Promise<T>,
+  ): Promise<T | ToolErrorResult> => {
+    try {
+      return await body();
+    } catch (error) {
+      const thrown = error instanceof Error ? error : String(error);
+      return withSessionAdvisories(toolErrorResult(thrown), callRepos, meta, caller);
+    }
+  };
 
   const withActor = <T extends { agent_id?: string | undefined }>(
     callRepos: Repositories,
@@ -611,58 +632,62 @@ export function registerWorkflowTools(
       const { args, findings } = redactToolArguments(startWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
-      const requestSession = sessionForRequest(repos, requestMeta);
-      // The session's kind wins alongside its id: the id embeds the kind, so
-      // registering under a different one would describe an agent that is not
-      // the one being addressed.
-      const result = handleStartWork(repos, {
-        ...withActor(repos, args, requestMeta),
-        kind: requestSession?.kind ?? args.kind,
-      });
-      const startedTaskFlowId = taskFlowId(telemetry, result.claim.task.taskId);
-      if (startedTaskFlowId !== undefined) {
-        telemetry?.recordEvent({
-          event_type: 'claim_evaluated',
-          task_flow_id: startedTaskFlowId,
-          claim_mode: result.resumedBy,
-          checked_task_count: result.claim.checkedAgainst,
-          overlap_count: result.claim.overlaps.length,
-          overlap_kinds: [
-            ...new Set(result.claim.overlaps.flatMap((overlap) => overlap.kinds)),
-          ].sort(),
-          breadth_warning_count: result.claim.breadthReasons.length,
+      const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
+      return guarded(repos, requestMeta, caller, () => {
+        const requestSession = sessionForRequest(repos, requestMeta);
+        // The session's kind wins alongside its id: the id embeds the kind, so
+        // registering under a different one would describe an agent that is not
+        // the one being addressed.
+        const result = handleStartWork(repos, {
+          ...withActor(repos, args, requestMeta),
+          kind: requestSession?.kind ?? args.kind,
         });
-      }
-      onWrite?.(workspace);
-      const task = result.claim.task;
-      return withSessionAdvisories(
-        {
-          content: [
-            {
-              type: 'text',
-              text: withWorkspaceText(
-                `Started ${task.taskId}; status ${task.status}, version ${String(task.version)}, ` +
-                  `${String(result.claim.overlaps.length)} overlap(s).`,
-                workspace,
-              ),
+        const startedTaskFlowId = taskFlowId(telemetry, result.claim.task.taskId);
+        if (startedTaskFlowId !== undefined) {
+          telemetry?.recordEvent({
+            event_type: 'claim_evaluated',
+            task_flow_id: startedTaskFlowId,
+            claim_mode: result.resumedBy,
+            checked_task_count: result.claim.checkedAgainst,
+            overlap_count: result.claim.overlaps.length,
+            overlap_kinds: [
+              ...new Set(result.claim.overlaps.flatMap((overlap) => overlap.kinds)),
+            ].sort(),
+            breadth_warning_count: result.claim.breadthReasons.length,
+          });
+        }
+        onWrite?.(workspace);
+        const task = result.claim.task;
+        return withSessionAdvisories(
+          {
+            content: [
+              {
+                type: 'text',
+                text: withWorkspaceText(
+                  `Started ${task.taskId}; status ${task.status}, version ${String(task.version)}, ` +
+                    `${String(result.claim.overlaps.length)} overlap(s).`,
+                  workspace,
+                ),
+              },
+            ],
+            structuredContent: {
+              ...workspaceStructured(workspace),
+              ...taskFields(task),
+              resumed_by: result.resumedBy,
+              overlaps: result.claim.overlaps.map((overlap) => ({
+                task_id: overlap.taskId,
+                title: overlap.title,
+                reasons: overlap.reasons,
+              })),
+              breadth_reasons: result.claim.breadthReasons,
             },
-          ],
-          structuredContent: {
-            ...workspaceStructured(workspace),
-            ...taskFields(task),
-            resumed_by: result.resumedBy,
-            overlaps: result.claim.overlaps.map((overlap) => ({
-              task_id: overlap.taskId,
-              title: overlap.title,
-              reasons: overlap.reasons,
-            })),
-            breadth_reasons: result.claim.breadthReasons,
           },
-        },
-        repos,
-        requestMeta,
-        findings,
-      );
+          repos,
+          requestMeta,
+          caller,
+          findings,
+        );
+      });
     },
   );
 
@@ -685,8 +710,21 @@ export function registerWorkflowTools(
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
-      const result = handleInspectWork(repos, args, sessionForRequest(repos, requestMeta)?.agentId);
-      return withSessionAdvisories(inspectWorkResponse(result, workspace), repos, requestMeta);
+      const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
+      return guarded(repos, requestMeta, caller, () => {
+        const result = handleInspectWork(
+          repos,
+          args,
+          sessionForRequest(repos, requestMeta)?.agentId,
+        );
+        // An unverified caller reading its own inbox was just shown what a count would repeat.
+        return withSessionAdvisories(
+          inspectWorkResponse(result, workspace),
+          repos,
+          requestMeta,
+          result.scope === 'agent' && caller?.verified === false ? undefined : caller,
+        );
+      });
     },
   );
 
@@ -698,148 +736,152 @@ export function registerWorkflowTools(
         'Record task context or deliver a live prompt/reply to another promptable workspace agent.',
       inputSchema: updateWorkInputShape,
     },
-    async (input, extra) => {
+    (input, extra) => {
       const { args, findings } = redactToolArguments(updateWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       // Delivery awaits, and the client's folder may become the active workspace meanwhile:
       // the whole call stays with the workspace it started in.
       const callRepos = workspace?.repos ?? repos;
-      const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
-        withSessionAdvisories(result, callRepos, requestMeta, findings);
-      const telemetryWorkspaceRoot = workspace?.repoRoot;
-      const messageTaskId =
-        args.task_id ??
-        (args.operation === 'reply' && args.reply_to_message_id !== undefined
-          ? callRepos.agentMessages.get(args.reply_to_message_id)?.taskId
-          : undefined);
-      const messageTaskFlowId =
-        messageTaskId === undefined || messageTaskId === null
-          ? null
-          : (taskFlowId(telemetry, messageTaskId) ?? null);
-      try {
-        const result = await handleUpdateWork(
-          callRepos,
-          withActor(callRepos, args, requestMeta),
-          dispatcher,
-        );
-        onWrite?.(workspace);
-        if ('update' in result) {
+      const caller = messageNoteCaller(sessionForRequest(callRepos, requestMeta), args.agent_id);
+      return guarded(callRepos, requestMeta, caller, async () => {
+        const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
+          withSessionAdvisories(result, callRepos, requestMeta, caller, findings);
+        const telemetryWorkspaceRoot = workspace?.repoRoot;
+        const messageTaskId =
+          args.task_id ??
+          (args.operation === 'reply' && args.reply_to_message_id !== undefined
+            ? callRepos.agentMessages.get(args.reply_to_message_id)?.taskId
+            : undefined);
+        const messageTaskFlowId =
+          messageTaskId === undefined || messageTaskId === null
+            ? null
+            : (taskFlowId(telemetry, messageTaskId) ?? null);
+        try {
+          const result = await handleUpdateWork(
+            callRepos,
+            withActor(callRepos, args, requestMeta),
+            dispatcher,
+          );
+          onWrite?.(workspace);
+          if ('update' in result) {
+            return withCallAdvisories({
+              content: [
+                {
+                  type: 'text',
+                  text: withWorkspaceText(
+                    `Recorded ${result.update.kind} #${String(result.update.id)} for ${result.update.taskId}` +
+                      (args.supersedes === undefined
+                        ? '.'
+                        : ` (supersedes #${String(args.supersedes)}).`),
+                    workspace,
+                  ),
+                },
+              ],
+              structuredContent: {
+                ...workspaceStructured(workspace),
+                operation: 'record',
+                update_id: result.update.id,
+                task_id: result.update.taskId,
+                kind: result.update.kind,
+                content: result.update.content,
+                agent: result.update.agent,
+                created_at: result.update.createdAt,
+                task_updated_at: result.task.updatedAt,
+              },
+            });
+          }
+          if (!result.idempotentReplay || result.immediateMode !== null) {
+            telemetry?.recordEvent(
+              {
+                event_type: 'message_delivery',
+                task_flow_id: messageTaskFlowId,
+                message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
+                stage: 'send',
+                result: result.delivery === 'delivered' ? 'delivered' : 'queued',
+                delivery_mode: result.immediateMode,
+                error_code: null,
+                latency_ms:
+                  result.message.deliveredAt === null
+                    ? null
+                    : Math.max(
+                        0,
+                        Date.parse(result.message.deliveredAt) -
+                          Date.parse(result.message.createdAt),
+                      ),
+              },
+              telemetryWorkspaceRoot,
+            );
+          }
           return withCallAdvisories({
             content: [
               {
                 type: 'text',
                 text: withWorkspaceText(
-                  `Recorded ${result.update.kind} #${String(result.update.id)} for ${result.update.taskId}` +
-                    (args.supersedes === undefined
-                      ? '.'
-                      : ` (supersedes #${String(args.supersedes)}).`),
+                  `${args.operation ?? 'prompt'} ${result.message.messageId} to ` +
+                    `${result.message.recipientAgentId}: ` +
+                    `${describeReceipt(toReceipt(result.message))}. ${result.outlook}`,
                   workspace,
                 ),
               },
             ],
             structuredContent: {
               ...workspaceStructured(workspace),
-              operation: 'record',
-              update_id: result.update.id,
-              task_id: result.update.taskId,
-              kind: result.update.kind,
-              content: result.update.content,
-              agent: result.update.agent,
-              created_at: result.update.createdAt,
-              task_updated_at: result.task.updatedAt,
-            },
-          });
-        }
-        if (!result.idempotentReplay || result.immediateMode !== null) {
-          telemetry?.recordEvent(
-            {
-              event_type: 'message_delivery',
-              task_flow_id: messageTaskFlowId,
-              message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
-              stage: 'send',
-              result: result.delivery === 'delivered' ? 'delivered' : 'queued',
-              delivery_mode: result.immediateMode,
-              error_code: null,
-              latency_ms:
-                result.message.deliveredAt === null
-                  ? null
-                  : Math.max(
-                      0,
-                      Date.parse(result.message.deliveredAt) - Date.parse(result.message.createdAt),
-                    ),
-            },
-            telemetryWorkspaceRoot,
-          );
-        }
-        return withCallAdvisories({
-          content: [
-            {
-              type: 'text',
-              text: withWorkspaceText(
-                `${args.operation ?? 'prompt'} ${result.message.messageId} to ` +
-                  `${result.message.recipientAgentId}: ` +
-                  `${describeReceipt(toReceipt(result.message))}. ${result.outlook}`,
-                workspace,
-              ),
-            },
-          ],
-          structuredContent: {
-            ...workspaceStructured(workspace),
-            operation: args.operation,
-            message_id: result.message.messageId,
-            status: result.message.status,
-            sender_agent_id: result.message.senderAgentId,
-            recipient_agent_id: result.message.recipientAgentId,
-            reply_to_message_id: result.message.replyToMessageId,
-            expects_reply: result.message.expectsReply,
-            task_id: result.message.taskId,
-            task_updated_at: result.task?.updatedAt ?? null,
-            provider: result.message.provider,
-            provider_receipt: result.message.providerReceipt,
-            delivered_at: result.message.deliveredAt,
-            receipt: toReceipt(result.message),
-            idempotent_replay: result.idempotentReplay,
-            delivery: result.delivery,
-            immediate_mode: result.immediateMode,
-            outlook: result.outlook,
-          },
-        });
-      } catch (error) {
-        onWrite?.(workspace);
-        if (error instanceof AgentMessageDeliveryError) {
-          telemetry?.recordEvent(
-            {
-              event_type: 'message_delivery',
-              task_flow_id: messageTaskFlowId,
-              message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
-              stage: 'send',
-              result: 'failed',
-              delivery_mode: null,
-              error_code: error.code,
-              latency_ms: null,
-            },
-            telemetryWorkspaceRoot,
-          );
-          return withCallAdvisories({
-            isError: true,
-            content: [
-              {
-                type: 'text',
-                text: withWorkspaceText(error.message, workspace),
-              },
-            ],
-            structuredContent: {
-              ...workspaceStructured(workspace),
               operation: args.operation,
-              message_id: error.messageId || null,
-              status: 'failed',
-              error_code: error.code,
+              message_id: result.message.messageId,
+              status: result.message.status,
+              sender_agent_id: result.message.senderAgentId,
+              recipient_agent_id: result.message.recipientAgentId,
+              reply_to_message_id: result.message.replyToMessageId,
+              expects_reply: result.message.expectsReply,
+              task_id: result.message.taskId,
+              task_updated_at: result.task?.updatedAt ?? null,
+              provider: result.message.provider,
+              provider_receipt: result.message.providerReceipt,
+              delivered_at: result.message.deliveredAt,
+              receipt: toReceipt(result.message),
+              idempotent_replay: result.idempotentReplay,
+              delivery: result.delivery,
+              immediate_mode: result.immediateMode,
+              outlook: result.outlook,
             },
           });
+        } catch (error) {
+          onWrite?.(workspace);
+          if (error instanceof AgentMessageDeliveryError) {
+            telemetry?.recordEvent(
+              {
+                event_type: 'message_delivery',
+                task_flow_id: messageTaskFlowId,
+                message_kind: args.operation === 'reply' ? 'reply' : 'prompt',
+                stage: 'send',
+                result: 'failed',
+                delivery_mode: null,
+                error_code: error.code,
+                latency_ms: null,
+              },
+              telemetryWorkspaceRoot,
+            );
+            return withCallAdvisories({
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: withWorkspaceText(error.message, workspace),
+                },
+              ],
+              structuredContent: {
+                ...workspaceStructured(workspace),
+                operation: args.operation,
+                message_id: error.messageId || null,
+                status: 'failed',
+                error_code: error.code,
+              },
+            });
+          }
+          throw error;
         }
-        throw error;
-      }
+      });
     },
   );
 
@@ -856,31 +898,35 @@ export function registerWorkflowTools(
       const { args, findings } = redactToolArguments(transferWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
-      const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
-      recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
-      onWrite?.(workspace);
-      return withSessionAdvisories(
-        {
-          content: [
-            {
-              type: 'text',
-              text: withWorkspaceText(
-                `${args.action} ${result.task.taskId}; status ${result.task.status}, ` +
-                  `version ${String(result.task.version)}.`,
-                workspace,
-              ),
+      const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
+      return guarded(repos, requestMeta, caller, () => {
+        const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
+        onWrite?.(workspace);
+        return withSessionAdvisories(
+          {
+            content: [
+              {
+                type: 'text',
+                text: withWorkspaceText(
+                  `${args.action} ${result.task.taskId}; status ${result.task.status}, ` +
+                    `version ${String(result.task.version)}.`,
+                  workspace,
+                ),
+              },
+            ],
+            structuredContent: {
+              ...workspaceStructured(workspace),
+              action: args.action,
+              ...transferFields(result),
             },
-          ],
-          structuredContent: {
-            ...workspaceStructured(workspace),
-            action: args.action,
-            ...transferFields(result),
           },
-        },
-        repos,
-        requestMeta,
-        findings,
-      );
+          repos,
+          requestMeta,
+          caller,
+          findings,
+        );
+      });
     },
   );
 
@@ -897,53 +943,57 @@ export function registerWorkflowTools(
       const { args, findings } = redactToolArguments(finishWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
-      const result = handleFinishWork(repos, withActor(repos, args, requestMeta));
-      const finishedTaskFlowId = taskFlowId(telemetry, result.task.taskId);
-      if (finishedTaskFlowId !== undefined) {
-        telemetry?.recordEvent({
-          event_type: 'task_lifecycle',
-          task_flow_id: finishedTaskFlowId,
-          transition: 'finish',
-          status: result.task.status,
-          elapsed_ms: Math.max(0, Date.now() - Date.parse(result.task.createdAt)),
-        });
-        if (args.reported_outcome !== undefined) {
+      const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
+      return guarded(repos, requestMeta, caller, () => {
+        const result = handleFinishWork(repos, withActor(repos, args, requestMeta));
+        const finishedTaskFlowId = taskFlowId(telemetry, result.task.taskId);
+        if (finishedTaskFlowId !== undefined) {
           telemetry?.recordEvent({
-            event_type: 'reported_outcome',
+            event_type: 'task_lifecycle',
             task_flow_id: finishedTaskFlowId,
-            source: args.reported_outcome.source,
-            acceptance: args.reported_outcome.acceptance,
-            integration: args.reported_outcome.integration,
-            human_intervention_ms: args.reported_outcome.human_intervention_ms ?? null,
-            rework_ms: args.reported_outcome.rework_ms ?? null,
+            transition: 'finish',
+            status: result.task.status,
+            elapsed_ms: Math.max(0, Date.now() - Date.parse(result.task.createdAt)),
           });
+          if (args.reported_outcome !== undefined) {
+            telemetry?.recordEvent({
+              event_type: 'reported_outcome',
+              task_flow_id: finishedTaskFlowId,
+              source: args.reported_outcome.source,
+              acceptance: args.reported_outcome.acceptance,
+              integration: args.reported_outcome.integration,
+              human_intervention_ms: args.reported_outcome.human_intervention_ms ?? null,
+              rework_ms: args.reported_outcome.rework_ms ?? null,
+            });
+          }
         }
-      }
-      onWrite?.(workspace);
-      return withSessionAdvisories(
-        {
-          content: [
-            {
-              type: 'text',
-              text: withWorkspaceText(
-                `Finished ${result.task.taskId}; status ${result.task.status}, ` +
-                  `version ${String(result.task.version)}.`,
-                workspace,
-              ),
+        onWrite?.(workspace);
+        return withSessionAdvisories(
+          {
+            content: [
+              {
+                type: 'text',
+                text: withWorkspaceText(
+                  `Finished ${result.task.taskId}; status ${result.task.status}, ` +
+                    `version ${String(result.task.version)}.`,
+                  workspace,
+                ),
+              },
+            ],
+            structuredContent: {
+              ...workspaceStructured(workspace),
+              ...taskFields(result.task),
+              outcome: args.outcome,
+              handoff_id: result.evidence.handoff.id,
+              review_ready: result.evidence.reviewReady,
             },
-          ],
-          structuredContent: {
-            ...workspaceStructured(workspace),
-            ...taskFields(result.task),
-            outcome: args.outcome,
-            handoff_id: result.evidence.handoff.id,
-            review_ready: result.evidence.reviewReady,
           },
-        },
-        repos,
-        requestMeta,
-        findings,
-      );
+          repos,
+          requestMeta,
+          caller,
+          findings,
+        );
+      });
     },
   );
 }

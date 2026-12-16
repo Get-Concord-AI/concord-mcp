@@ -72,6 +72,12 @@ export interface HarnessConfig {
   defaultCapability: EndpointCapability;
   monitorCapability: EndpointCapability;
   monitor: HarnessMonitorConfig;
+  /**
+   * Whether Concord's installed hooks put waiting messages into the model's
+   * context during a busy turn: after each tool call, or before each model
+   * call. Where they do, Concord's own tool results leave messages to them.
+   */
+  midTurnDelivery: boolean;
   installedCapabilities: readonly string[];
   installedDetail: string;
   unsupportedDetail: string;
@@ -109,6 +115,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: true,
       verified: true,
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
     installedDetail:
       'Native plugin monitor can wake idle sessions; lifecycle hooks cover busy turns.',
@@ -128,6 +135,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
       backgroundShell: { supported: true, completionStartsTurn: false },
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
     installedDetail: 'Managed app-server controller is available for turn/start and turn/steer.',
     unsupportedDetail: 'This Codex version lacks the verified app-server steering contract.',
@@ -147,6 +155,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
       'A one-shot Cursor background Shell monitor can wake the agent with each message; lifecycle hooks register identity and provide stop-hook fallback.',
@@ -168,6 +177,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
       'A one-shot Gemini background shell monitor injects its completion into the agent; lifecycle hooks provide busy-turn fallback. Start with `concord adapters gemini` so the monitor runs before the first prompt.',
@@ -189,6 +199,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail: 'Hooks cover busy turns; a Grok persistent monitor can wake idle sessions.',
     unsupportedDetail: 'Grok Build does not meet the verified hook/monitor baseline (1.0.0).',
@@ -206,6 +217,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Concord MCP server is registered with Goose; durable inbox delivery is available.',
@@ -228,6 +240,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: true,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Concord MCP is registered. Run concord adapters openclaw --agent <id> for live delivery through the Gateway.',
@@ -246,6 +259,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'A Hermes pre_llm_call hook registers each session and tells it its agent and workspace ids; messages are delivered at the start of its next turn. Approve the hook when Hermes asks, or start Hermes once with `hermes --accept-hooks`.',
@@ -266,6 +280,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: true,
       backgroundShell: { supported: true, completionStartsTurn: true },
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'steer', 'idle', 'busy', 'monitor-command'],
     installedDetail:
       'A one-shot Antigravity background command can wake the idle agent with each message; lifecycle hooks register identity and drain messages into busy turns.',
@@ -284,6 +299,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: true,
       verified: true,
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
     installedDetail:
       'Sessions started with `concord adapters copilot` are steered and woken through the embedded server; plain `copilot` sessions get hook delivery after tool calls and at turn end.',
@@ -303,6 +319,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       verified: false,
       backgroundShell: { supported: true, completionStartsTurn: false },
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'steer', 'busy'],
     installedDetail:
       'Devin CLI hooks register sessions and inject inbox messages after tool calls, before stop, and on user prompts; background shells cannot wake an idle session.',
@@ -321,6 +338,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: true,
       verified: true,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'inject', 'steer', 'idle', 'busy'],
     installedDetail:
       'Sessions started with `concord adapters opencode` are steered and woken through the OpenCode server API; sessions opened any other way are identified from OpenCode request metadata and pull messages from the inbox.',
@@ -339,6 +357,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Qwen Code is registered with Concord. Idle wake-up is not verified, so messages reach it only when a turn runs.',
@@ -357,6 +376,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'steer', 'busy'],
     installedDetail:
       'Kiro is registered with Concord; lifecycle hooks add messages on prompt submit, and anything sent after that waits in the durable inbox until the next prompt.',
@@ -375,6 +395,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'DeepSeek Harness has a native MCP registration. Use a unique CONCORD_AGENT_ID per host and register/drain its durable inbox; idle wake-up is not verified.',
@@ -393,6 +414,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Cline is registered with Concord through its global MCP settings; lifecycle hooks register each task and, in the VS Code extension, inject inbox messages on prompt submit. CLI sessions pull from the durable inbox; idle wake-up is not verified.',
@@ -413,6 +435,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: true,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Mistral Vibe is registered with Concord MCP and lifecycle hooks. Idle wake-up is not verified, so messages reach it only while a turn runs.',
@@ -431,6 +454,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Amp is registered with Concord in its user settings. Amp gives MCP servers no thread id, so pass a stable agent_id such as amp:<name> on workflow calls; idle wake-up is not verified.',
@@ -451,6 +475,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull', 'busy'],
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',

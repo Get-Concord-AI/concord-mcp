@@ -17,6 +17,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   redacted, never the value. Set `"redactSecrets": false` in
   `~/.concord/config.json` to turn it off
   ([#524](https://github.com/Get-Concord-AI/concord-mcp/issues/524)).
+- Concord's tool results now carry messages waiting for the caller, so an
+  agent whose harness has no hook that delivers them mid-turn (Goose, Qwen,
+  Amp, DeepSeek, Kiro, Cline, Junie, Hermes, OpenCode without its adapter, or
+  Cursor while its monitor is not running)
+  reads them on its next Concord call instead of polling `inspect_work`, even
+  when that call fails. At most five ride on one result. A caller Concord cannot identify from its
+  session is told only how many wait for the `agent_id` it named
+  ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
 
 ## [0.29.1] - 2026-12-16
 
