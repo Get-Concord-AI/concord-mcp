@@ -157,6 +157,8 @@ For [Amp](./docs/amp.md), it registers Concord under `amp.mcpServers` in
 `~/.config/amp/settings.json` when Amp is detected.
 For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` and
 lifecycle hooks in `~/.junie/config.json` when detected.
+For [Crush](./docs/crush.md), it registers Concord and its hooks in
+`~/.config/crush/crush.json` when Crush 1.0 or newer is detected.
 For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
@@ -247,6 +249,7 @@ path.
 | Devin CLI                          | [Setup and delivery](./docs/devin-cli.md)          |
 | JetBrains Junie                    | [Setup and delivery](./docs/junie.md)              |
 | Mistral Vibe                       | [Setup and delivery](./docs/vibe.md)               |
+| Crush                              | [Setup and delivery](./docs/crush.md)              |
 | Conductor (Claude Code, Codex)     | [Setup and delivery](./docs/conductor.md)          |
 | Aider (no MCP client)              | [Shell-only setup](./docs/aider.md)                |
 | T3 Code                            | [Setup and delivery](./docs/t3-code.md)            |

@@ -20,6 +20,12 @@ describe('resolveIdentity', () => {
     expect(resolveActorId(undefined, 'amp:alpha', 'amp')).toBe('amp:alpha');
     expect(() => resolveActorId(undefined, undefined, 'amp')).toThrow('amp:<short name>');
   });
+  it('asks a Crush agent for the id its hook gave it instead of borrowing an inherited session', () => {
+    const inherited = { CLAUDE_CODE_SESSION_ID: SESSION, CONCORD_AGENT_KIND: 'crush' };
+    expect(resolveServerIdentity(inherited)).toBeUndefined();
+    expect(resolveActorId(undefined, 'crush:1234abcd', 'crush')).toBe('crush:1234abcd');
+    expect(() => resolveActorId(undefined, undefined, 'crush')).toThrow('agent_id: "crush:<id>"');
+  });
   it('binds the OpenHands server to the current conversation even inside another harness', () => {
     const env = {
       CONCORD_AGENT_KIND: 'openhands',

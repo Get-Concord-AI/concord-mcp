@@ -42,6 +42,7 @@ import {
 } from '../devin-user-hooks.js';
 import { devinHooksInstalled } from '../devin-hooks.js';
 import { statusJunie } from './junie.js';
+import { installCrush, statusCrush, uninstallCrush } from './crush.js';
 import { installJunieHooks, removeJunieHooks } from '../junie-hooks.js';
 import { installJunieMcpConfig, uninstallJunieMcpConfig } from '../junie-config.js';
 import { installCodexHooks, installCodexMcpConfig, uninstallCodexConfig } from '../codex-config.js';
@@ -675,6 +676,8 @@ export function statusAdapter(
       return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
     case 'junie':
       return statusJunie(env);
+    case 'crush':
+      return statusCrush(env);
   }
 }
 
@@ -742,6 +745,11 @@ export function installAdapter(
 
   if (harness === 'cline') {
     installClineAdapter(env);
+    return;
+  }
+
+  if (harness === 'crush') {
+    installCrush(env);
     return;
   }
 
@@ -932,6 +940,7 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
   uninstallVibeMcpConfig(env);
   removeVibeHooks(env);
   uninstallJunieMcpConfig(env);
+  uninstallCrush(env);
   try {
     removeJunieHooks(env);
   } catch {

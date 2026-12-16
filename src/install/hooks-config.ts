@@ -13,19 +13,27 @@ import {
 import { jsonObjectSchema, type JsonObject, type JsonValue } from './json-value.js';
 
 const DEFAULT_EVENTS = ['SessionStart', 'UserPromptSubmit', 'SessionEnd'] as const;
-type HookEvent = 'SessionStart' | 'UserPromptSubmit' | 'SessionEnd' | 'PostToolUse' | 'Stop';
+type HookEvent =
+  | 'SessionStart'
+  | 'UserPromptSubmit'
+  | 'SessionEnd'
+  | 'PostToolUse'
+  | 'PostToolUseFailure'
+  | 'Stop';
 
 /**
  * Per-harness knobs for the shared lifecycle-hooks machinery: where the
  * harness keeps its config.json and which `concord hook <prefix>-*` commands
  * identify Concord-managed entries.
  */
-interface HooksConfigOps {
+export interface HooksConfigOps {
   configPath(env: NodeJS.ProcessEnv): string;
   commandPrefix: string;
   label: string;
   /** Lifecycle events to install; the original three remain the default. */
   events?: readonly HookEvent[];
+  /** Flat `{ command }` entries (Crush) instead of `{ matcher, hooks: [...] }` groups. */
+  flat?: boolean;
 }
 
 function eventsFor(ops: HooksConfigOps): readonly HookEvent[] {
@@ -39,12 +47,13 @@ function commandFor(event: HookEvent, prefix: string): string {
     .replace(/^-/, '')}`;
 }
 
+function isConcordCommand(command: JsonValue | undefined, prefix: string): boolean {
+  return typeof command === 'string' && command.startsWith(`concord hook ${prefix}-`);
+}
+
 function isConcordHook(value: JsonValue, prefix: string): boolean {
   return (
-    isJsonObject(value) &&
-    value['type'] === 'command' &&
-    typeof value['command'] === 'string' &&
-    value['command'].startsWith(`concord hook ${prefix}-`)
+    isJsonObject(value) && value['type'] === 'command' && isConcordCommand(value['command'], prefix)
   );
 }
 
@@ -69,6 +78,35 @@ function removeConcordCommands(
   const kept = hooks.filter((hook) => !isConcordHook(hook, prefix));
   if (kept.length === hooks.length) return { value: entry, changed: false };
   return { value: kept.length === 0 ? undefined : { ...entry, hooks: kept }, changed: true };
+}
+
+/** How a harness writes, finds and removes entries in one event's hook array. */
+interface EntryShape {
+  create(command: string): JsonObject;
+  contains(entry: JsonValue, command: string): boolean;
+  removeConcord(
+    entry: JsonValue,
+    prefix: string,
+  ): { value: JsonValue | undefined; changed: boolean };
+}
+
+const GROUPED: EntryShape = {
+  create: (command) => ({ matcher: '', hooks: [{ type: 'command', command }] }),
+  contains: entryContainsCommand,
+  removeConcord: removeConcordCommands,
+};
+
+const FLAT: EntryShape = {
+  create: (command) => ({ command }),
+  contains: (entry, command) => isJsonObject(entry) && entry['command'] === command,
+  removeConcord: (entry, prefix) =>
+    isJsonObject(entry) && isConcordCommand(entry['command'], prefix)
+      ? { value: undefined, changed: true }
+      : { value: entry, changed: false },
+};
+
+function shapeOf(ops: HooksConfigOps): EntryShape {
+  return ops.flat === true ? FLAT : GROUPED;
 }
 
 function commentsIn(text: string): string[] {
@@ -97,12 +135,13 @@ export function upsertHooksConfig(existing: string | undefined, ops: HooksConfig
   }
   const hooks = jsonObjectSchema.parse(previous ?? {});
   const nextHooks = { ...hooks };
+  const shape = shapeOf(ops);
   for (const event of eventsFor(ops)) {
     const current = hooks[event];
     const entries = Array.isArray(current) ? current : [];
     const command = commandFor(event, ops.commandPrefix);
-    if (!entries.some((entry) => entryContainsCommand(entry, command))) {
-      nextHooks[event] = [...entries, { matcher: '', hooks: [{ type: 'command', command }] }];
+    if (!entries.some((entry) => shape.contains(entry, command))) {
+      nextHooks[event] = [...entries, shape.create(command)];
     }
   }
   if (JSON.stringify(nextHooks) === JSON.stringify(hooks)) return source;
@@ -130,7 +169,7 @@ export function removeHooksConfig(existing: string, ops: HooksConfigOps): string
   for (const event of eventsFor(ops)) {
     const entries = hooks[event];
     if (!Array.isArray(entries)) continue;
-    const results = entries.map((entry) => removeConcordCommands(entry, ops.commandPrefix));
+    const results = entries.map((entry) => shapeOf(ops).removeConcord(entry, ops.commandPrefix));
     if (!results.some((result) => result.changed)) continue;
     changed = true;
     const kept = results.flatMap((result) => (result.value === undefined ? [] : [result.value]));
@@ -187,7 +226,7 @@ export function hooksInstalled(ops: HooksConfigOps, env: NodeJS.ProcessEnv = pro
       const entries = hooks[event];
       return (
         Array.isArray(entries) &&
-        entries.some((entry) => entryContainsCommand(entry, commandFor(event, ops.commandPrefix)))
+        entries.some((entry) => shapeOf(ops).contains(entry, commandFor(event, ops.commandPrefix)))
       );
     });
   } catch {

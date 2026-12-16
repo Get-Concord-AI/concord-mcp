@@ -16,6 +16,7 @@ import { copilotHome } from './copilot-config.js';
 import { gooseConfigPath } from './goose-config.js';
 import { deepseekHome } from './deepseek-config.js';
 import { ampConfigDir, ampDetected } from './amp-config.js';
+import { crushConfigDir } from './crush-config.js';
 import {
   clineDetected,
   clineEntryIsManaged,
@@ -168,6 +169,8 @@ const USER_FILES: readonly UserFile[] = [
   instructionFile('goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
   instructionFile('dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
   instructionFile('amp', (env) => join(ampConfigDir(env), 'AGENTS.md'), undefined, isAmpDetected),
+  // Crush loads `<config dir>/CRUSH.md` among its default global context files.
+  instructionFile('crush', (env) => join(crushConfigDir(env), 'CRUSH.md')),
   instructionFile('copilot', (env) => join(copilotHome(env), 'copilot-instructions.md')),
   instructionFile(
     'agy',

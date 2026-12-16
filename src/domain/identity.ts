@@ -55,6 +55,8 @@ export const SESSION_SOURCES: readonly SessionSource[] = [
   // Junie is deliberately absent: its hooks docs pass session_id on stdin to
   // hook commands, and no JUNIE_SESSION_ID env var exists — Junie sessions
   // resolve through hookPayload.
+  // Crush is absent too: CRUSH_SESSION_ID reaches its hooks, never its MCP
+  // servers, which outlive any one session.
 ];
 
 /** How an identity was established, for diagnostics and error messages. */
@@ -328,6 +330,13 @@ export function resolveActorId(
     throw new Error(
       'Amp does not tell Concord which thread you are. Pass the same agent_id, such as ' +
         '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
+    );
+  }
+  if (kind === 'crush') {
+    throw new Error(
+      'Crush does not tell Concord which session you are. Pass agent_id: "crush:<id>" on every ' +
+        'Concord workflow call, using the id from the Concord note on your first tool result. ' +
+        'Do not invent an id.',
     );
   }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);

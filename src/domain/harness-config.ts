@@ -26,6 +26,7 @@ export const harnessNames = [
   'vibe',
   'amp',
   'junie',
+  'crush',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -480,6 +481,27 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
+  },
+  crush: {
+    name: 'crush',
+    executable: 'crush',
+    // The hooks and `mcp` schema Concord writes were verified against Crush
+    // 1.0.0; Crush refuses to start on a hook event it does not know.
+    minimumVersion: [1, 0, 0],
+    defaultCapability: busyPull,
+    monitorCapability: busyPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    midTurnDelivery: true,
+    installedCapabilities: ['pull', 'busy'],
+    installedDetail:
+      "Concord MCP server and hooks are registered in Crush's crush.json. Messages arrive after the agent's tool calls; Crush runs no hook while idle, so idle wake-up is not supported.",
+    unsupportedDetail: 'Crush must be v1.0.0 or newer.',
   },
 };
 
