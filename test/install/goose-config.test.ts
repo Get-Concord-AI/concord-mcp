@@ -122,11 +122,18 @@ describe('Goose setup leaves the rest of config.yaml alone', () => {
     expect(readFileSync(path, 'utf8')).toContain('# why I picked this model');
   });
 
-  it('installs into an empty config.yaml', () => {
+  it.each([
+    ['empty', ''],
+    ['comment-only with Windows line endings', '# my config\r\n'],
+    ['only a document start and a comment', '---\n# comment\n'],
+    ['only null', 'null\n'],
+  ])('installs when config.yaml is %s', (_name, content) => {
     const { env, path } = fixture();
-    writeYaml(path, '');
+    writeYaml(path, content);
     installGooseMcpConfig(env);
     expect(gooseConfigInstalled(env)).toBe(true);
+    const comment = /# [^\r\n]+/u.exec(content)?.[0];
+    if (comment !== undefined) expect(readFileSync(path, 'utf8')).toContain(comment);
   });
 
   it('keeps infinity and not-a-number values', () => {

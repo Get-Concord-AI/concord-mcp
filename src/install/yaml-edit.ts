@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import { load } from 'js-yaml';
-import { isAlias, isMap, isNode, parseDocument, visit, type Document } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, parseDocument, visit, type Document } from 'yaml';
 import { z } from 'zod';
 
 export type YamlValue =
@@ -25,7 +25,8 @@ export type YamlMapping = z.infer<typeof yamlMappingSchema>;
 
 /** Whether the file holds no YAML at all, which `load` rejects instead of returning nothing. */
 export function isBlankYaml(source: string): boolean {
-  return source.split('\n').every((line) => /^\s*(?:#.*)?$/u.test(line));
+  // A Windows line ending leaves `\r` on the line, and `.` does not match it.
+  return source.split(/\r?\n/).every((line) => /^\s*(?:#.*)?$/u.test(line));
 }
 
 /** Each alias becomes its own copy, so an edit cannot change or orphan what shares a value. */
@@ -41,6 +42,19 @@ function expandAliases(document: Document): void {
     });
     return copy;
   });
+}
+
+/** A blank file, `---`, or `null` is not a map yet, and `setIn` can only write into one. */
+function useEmptyMap(document: Document): void {
+  const contents = document.contents;
+  if (isMap(contents)) return;
+  if (isNode(contents) && !(isScalar(contents) && contents.value === null)) return;
+  const map = document.createNode({});
+  if (isNode(contents)) {
+    map.comment = contents.comment ?? null;
+    map.commentBefore = contents.commentBefore ?? null;
+  }
+  document.contents = map;
 }
 
 function applyChanges(
@@ -79,6 +93,7 @@ export function editYamlFile(path: string, next: unknown): string {
   const before = isBlankYaml(source) ? {} : yamlMappingSchema.parse(load(source) ?? {});
   if (isDeepStrictEqual(before, after)) return source;
   expandAliases(document);
+  useEmptyMap(document);
   applyChanges(document, [], before, after);
   return document.toString({ lineWidth: 0 });
 }

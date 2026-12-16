@@ -329,11 +329,16 @@ describe('Hermes setup leaves the rest of config.yaml alone', () => {
   it.each([
     ['empty', ''],
     ['comment-only', '# nothing here yet\n'],
+    ['comment-only with Windows line endings', '# my config\r\n'],
+    ['only a document start and a comment', '---\n# comment\n'],
+    ['only null', 'null\n'],
   ])('installs when config.yaml is %s', (_name, content) => {
     const { env, path } = fixture();
     seed(path, content);
     installHermesMcpConfig(env);
     expect(hermesConfigInstalled(env)).toBe(true);
+    const comment = /# [^\r\n]+/u.exec(content)?.[0];
+    if (comment !== undefined) expect(readFileSync(path, 'utf8')).toContain(comment);
   });
 });
 
