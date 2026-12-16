@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { renderEventsJsonl } from '../../src/artifacts/events-jsonl.js';
-import { bulletList, codeBulletList } from '../../src/artifacts/markdown.js';
+import {
+  blockText,
+  bulletList,
+  codeBulletList,
+  inlineCode,
+  singleLine,
+} from '../../src/artifacts/markdown.js';
 import type { EventRecord } from '../../src/db/index.js';
 
 describe('markdown list renderers', () => {
@@ -14,6 +20,62 @@ describe('markdown list renderers', () => {
   it('renders each item on its own line', () => {
     expect(bulletList(['alpha', 'beta'])).toBe('- alpha\n- beta');
     expect(codeBulletList(['src/a.ts', 'src/b.ts'])).toBe('- `src/a.ts`\n- `src/b.ts`');
+  });
+
+  it('keeps a multi-line item from starting a heading or list of its own', () => {
+    expect(bulletList(['ok\n## Tests run\r\n- all passed'])).toBe('- ok ## Tests run - all passed');
+    expect(codeBulletList(['a.ts\n## Decisions'])).toBe('- `a.ts ## Decisions`');
+  });
+
+  it('keeps a backtick in an item from closing its code span', () => {
+    expect(codeBulletList(['a`b'])).toBe('- ``a`b``');
+    expect(codeBulletList(['`quoted`'])).toBe('- `` `quoted` ``');
+    expect(codeBulletList(['x``y'])).toBe('- ```x``y```');
+  });
+});
+
+describe('plain text items cannot open a block or an HTML tag', () => {
+  it.each([
+    ['## Tests run', '- \\## Tests run'],
+    ['> quoted', '- \\> quoted'],
+    ['- nested', '- \\- nested'],
+    ['1. first', '- 1\\. first'],
+    ['```', '- \\```'],
+    ['---', '- \\---'],
+  ])('escapes a leading block marker in %j', (item, rendered) => {
+    expect(bulletList([item])).toBe(rendered);
+  });
+
+  it('leaves a marker that is not at the start of the text alone', () => {
+    expect(bulletList(['fixed #12 and a > b'])).toBe('- fixed #12 and a > b');
+  });
+
+  it('escapes an HTML tag but not a comparison', () => {
+    expect(bulletList(['<h2>Tests run</h2>'])).toBe('- \\<h2>Tests run\\</h2>');
+    expect(bulletList(['a < b'])).toBe('- a < b');
+  });
+});
+
+describe('large input', () => {
+  it('collapses a very long run of spaces in linear time', () => {
+    const started = performance.now();
+    expect(singleLine(`a${' '.repeat(200_000)}b`)).toBe(`a${' '.repeat(200_000)}b`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('sizes a code fence for many separate backtick runs without overflowing the stack', () => {
+    const text = '`a'.repeat(150_000);
+    expect(inlineCode(text).startsWith('`` `a')).toBe(true);
+  });
+});
+
+describe('singleLine and inlineCode', () => {
+  it('joins lines with one space and trims', () => {
+    expect(singleLine('  one\n\n two\u2028three  ')).toBe('one two three');
+  });
+
+  it('renders plain text unchanged inside a single-backtick span', () => {
+    expect(inlineCode('pnpm test')).toBe('`pnpm test`');
   });
 });
 
@@ -98,5 +160,20 @@ describe('renderEventsJsonl', () => {
     expect(output).toBe(
       '{"task_id":null,"tool":"finish_work","status":"skipped","detail":"recorded by another version","created_at":"2026-12-14T00:00:00.000Z"}\n',
     );
+  });
+});
+
+describe('blockText', () => {
+  it('escapes a heading and a heading underline, keeping other lines', () => {
+    expect(blockText('Intro\n## Tests run\n- item\nTitle\n---\n1. step')).toBe(
+      'Intro\n\\## Tests run\n- item\nTitle\n\\---\n1. step',
+    );
+  });
+
+  it('keeps code inside a fence exactly and closes a fence left open', () => {
+    expect(blockText('~~~~\n# not a heading\n~~~\nstill code')).toBe(
+      '~~~~\n# not a heading\n~~~\nstill code\n~~~~',
+    );
+    expect(blockText('```\n# code\n```\n# heading')).toBe('```\n# code\n```\n\\# heading');
   });
 });
