@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>让 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、GitHub Copilot CLI 和 OpenCode 彼此对话。</strong></p>
+<p align="center"><strong>让 Claude Code、Codex、Cursor、Gemini CLI、Grok Build、Goose、Kiro、Cline、Junie、GitHub Copilot CLI 和 OpenCode 彼此对话。</strong></p>
 
 <p align="center">
   面向 AI 编程 Agent 的开源、本地优先的通信与协调层。
@@ -96,9 +96,42 @@ concord --version
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> fails on <code>better-sqlite3</code></summary>
+
+npm older than 10.8 can ignore the prebuilt `better-sqlite3` binary and run
+`node-gyp rebuild` anyway. On Windows, without the Visual Studio C++ build
+tools, that stops the install with `Could not find any Visual Studio
+installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)).
+The same npm versions can rebuild from source on other systems too. npm 10.8.0
+and later read the metadata that marks the native build as unnecessary
+(`gypfile: false`) and use the prebuild.
+
+Upgrade npm, then install again:
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+If npm has to stay below 10.8, this package was installed with lifecycle
+scripts skipped:
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord does not ship install scripts of its own, so that flag only skips the
+rebuild npm injected. It was checked against a published release in
+[#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374); if
+`concord --version` does not print, install with npm 10.8 or newer instead.
+
+</details>
+
+<details>
 <summary><code>concord setup</code> 会改动什么</summary>
 
-`concord setup` 会创建本地 `.concord/` 工作区，并为 Claude、Cursor、Gemini、Grok 和 Codex 注册 MCP 服务器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。对于 [Goose](./docs/goose.md)，检测到后会在 Goose 的 `config.yaml` 中注册 `concord-relay` 扩展。对于 [OpenClaw](./docs/openclaw.md)，它会在 OpenClaw 用户配置的 `mcp.servers` 中注册 Concord。对于 [DeepSeek Harness](./docs/deepseek.md)，检测到 `dsh` 时它会向 `$DSH_HOME/cordis.patch.yml` 添加一个原生 MCP 插件。对于 [Antigravity](./docs/antigravity.md)，它会写入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。对于 [Kiro](./docs/kiro.md)，它会写入 `.kiro/settings/mcp.json`、`.kiro/hooks/concord.json` 和 `.kiro/steering/concord.md`。它还会把 Concord 的工具说明写入你的客户端配置（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它会合并到现有配置中而不是替换，可以安全地重复运行。
+`concord setup` 会创建本地 `.concord/` 工作区，并为 Claude、Cursor、Gemini、Grok 和 Codex 注册 MCP 服务器（`.mcp.json`、`.cursor/mcp.json`、`.gemini/settings.json`、`.grok/config.toml` 和 `~/.codex/config.toml`）。对于 [Goose](./docs/goose.md)，检测到后会在 Goose 的 `config.yaml` 中注册 `concord-relay` 扩展。对于 [OpenClaw](./docs/openclaw.md)，它会在 OpenClaw 用户配置的 `mcp.servers` 中注册 Concord。对于 [DeepSeek Harness](./docs/deepseek.md)，检测到 `dsh` 时它会向 `$DSH_HOME/cordis.patch.yml` 添加一个原生 MCP 插件。对于 [Amp](./docs/amp.md)，检测到 Amp 时它会在 `~/.config/amp/settings.json` 的 `amp.mcpServers` 中注册 Concord。对于 [Junie](./docs/junie.md)，检测到后会写入 `~/.junie/mcp/mcp.json`，并在 `~/.junie/config.json` 中写入生命周期 hook。对于 [Antigravity](./docs/antigravity.md)，它会写入 `.agents/mcp_config.json`、`.agents/hooks.json` 和 `.agents/rules/concord.md`。对于 [Kiro](./docs/kiro.md)，它会写入 `.kiro/settings/mcp.json`、`.kiro/hooks/concord.json` 和 `.kiro/steering/concord.md`。对于 [Cline](./docs/cline.md)，它会在 Cline 的全局 MCP 设置中注册服务器，并安装全局生命周期 hook 以及 `.cline/rules/` 中的使用指引。它还会把 Concord 的工具说明写入你的客户端配置（`CLAUDE.md`、`AGENTS.md`、`.codex/`、`.cursor/rules/`）。它会合并到现有配置中而不是替换，可以安全地重复运行。
 
 setup 还会检测受支持的客户端，并分别尝试安装它们的全局 Concord 适配器。使用 `--no-adapters` 可跳过这一步；在支持降级时应当失败的托管安装中，请使用 `--require-adapters`。传入 `--no-mcp` 则只写入工作区和说明，由你自己管理 MCP 注册。
 
@@ -138,14 +171,20 @@ setup 还会检测受支持的客户端，并分别尝试安装它们的全局 C
 | Goose                           | [设置与投递](./docs/goose.md)              |
 | OpenClaw                        | [设置与投递](./docs/openclaw.md)           |
 | DeepSeek Harness                | [设置与投递](./docs/deepseek.md)           |
+| Amp                             | [设置与投递](./docs/amp.md)                |
 | Google Antigravity              | [设置与投递](./docs/antigravity.md)        |
 | GitHub Copilot CLI              | [设置与投递](./docs/github-copilot-cli.md) |
 | Kiro                            | [设置与投递](./docs/kiro.md)               |
+| Cline                           | [设置与投递](./docs/cline.md)              |
 | OpenCode                        | [设置与投递](./docs/opencode.md)           |
-| Devin CLI                       | 通过 `concord setup` 进行项目级设置        |
+| OpenHands                       | [设置与投递](./docs/openhands.md)          |
+| Devin CLI                       | [设置与投递](./docs/devin-cli.md)          |
+| JetBrains Junie                 | [设置与投递](./docs/junie.md)              |
+| Mistral Vibe                    | [设置与投递](./docs/vibe.md)               |
 | Conductor（Claude Code、Codex） | [设置与投递](./docs/conductor.md)          |
 | Aider（无 MCP 客户端）          | [仅 Shell 设置](./docs/aider.md)           |
 | T3 Code                         | [设置与投递](./docs/t3-code.md)            |
+| Qwen Code                       | [设置与投递](./docs/qwen-code.md)          |
 | 其他任何支持 MCP 的编程 Agent   | [手动设置](./docs/other-mcp-clients.md)    |
 
 > 没有通用的 `/concord` 斜杠命令，命令因客户端而异。在任何支持 MCP 的客户端上，Concord 都通过 MCP 工具和已安装的说明来工作。能够执行 shell 命令但无法承载 MCP 客户端的 Agent，请改用 [`concord work`](#仅限-shell-的-agentconcord-work)。
