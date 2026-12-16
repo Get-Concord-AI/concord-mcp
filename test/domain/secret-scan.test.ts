@@ -92,6 +92,16 @@ describe('redactSecrets', () => {
     expect(result.findings).toEqual(['env-secret']);
   });
 
+  it('redacts a quoted value that holds the other quote character', () => {
+    expect(redactSecrets(`DB_PASSWORD="abcd'efghijkl"`).text).toBe(
+      'DB_PASSWORD="[REDACTED:env-secret]"',
+    );
+    expect(redactSecrets(`DB_PASSWORD='abcd"efghijkl'`).text).toBe(
+      "DB_PASSWORD='[REDACTED:env-secret]'",
+    );
+    expect(redactSecrets(`API_KEY="abcd efghijkl"`).text).toBe('API_KEY="[REDACTED:env-secret]"');
+  });
+
   it('never takes the next line as the value of an empty assignment', () => {
     const note = 'API_KEY=\nCI_JOB_NAME=integration\nPASSWORD:\n  hunter2hunter2';
     expect(redactSecrets(note)).toEqual({ text: note, findings: [] });

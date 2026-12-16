@@ -89,8 +89,15 @@ const URL_PASSWORD_PATTERN = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{1,256}:)([^
 // and plain numbers are not values. The separator stays on one line, so an
 // empty `API_KEY=` never takes the next line as its value. The name prefix is
 // bounded so a long run of capitals cannot make the scan quadratic.
-const ENV_SECRET_PATTERN =
-  /\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])([ \t]*[=:][ \t]*)(["']?)(?![$<{%[])(?!process\.env\.)(?!os\.environ)(?!\d+(?:["'\s]|$))([^\s"']{8,})\3/g;
+// A value is not a placeholder, a reference or a plain number.
+const NOT_A_PLACEHOLDER = String.raw`(?![$<{%[])(?!process\.env\.)(?!os\.environ)(?!\d+(?:["'\s]|$))`;
+// Each quoted form ends only at its own closing quote, so the other quote
+// character may appear inside the value.
+const ENV_SECRET_PATTERN = new RegExp(
+  String.raw`\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])([ \t]*[=:][ \t]*)` +
+    String.raw`(?:(")${NOT_A_PLACEHOLDER}[^"\n]{8,}"|(')${NOT_A_PLACEHOLDER}[^'\n]{8,}'|${NOT_A_PLACEHOLDER}[^\s"']{8,})`,
+  'g',
+);
 
 /** Replace every recognized credential in `text`. Text without one is returned unchanged. */
 export function redactSecrets(text: string): SecretRedaction {
@@ -116,7 +123,14 @@ export function redactSecrets(text: string): SecretRedaction {
   });
   redacted = redacted.replace(
     ENV_SECRET_PATTERN,
-    (_match, name: string, separator: string, quote: string) => {
+    (
+      _match,
+      name: string,
+      separator: string,
+      doubleQuote: string | undefined,
+      singleQuote: string | undefined,
+    ) => {
+      const quote = doubleQuote ?? singleQuote ?? '';
       findings.push('env-secret');
       return `${name}${separator}${quote}${redactionMarker('env-secret')}${quote}`;
     },
