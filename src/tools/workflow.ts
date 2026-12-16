@@ -15,6 +15,7 @@ import {
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { liveSession } from './live-session.js';
+import { appendMessageNote } from './message-note.js';
 import { recordTaskTransition, taskFlowId } from '../telemetry/task-transitions.js';
 import type { TelemetryRecorder } from '../telemetry/events.js';
 import type { WorkspaceContext } from '../workspaces/manager.js';
@@ -566,13 +567,40 @@ export function registerWorkflowTools(
     };
   };
 
+  /** Messages waiting for the caller, for agents that nothing else delivers them to. */
+  const withMessageNote = <T extends WorkflowToolResponse>(
+    result: T,
+    callRepos: Repositories,
+    meta: OpenCodeRequestIdentityMetadata | undefined,
+    namedAgentId: string | undefined,
+  ): T => {
+    const sessionAgentId = sessionForRequest(callRepos, meta)?.agentId;
+    const caller =
+      sessionAgentId !== undefined
+        ? { agentId: sessionAgentId, verified: true }
+        : namedAgentId === undefined
+          ? undefined
+          : { agentId: namedAgentId, verified: false };
+    return caller === undefined ? result : appendMessageNote(result, callRepos, caller);
+  };
+
+  /**
+   * `namedAgentId` is the `agent_id` the caller passed, if any: with no session
+   * identity, it is told how many messages wait for that id.
+   */
   const withSessionAdvisories = <T extends WorkflowToolResponse>(
     result: T,
     callRepos: Repositories = repos,
     meta?: OpenCodeRequestIdentityMetadata,
+    namedAgentId?: string,
   ): T =>
-    withAdapterAdvisory(
-      withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+    withMessageNote(
+      withAdapterAdvisory(
+        withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+      ),
+      callRepos,
+      meta,
+      namedAgentId,
     );
 
   const withActor = <T extends { agent_id?: string | undefined }>(
@@ -650,6 +678,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        args.agent_id,
       );
     },
   );
@@ -674,7 +703,13 @@ export function registerWorkflowTools(
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const result = handleInspectWork(repos, args, sessionForRequest(repos, requestMeta)?.agentId);
-      return withSessionAdvisories(inspectWorkResponse(result, workspace), repos, requestMeta);
+      // An unverified caller reading its own inbox was just shown what a count would repeat.
+      return withSessionAdvisories(
+        inspectWorkResponse(result, workspace),
+        repos,
+        requestMeta,
+        result.scope === 'agent' ? undefined : args.agent_id,
+      );
     },
   );
 
@@ -693,7 +728,7 @@ export function registerWorkflowTools(
       // the whole call stays with the workspace it started in.
       const callRepos = workspace?.repos ?? repos;
       const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
-        withSessionAdvisories(result, callRepos, requestMeta);
+        withSessionAdvisories(result, callRepos, requestMeta, args.agent_id);
       const telemetryWorkspaceRoot = workspace?.repoRoot;
       const messageTaskId =
         args.task_id ??
@@ -865,6 +900,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        args.agent_id,
       );
     },
   );
@@ -926,6 +962,7 @@ export function registerWorkflowTools(
         },
         repos,
         requestMeta,
+        args.agent_id,
       );
     },
   );
