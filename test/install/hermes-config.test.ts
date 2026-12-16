@@ -310,3 +310,29 @@ describe('Hermes MCP config', () => {
     expect(readFileSync(path, 'utf8')).toBe(original);
   });
 });
+
+describe('Hermes setup leaves the rest of config.yaml alone', () => {
+  it('keeps comments, long numbers and on/off values', () => {
+    const { env, path } = fixture();
+    seed(
+      path,
+      '# my hermes setup\ndiscord:\n  free_response_channels:\n    - 1234567890123456789\n' +
+        '  require_mention: off\n',
+    );
+    installHermesMcpConfig(env);
+    const written = readFileSync(path, 'utf8');
+    expect(written).toContain('# my hermes setup');
+    expect(written).toContain('1234567890123456789');
+    expect(written).toContain('require_mention: off\n');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['comment-only', '# nothing here yet\n'],
+  ])('installs when config.yaml is %s', (_name, content) => {
+    const { env, path } = fixture();
+    seed(path, content);
+    installHermesMcpConfig(env);
+    expect(hermesConfigInstalled(env)).toBe(true);
+  });
+});

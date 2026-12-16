@@ -14,10 +14,11 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { dump, load } from 'js-yaml';
+import { load } from 'js-yaml';
 import { z } from 'zod';
 
 import { concordServerLaunch } from './server-launch.js';
+import { editYamlFile, isBlankYaml } from './yaml-edit.js';
 import { userHome } from '../config/paths.js';
 
 /**
@@ -73,7 +74,9 @@ export function hermesConfigPath(env: NodeJS.ProcessEnv = process.env): string {
 
 function readConfig(path: string): Mapping {
   if (!existsSync(path)) return {};
-  const parsed: unknown = load(readFileSync(path, 'utf8'));
+  const source = readFileSync(path, 'utf8');
+  if (isBlankYaml(source)) return {};
+  const parsed: unknown = load(source);
   if (parsed === null || parsed === undefined) return {};
   return mappingSchema.parse(parsed);
 }
@@ -102,7 +105,7 @@ function writeConfig(path: string, config: Mapping): void {
     const fd = openSync(temporary, 'wx', 0o600);
     temporaryCreated = true;
     try {
-      writeFileSync(fd, dump(config, { lineWidth: 100, noRefs: true }));
+      writeFileSync(fd, editYamlFile(target, config));
     } finally {
       closeSync(fd);
     }

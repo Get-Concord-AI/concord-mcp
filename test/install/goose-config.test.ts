@@ -112,3 +112,20 @@ describe('Goose configuration', () => {
     expect(readFileSync(path, 'utf8')).toBe(invalid);
   });
 });
+
+describe('Goose setup leaves the rest of config.yaml alone', () => {
+  it('keeps the comments a user added', () => {
+    const { env, path } = fixture();
+    installGooseMcpConfig(env);
+    writeYaml(path, `# why I picked this model\n${readFileSync(path, 'utf8')}`);
+    installGooseMcpConfig(env);
+    expect(readFileSync(path, 'utf8')).toContain('# why I picked this model');
+  });
+
+  it('installs into an empty config.yaml', () => {
+    const { env, path } = fixture();
+    writeYaml(path, '');
+    installGooseMcpConfig(env);
+    expect(gooseConfigInstalled(env)).toBe(true);
+  });
+});
