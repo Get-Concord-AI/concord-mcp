@@ -128,4 +128,12 @@ describe('Goose setup leaves the rest of config.yaml alone', () => {
     installGooseMcpConfig(env);
     expect(gooseConfigInstalled(env)).toBe(true);
   });
+
+  it('keeps infinity and not-a-number values', () => {
+    const { env, path } = fixture();
+    const odd = 'top: .inf\nbottom: -.inf\nnone: .nan\n';
+    writeYaml(path, odd);
+    installGooseMcpConfig(env);
+    expect(readFileSync(path, 'utf8')).toContain(odd);
+  });
 });

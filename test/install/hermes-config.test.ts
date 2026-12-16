@@ -391,3 +391,13 @@ describe('Hermes setup with YAML anchors and aliases', () => {
     });
   });
 });
+
+describe('Hermes setup with YAML number edge cases', () => {
+  it('keeps infinity and not-a-number values', () => {
+    const { env, path } = fixture();
+    const odd = 'top: .inf\nbottom: -.inf\nnone: .nan\n';
+    seed(path, odd);
+    installHermesMcpConfig(env);
+    expect(readFileSync(path, 'utf8')).toContain(odd);
+  });
+});

@@ -18,7 +18,14 @@ import { load } from 'js-yaml';
 import { z } from 'zod';
 
 import { concordServerLaunch } from './server-launch.js';
-import { editYamlFile, isBlankYaml } from './yaml-edit.js';
+import {
+  editYamlFile,
+  isBlankYaml,
+  yamlMappingSchema as mappingSchema,
+  yamlValueSchema,
+  type YamlMapping as Mapping,
+  type YamlValue,
+} from './yaml-edit.js';
 import { userHome } from '../config/paths.js';
 
 /**
@@ -37,19 +44,6 @@ import { userHome } from '../config/paths.js';
  * Concord leaves that consent to Hermes, as it does Codex's hook trust.
  */
 
-type YamlValue = string | number | boolean | null | YamlValue[] | { [key: string]: YamlValue };
-const yamlValueSchema: z.ZodType<YamlValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(yamlValueSchema),
-    z.record(z.string(), yamlValueSchema),
-  ]),
-);
-const mappingSchema = z.record(z.string(), yamlValueSchema);
-type Mapping = z.infer<typeof mappingSchema>;
 const hookListSchema = z.array(yamlValueSchema);
 
 const SERVER_KEY = 'concord';
