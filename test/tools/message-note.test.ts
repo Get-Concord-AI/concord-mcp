@@ -106,6 +106,33 @@ describe('waiting messages on Concord tool results', () => {
     expect(status(repos, messageId)).toBe('sent');
   });
 
+  it('leaves a mid-turn harness to its hooks even with no endpoint registered', async () => {
+    // A Claude Code subagent's MCP calls act as its parent: taking the
+    // parent's messages here would hand them to the subagent (#216).
+    const me: AgentIdentity = { agentId: 'claude-code:me', kind: 'claude-code', origin: 'session' };
+    const messageId = send(repos, 'for the parent', me.agentId);
+    harness = await connect(repos, me);
+
+    const result = await harness.client.callTool({ name: 'inspect_work', arguments: {} });
+    expect(JSON.stringify(result)).not.toContain('new_messages');
+    expect(status(repos, messageId)).toBe('sent');
+  });
+
+  it('carries waiting messages on a thrown tool error', async () => {
+    const messageId = send(repos, 'still here');
+    harness = await connect(repos, ME);
+
+    const result = await harness.client.callTool({
+      name: 'finish_work',
+      arguments: { task_id: 'NOPE', expected_version: 1, what_changed: 'x' },
+    });
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('NOPE');
+    expect(text).toContain(`id=${messageId}`);
+    expect(status(repos, messageId)).toBe('read');
+  });
+
   it('delivers to a harness whose hooks only run between turns', async () => {
     registerPullEndpoint(repos, ME.agentId, 'goose');
     const messageId = send(repos, 'hello');

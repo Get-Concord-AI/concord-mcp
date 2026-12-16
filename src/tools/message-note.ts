@@ -1,6 +1,7 @@
 import type { AgentMessageRecord, Repositories } from '../db/index.js';
 import { receiverActive } from '../domain/delivery.js';
 import { harnessConfigFor } from '../domain/harness-config.js';
+import type { AgentIdentity } from '../domain/identity.js';
 import { renderPeerMessage } from '../domain/pull-inbox.js';
 
 /** At most this many messages ride on one tool result. */
@@ -11,8 +12,24 @@ export const MESSAGE_NOTE_MAX_CHARS = 4_000;
 /** Who a tool call acts as, and whether Concord could tell from the session. */
 export interface MessageNoteCaller {
   agentId: string;
+  /** The session's harness, when Concord knows it. */
+  kind?: string;
   /** True for the session's own identity; false for an `agent_id` the caller named. */
   verified: boolean;
+}
+
+/**
+ * Who a call's note is for, resolved once when the call starts: the session's
+ * own identity, else the `agent_id` the caller named, unverified.
+ */
+export function messageNoteCaller(
+  session: AgentIdentity | undefined,
+  namedAgentId: string | undefined,
+): MessageNoteCaller | undefined {
+  if (session !== undefined) {
+    return { agentId: session.agentId, kind: session.kind, verified: true };
+  }
+  return namedAgentId === undefined ? undefined : { agentId: namedAgentId, verified: false };
 }
 
 export interface MessageNote {
@@ -31,15 +48,18 @@ export interface MessageNote {
 }
 
 /**
- * Whether something other than a tool result already puts this agent's
- * messages in front of its model: a live receiver, or hooks that drain them
- * during a busy turn. A Claude Code subagent's MCP calls act as its parent, so
- * taking messages here as well could hand them to the subagent instead.
+ * Whether something other than a tool result puts this agent's messages in
+ * front of its model: a live receiver, or a harness whose hooks drain them
+ * during a busy turn. Such a harness is left to its hooks even with no
+ * endpoint registered or a stale one: a Claude Code subagent's MCP calls act
+ * as its parent, so taking messages here could hand them to the subagent. If
+ * the hooks are off, messages wait for an inbox read, as they always have.
  */
-function deliveredElsewhere(repos: Repositories, agentId: string): boolean {
-  const endpoint = repos.agentEndpoints.getByAgent(agentId);
-  if (endpoint === undefined) return false;
-  return receiverActive(endpoint) || harnessConfigFor(endpoint.provider)?.midTurnDelivery === true;
+function deliveredElsewhere(repos: Repositories, caller: MessageNoteCaller): boolean {
+  const endpoint = repos.agentEndpoints.getByAgent(caller.agentId);
+  if (receiverActive(endpoint)) return true;
+  const harness = endpoint?.provider ?? caller.kind;
+  return harness !== undefined && harnessConfigFor(harness)?.midTurnDelivery === true;
 }
 
 /** The oldest messages that fit in one note: always the first, then while within both limits. */
@@ -74,7 +94,7 @@ export function takeMessageNote(
   caller: MessageNoteCaller,
 ): MessageNote | undefined {
   const { agentId } = caller;
-  if (deliveredElsewhere(repos, agentId)) return undefined;
+  if (deliveredElsewhere(repos, caller)) return undefined;
   if (!caller.verified) {
     repos.agentMessages.sweepStale();
     const waiting = repos.agentMessages.listPendingForRecipient(agentId).length;
