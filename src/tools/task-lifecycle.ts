@@ -33,6 +33,7 @@ interface TransitionRequest {
   leaseExpiresAt: string | null;
   reason: string | null;
   eventToAgentId?: string | null;
+  delegatedByOwner?: string | undefined;
 }
 
 function registeredAgent(repos: Repositories, agentId: string): AgentRecord {
@@ -57,7 +58,9 @@ function taskAtVersion(repos: Repositories, taskId: string, expectedVersion: num
 }
 
 function isHumanSupervisor(actor: AgentRecord, task: TaskRecord): boolean {
-  return actor.owner !== null && task.owner !== null && actor.owner === task.owner;
+  return (
+    actor.delegatedOwner !== null && task.owner !== null && actor.delegatedOwner === task.owner
+  );
 }
 
 function isAgentPresent(repos: Repositories, agentId: string, now: number): boolean {
@@ -91,6 +94,17 @@ function requireOwner(task: TaskRecord, actor: AgentRecord): void {
 
 function leaseDeadline(leaseSeconds: number | undefined, now: number): string | null {
   return leaseSeconds === undefined ? null : new Date(now + leaseSeconds * 1000).toISOString();
+}
+
+function formatOwnershipReason(
+  reason: string | null,
+  delegatedByOwner: string | undefined,
+): string | null {
+  if (delegatedByOwner === undefined) {
+    return reason;
+  }
+  const tag = `(delegated by human owner ${delegatedByOwner})`;
+  return reason === null || reason.length === 0 ? tag : `${reason} ${tag}`;
 }
 
 function executeTransition(repos: Repositories, request: TransitionRequest): TaskLifecycleResult {
@@ -132,13 +146,17 @@ function executeTransition(repos: Repositories, request: TransitionRequest): Tas
     toStatus: updated.status,
     fromVersion: request.task.version,
     toVersion: updated.version,
-    reason: request.reason,
+    reason: formatOwnershipReason(request.reason, request.delegatedByOwner),
   });
+  const versionDetail = `${String(request.task.version)} -> ${String(updated.version)}`;
   repos.events.record({
     taskId: request.task.taskId,
     tool: request.tool,
     status: 'success',
-    detail: `${String(request.task.version)} -> ${String(updated.version)}`,
+    detail:
+      request.delegatedByOwner === undefined
+        ? versionDetail
+        : `${versionDetail} (delegated by human owner ${request.delegatedByOwner})`,
   });
   repos.agents.recordActivity(request.actorAgentId);
   return { task: updated, ownershipEvent };
@@ -252,11 +270,16 @@ export function handleReassignTask(
     if (task.status === 'closed' || task.status === 'complete') {
       throw new Error(`Task ${task.taskId} is ${task.status}; reopen it before reassignment.`);
     }
+    let delegatedByOwner: string | undefined;
     if (task.agentId !== actor.agentId) {
       const unfinishedClaimed = CLAIMED_STATUSES.has(task.status);
       const staleUnowned =
         task.owner === null && unfinishedClaimed && !hasPresentHolder(repos, task, checkNow);
-      const canForce = isHumanSupervisor(actor, task) || staleUnowned;
+      const delegated = isHumanSupervisor(actor, task);
+      const canForce = delegated || staleUnowned;
+      if (delegated && actor.delegatedOwner !== null) {
+        delegatedByOwner = actor.delegatedOwner;
+      }
       if (input.force !== true || !canForce) {
         if (task.owner === null && task.status === 'proposed') {
           throw new Error(
@@ -302,6 +325,7 @@ export function handleReassignTask(
       leaseExpiresAt: leaseDeadline(input.lease_seconds, checkNow),
       reason: input.reason,
       eventToAgentId: input.to_agent_id,
+      delegatedByOwner,
     });
   });
   return transact.immediate();
@@ -322,6 +346,54 @@ export function handleCloseTask(repos: Repositories, input: CloseTaskInput): Tas
     leaseExpiresAt: null,
     reason: input.reason,
   });
+}
+
+/**
+ * Admin recovery path: let a registered human-owner delegate close a stale
+ * claimed task whose current holder is no longer present. Keeps ordinary
+ * `finish_work` (`handleCloseTask`) strictly holder-only.
+ */
+export function handleCloseStaleTask(
+  repos: Repositories,
+  input: CloseTaskInput,
+  now?: number,
+): TaskLifecycleResult {
+  const transact = repos.db.transaction(() => {
+    const checkNow = now ?? Date.now();
+    const actor = registeredAgent(repos, input.agent_id);
+    const task = taskAtVersion(repos, input.task_id, input.expected_version);
+    if (!CLAIMED_STATUSES.has(task.status)) {
+      throw new Error(
+        `Task ${task.taskId} is ${task.status}; only unfinished claimed work can be closed via stale recovery.`,
+      );
+    }
+    const delegatedOwner = actor.delegatedOwner;
+    if (delegatedOwner === null || (task.owner !== null && delegatedOwner !== task.owner)) {
+      const authority =
+        task.owner === null
+          ? 'a registered human-owner delegate'
+          : `a registered delegate for human owner ${task.owner}`;
+      throw new Error(`Only ${authority} can close stale task ${task.taskId}.`);
+    }
+    if (hasPresentHolder(repos, task, checkNow)) {
+      throw new Error(
+        `Agent ${actor.agentId} cannot close ${task.taskId} while its current owner (${task.agentId ?? 'unassigned'}) is still active.`,
+      );
+    }
+    return executeTransition(repos, {
+      task,
+      transition: 'close',
+      tool: 'close_task',
+      actorAgentId: actor.agentId,
+      status: 'closed',
+      agentId: task.agentId,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+      reason: input.reason,
+      delegatedByOwner: delegatedOwner,
+    });
+  });
+  return transact.immediate();
 }
 
 export function handleReopenTask(repos: Repositories, input: ReopenTaskInput): TaskLifecycleResult {

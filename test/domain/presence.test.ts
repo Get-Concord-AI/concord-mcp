@@ -38,6 +38,7 @@ function agent(partial: Partial<AgentRecord> & { agentId: string }): AgentRecord
     activityAt: partial.activityAt ?? null,
     summaryUpdatedAt: partial.summaryUpdatedAt ?? null,
     parentAgentId: partial.parentAgentId ?? null,
+    delegatedOwner: partial.delegatedOwner ?? null,
   };
 }
 
