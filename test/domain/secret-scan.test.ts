@@ -92,6 +92,12 @@ describe('redactSecrets', () => {
     expect(result.findings).toEqual(['env-secret']);
   });
 
+  it('never takes the next line as the value of an empty assignment', () => {
+    const note = 'API_KEY=\nCI_JOB_NAME=integration\nPASSWORD:\n  hunter2hunter2';
+    expect(redactSecrets(note)).toEqual({ text: note, findings: [] });
+    expect(redactSecrets('API_KEY=\t abcd1234efgh').text).toBe('API_KEY=\t [REDACTED:env-secret]');
+  });
+
   it('marks a token inside an env assignment once, by its specific kind', () => {
     const result = redactSecrets(`GITHUB_TOKEN=${FAKE.github}`);
     expect(result.text).toBe('GITHUB_TOKEN=[REDACTED:github-token]');
@@ -182,6 +188,26 @@ describe('redactFreeText', () => {
     expect(findings).toEqual(['github-token', 'aws-access-key']);
   });
 
+  it('redacts strings inside objects in a list, such as provenance, and the diff size', () => {
+    const { args, findings } = redactFreeText({
+      provenance: [
+        { field: 'tests_run', source: 'https://ci:hunter22@example.test/runs/44' },
+        { field: 'reported_outcome', source: `CI run, token ${FAKE.github}` },
+      ],
+      diff_size: `+12 / -3 (${FAKE.npm})`,
+      expected_version: 2,
+    });
+    expect(args).toEqual({
+      provenance: [
+        { field: 'tests_run', source: 'https://ci:[REDACTED:url-password]@example.test/runs/44' },
+        { field: 'reported_outcome', source: 'CI run, token [REDACTED:github-token]' },
+      ],
+      diff_size: '+12 / -3 ([REDACTED:npm-token])',
+      expected_version: 2,
+    });
+    expect(findings).toEqual(['url-password', 'github-token', 'npm-token']);
+  });
+
   // A new prose field must be redacted or knowingly left out, never forgotten.
   const NOT_PROSE = new Set([
     'task_id',
@@ -204,7 +230,6 @@ describe('redactFreeText', () => {
     'idempotency_key',
     'handoff_id',
     'needs_review_from',
-    'diff_size',
   ]);
 
   it.each([
@@ -217,7 +242,11 @@ describe('redactFreeText', () => {
       .filter(
         ([, schema]) =>
           z.instanceof(z.ZodType).parse(schema).safeParse('text').success ||
-          z.instanceof(z.ZodType).parse(schema).safeParse(['text']).success,
+          z.instanceof(z.ZodType).parse(schema).safeParse(['text']).success ||
+          z
+            .instanceof(z.ZodType)
+            .parse(schema)
+            .safeParse([{ field: 'text', source: 'text' }]).success,
       )
       .map(([name]) => name);
     const unclassified = textFields.filter(

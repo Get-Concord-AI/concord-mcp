@@ -86,10 +86,11 @@ const URL_PASSWORD_PATTERN = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{1,256}:)([^
 // ending in the secret word, as in `.env` files and CI settings, so prose
 // ("token: refresh it") and limits (`TOKEN_LIMIT`, `MAX_TOKENS`) are left
 // alone. Placeholders, references (`$VAR`, `<token>`, `${…}`, `process.env.X`)
-// and plain numbers are not values. The name prefix is bounded so a long run of
-// capitals cannot make the scan quadratic.
+// and plain numbers are not values. The separator stays on one line, so an
+// empty `API_KEY=` never takes the next line as its value. The name prefix is
+// bounded so a long run of capitals cannot make the scan quadratic.
 const ENV_SECRET_PATTERN =
-  /\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])(\s*[=:]\s*)(["']?)(?![$<{%[])(?!process\.env\.)(?!os\.environ)(?!\d+(?:["'\s]|$))([^\s"']{8,})\3/g;
+  /\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])([ \t]*[=:][ \t]*)(["']?)(?![$<{%[])(?!process\.env\.)(?!os\.environ)(?!\d+(?:["'\s]|$))([^\s"']{8,})\3/g;
 
 /** Replace every recognized credential in `text`. Text without one is returned unchanged. */
 export function redactSecrets(text: string): SecretRedaction {
@@ -143,6 +144,8 @@ export const FREE_TEXT_FIELDS: ReadonlySet<string> = new Set([
   'guardrails_checked',
   'next_steps',
   'open_questions',
+  'diff_size',
+  'provenance',
 ]);
 
 /** A tool call's arguments, as JSON. */
@@ -151,8 +154,9 @@ export type JsonValue =
 export type JsonArguments = Record<string, JsonValue>;
 
 /**
- * `args` with credentials redacted from its `FREE_TEXT_FIELDS`, strings and
- * string lists alike. One pass for both the local tools and the Cloud proxy.
+ * `args` with credentials redacted from its `FREE_TEXT_FIELDS`: every string
+ * inside them, in lists and in objects (such as `provenance` entries) alike;
+ * keys stay as written. One pass for both the local tools and the Cloud proxy.
  */
 export function redactFreeText(args: JsonArguments): {
   args: JsonArguments;
@@ -165,7 +169,9 @@ export function redactFreeText(args: JsonArguments): {
       findings.push(...result.findings);
       return result.text;
     }
-    return Array.isArray(value) ? value.map(redact) : value;
+    if (Array.isArray(value)) return value.map(redact);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redact(item)]));
   };
   const redacted: JsonArguments = Object.fromEntries(
     Object.entries(args).map(([name, value]) => [
