@@ -38,6 +38,7 @@ import type { SecretKind } from '../domain/secret-scan.js';
 import { redactToolArguments, withRedactionNotice } from './secret-redaction.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
+  expireHandoffIfDue,
   handleAcceptHandoff,
   handleDeclineHandoff,
   handleOfferHandoff,
@@ -154,22 +155,27 @@ function startWork(repos: Repositories, input: WithActor<StartWorkInput>): Start
       }
       resumedBy = 'assignment';
     } else if (existing.status === 'handoff_offered') {
-      if (existing.assignedAgentId !== agentId) {
-        throw new Error(
-          `Task ${existing.taskId} has a handoff pending for ${existing.assignedAgentId ?? 'another agent'}.`,
-        );
-      }
       const pending = repos.handoffs.pendingForTask(existing.taskId);
       if (pending === undefined) {
         throw new Error(`Task ${existing.taskId} has no pending handoff to accept.`);
       }
-      handleAcceptHandoff(repos, {
-        task_id: existing.taskId,
-        handoff_id: pending.id,
-        agent_id: agentId,
-        expected_version: existing.version,
-      });
-      resumedBy = 'handoff';
+      const expiredByOwner =
+        existing.agentId === agentId &&
+        expireHandoffIfDue(repos, existing, pending, agentId) !== undefined;
+      if (!expiredByOwner) {
+        if (existing.assignedAgentId !== agentId) {
+          throw new Error(
+            `Task ${existing.taskId} has a handoff pending for ${existing.assignedAgentId ?? 'another agent'}.`,
+          );
+        }
+        handleAcceptHandoff(repos, {
+          task_id: existing.taskId,
+          handoff_id: pending.id,
+          agent_id: agentId,
+          expected_version: existing.version,
+        });
+        resumedBy = 'handoff';
+      }
     } else if (['closed', 'complete', 'handed_off', 'review_ready'].includes(existing.status)) {
       handleReopenTask(repos, {
         task_id: existing.taskId,

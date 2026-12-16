@@ -184,6 +184,7 @@ export function handleSendAgentMessage(
   let idempotentReplay = false;
   if (replay !== undefined) {
     if (
+      replay.project !== taskProject ||
       replay.recipientAgentId !== recipientAgentId ||
       replay.content !== input.content ||
       replay.replyToMessageId !== (parent?.messageId ?? null) ||

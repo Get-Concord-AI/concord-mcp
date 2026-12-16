@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
-import { inlineTableKeys, tomlKeyPath, tomlLines } from './toml-lines.js';
+import { inlineTableKeys, tomlHeader, tomlKeyPath, tomlLines } from './toml-lines.js';
 
 /** The key Concord registers itself under in an `mcpServers` map. */
 export const CONCORD_SERVER_KEY = 'concord';
@@ -136,8 +136,11 @@ export function hasMcpServer(existing: string): boolean {
 /** Matches Concord's `mcp_servers.concord` TOML key path and every key or subtable under it. */
 export const CONCORD_TOML_KEY = /^mcp_servers\.concord(?:\.|$)/u;
 
-/** Where a Grok TOML key path comes from; Concord itself only writes `header` and `key` paths. */
-type GrokKeySource = 'header' | 'key' | 'dotted' | 'inline' | 'string';
+/**
+ * Where a Grok TOML key path comes from; Concord itself only writes `header` and `key` paths.
+ * An `array` path is a `[[table]]` header, which Concord never writes.
+ */
+type GrokKeySource = 'header' | 'array' | 'key' | 'dotted' | 'inline' | 'string';
 
 interface GrokKeyPath {
   readonly path: string;
@@ -155,7 +158,7 @@ interface GrokKeyPath {
 function* grokKeyPaths(existing: string): Generator<GrokKeyPath> {
   let table = '';
   let fenced = false;
-  for (const { text, inString } of tomlLines(existing)) {
+  for (const { text, inString, inValue } of tomlLines(existing)) {
     const trimmed = text.trim();
     if (!inString && trimmed === GROK_FENCE_START) fenced = true;
     if (!inString && trimmed === GROK_FENCE_END) {
@@ -167,10 +170,11 @@ function* grokKeyPaths(existing: string): Generator<GrokKeyPath> {
       yield { path: table, source: 'string', value: '', fenced };
       continue;
     }
-    const header = /^\s*\[([^\]]+)\]/u.exec(text)?.[1];
+    // The same header reading as `removeGrokMcpServer`, so both agree on where a table ends.
+    const header = inValue ? undefined : tomlHeader(text);
     if (header !== undefined) {
-      table = tomlKeyPath(header);
-      yield { path: table, source: 'header', value: '', fenced };
+      table = header.path;
+      yield { path: table, source: header.array ? 'array' : 'header', value: '', fenced };
       continue;
     }
     const assignment = /^\s*([^=#]+?)\s*=(.*)$/u.exec(text);
@@ -283,7 +287,7 @@ export function removeGrokMcpServer(existing: string): string {
   let inOwnedFence = false;
   let inConcordTable = false;
 
-  for (const { text: line, inString } of tomlLines(existing)) {
+  for (const { text: line, inString, inValue } of tomlLines(existing)) {
     if (!inString && line.trim() === GROK_FENCE_START) {
       inOwnedFence = true;
       inConcordTable = false;
@@ -294,9 +298,10 @@ export function removeGrokMcpServer(existing: string): string {
       continue;
     }
 
-    const table = inString ? undefined : /^\s*\[([^\]]+)\]\s*(?:#.*)?$/u.exec(line)?.[1];
+    // `[[array]]` headers end the Concord table too.
+    const table = inString || inValue ? undefined : tomlHeader(line)?.path;
     if (table !== undefined) {
-      inConcordTable = CONCORD_TOML_KEY.test(tomlKeyPath(table));
+      inConcordTable = CONCORD_TOML_KEY.test(table);
       if (inConcordTable) continue;
     }
     if (!inConcordTable) preserved.push(line);

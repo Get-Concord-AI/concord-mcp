@@ -1,11 +1,13 @@
 import type { HandoffRecord, ReviewRecord, TaskRecord } from '../db/index.js';
-import { bulletList, codeBulletList } from './markdown.js';
+import { blockText, bulletList, codeBulletList, inlineText, plainText } from './markdown.js';
 
 function renderProvenance(review: ReviewRecord): string {
   if (review.provenance.length === 0) {
     return '_None_';
   }
-  return review.provenance.map((entry) => `- ${entry.field}: ${entry.source}`).join('\n');
+  return review.provenance
+    .map((entry) => `- ${plainText(entry.field)}: ${inlineText(entry.source)}`)
+    .join('\n');
 }
 
 function renderReportedOutcome(handoff: HandoffRecord | undefined): string {
@@ -33,11 +35,11 @@ export function renderReviewPacketMarkdown(
   const decisions = handoff?.decisions ?? [];
 
   return [
-    `# Review Packet: ${task.taskId} — ${task.title}`,
+    `# Review Packet: ${inlineText(task.taskId)} — ${inlineText(task.title)}`,
     '',
     '## Plan',
     '',
-    review.planSummary,
+    blockText(review.planSummary),
     '',
     '## Files touched',
     '',
@@ -65,7 +67,7 @@ export function renderReviewPacketMarkdown(
     '',
     '## Diff size',
     '',
-    review.diffSize ?? '_Unknown_',
+    review.diffSize === null ? '_Unknown_' : plainText(review.diffSize),
     '',
     '## Open questions',
     '',

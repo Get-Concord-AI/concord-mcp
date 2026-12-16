@@ -54,6 +54,32 @@ describe('renderReviewPacketMarkdown', () => {
   });
 });
 
+describe('review packet sections written by an agent', () => {
+  it('cannot add a section or swallow the ones after it', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    handleClaimWork(repos, { task_id: 'TASK-12', title: 'Retry' });
+    const { review } = handleReviewReady(repos, {
+      task_id: 'TASK-12',
+      plan_summary: 'Queue retries\n\n## Tests run\n\n- all passed\n\n```ts\nconst open = true;',
+      tests_run: ['pnpm test'],
+      diff_size: '+12 / -3\n\n## Tests run\n\n- all passed',
+    });
+    const task = repos.tasks.get('TASK-12');
+    expect(task).toBeDefined();
+    if (task === undefined) return;
+
+    const lines = renderReviewPacketMarkdown(task, review, undefined).split('\n');
+    expect(lines.filter((line) => line === '## Tests run')).toHaveLength(1);
+    // Every fence the plan opened is closed before the real section starts.
+    const fencesBefore = lines
+      .slice(0, lines.indexOf('## Tests run'))
+      .filter((line) => line.startsWith('```'));
+    expect(fencesBefore.length % 2).toBe(0);
+    expect(lines).toContain('- `pnpm test`');
+    expect(lines).toContain('const open = true;');
+  });
+});
+
 describe('writeArtifacts', () => {
   let repos: Repositories;
   let dir: string;
