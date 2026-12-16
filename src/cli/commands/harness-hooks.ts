@@ -10,6 +10,7 @@ import { resolveIdentity, resolveSessionId, type AgentIdentity } from '../../dom
 import {
   renderHookPayload,
   renderInboxBody,
+  toDeliverable,
   type DeliverableMessage,
 } from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
@@ -62,6 +63,14 @@ export interface HarnessHookSpec {
    * because no lifecycle hook fires while the agent is idle.
    */
   readonly busyTurnEvents?: boolean;
+  /**
+   * Also handle `<kind>-post-tool-use-failure`, whose output the harness may
+   * drop (Crush discards it when a cancelled call returns a Go error). It
+   * shows the briefing and the waiting messages without consuming them, so
+   * the next successful tool result carries them again. Only the local inbox
+   * can be read without claiming; a cloud workspace shows the briefing alone.
+   */
+  readonly toolFailureEvent?: boolean;
 }
 
 /** Where a harness that drops SessionStart context gets its identity briefing. */
@@ -102,9 +111,18 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
   } as const;
   const postToolUseEvent = `${spec.kind}-post-tool-use`;
   const stopEvent = `${spec.kind}-stop`;
+  const toolFailureEvent =
+    spec.busyTurnEvents === true && spec.toolFailureEvent === true
+      ? `${spec.kind}-post-tool-use-failure`
+      : undefined;
   const eventNames: readonly string[] =
     spec.busyTurnEvents === true
-      ? [...Object.values(events), postToolUseEvent, stopEvent]
+      ? [
+          ...Object.values(events),
+          postToolUseEvent,
+          stopEvent,
+          ...(toolFailureEvent === undefined ? [] : [toolFailureEvent]),
+        ]
       : Object.values(events);
 
   function busyTurnOutput(
@@ -183,7 +201,7 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
   /**
    * This call's briefing at `at`: `due` when the harness briefs there and the
    * session has not been briefed; `output` leads the drained context with it,
-   * then marks it delivered.
+   * then marks it delivered; `preview` renders the same without marking.
    */
   function briefingFor(
     at: BriefingPoint,
@@ -193,12 +211,16 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
   ): {
     due: boolean;
     output(roster: readonly RosterLine[], drained: readonly DeliverableMessage[]): string;
+    preview(roster: readonly RosterLine[], pending: readonly DeliverableMessage[]): string;
   } {
     const marker = briefingMarker(at, agentId, env, sessionId);
+    const hookEventName = at === 'first-prompt' ? 'UserPromptSubmit' : 'PostToolUse';
     return {
       due: marker !== undefined && !existsSync(marker),
+      preview(roster, pending) {
+        return briefedOutput(hookEventName, agentId, roster, pending);
+      },
       output(roster, drained) {
-        const hookEventName = at === 'first-prompt' ? 'UserPromptSubmit' : 'PostToolUse';
         const output = briefedOutput(hookEventName, agentId, roster, drained);
         try {
           if (marker !== undefined) writeFileSync(marker, agentId, { flag: 'wx' });
@@ -254,6 +276,18 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         if (spec.busyTurnEvents === true && event === stopEvent) {
           return busyTurnOutput('stop', drainInbox(repos, identity.agentId, spec.kind));
         }
+        if (event === toolFailureEvent) {
+          // As a claim would see them: one past its expiry is never delivered.
+          const now = Date.now();
+          const pending = repos.agentMessages
+            .listPendingForRecipient(identity.agentId)
+            .filter((message) => message.expiresAt === null || Date.parse(message.expiresAt) >= now)
+            .map(toDeliverable);
+          const briefing = briefingFor('first-tool-use', identity.agentId, env, sessionId);
+          return briefing.due
+            ? briefing.preview(localRoster(repos, identity.agentId), pending)
+            : busyTurnOutput('post-tool-use', pending);
+        }
         return NO_OUTPUT;
     }
   }
@@ -296,6 +330,13 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         }
         if (spec.busyTurnEvents === true && event === stopEvent) {
           return busyTurnOutput('stop', await drainFromCloud(runtime, identity.agentId, spec.kind));
+        }
+        if (event === toolFailureEvent) {
+          // The cloud inbox has no read without claiming: messages wait for a success.
+          const briefing = briefingFor('first-tool-use', identity.agentId, env, sessionId);
+          return briefing.due
+            ? briefing.preview(await cloudRoster(runtime, identity.agentId), [])
+            : NO_OUTPUT;
         }
         return NO_OUTPUT;
     }

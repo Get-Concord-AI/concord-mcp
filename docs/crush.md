@@ -37,16 +37,19 @@ the id and the other agents to the result of the session's **first tool
 call**. The agent then passes `agent_id: "crush:<id>"` on `start_work`,
 `update_work`, `transfer_work` and `finish_work`. If that first call is a
 `start_work` without an id, its error asks for one and the briefing in the
-same result gives it. If Crush ever drops the hook context, for instance on an
-internal tool error, the `start_work` error still asks for the id.
+same result gives it. A failed call shows the briefing without using it up,
+so if Crush drops that context (a cancelled call), the next successful call
+carries it again.
 
 To choose the id yourself, set `CONCORD_AGENT_ID` before you start `crush`.
 
 ## Messages
 
-Crush runs hooks only for the top-level agent's tool calls. After each one,
-whether it succeeds or fails, the hook drains the agent's inbox into that tool
-result. Idle wake-up is **not supported**: Crush runs no hook while it waits for
+Crush runs hooks only for the top-level agent's tool calls. After each
+successful one, the hook drains the agent's inbox into that tool result. A
+failed call shows waiting messages too but leaves them queued, because Crush
+drops that output when you cancel the call: the next successful call delivers
+them. Idle wake-up is **not supported**: Crush runs no hook while it waits for
 your next prompt, so a message waits for the agent's next tool call.
 
 SessionStart registers a new session before its first tool call, so peers can

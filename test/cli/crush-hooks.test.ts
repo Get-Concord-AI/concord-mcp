@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { CloudRuntime } from '../../src/cloud/runtime.js';
@@ -62,7 +62,7 @@ describe('local Crush hooks', () => {
     expect(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use')).toBe('{}');
   });
 
-  it('delivers a waiting message once, after a failed tool call too', () => {
+  it('shows a waiting message after a failed call but delivers it on the next success', () => {
     handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use');
     handleRegisterAgent(repos, { agent_id: 'codex:peer0001', kind: 'codex' });
     handleSendAgentMessage(repos, {
@@ -73,12 +73,51 @@ describe('local Crush hooks', () => {
       idempotencyKey: 'k-1',
     });
 
-    const delivered = context(
+    // Crush may drop a failure's output (a cancelled call), so it consumes nothing.
+    const shown = context(
       handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use-failure'),
     );
+    expect(shown).toContain('PINEAPPLE-42');
+    expect(shown).not.toContain('agent_id');
+    expect(repos.agentMessages.listPendingForRecipient(CRUSH.agentId)).toHaveLength(1);
+
+    const delivered = context(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use'));
     expect(delivered).toContain('PINEAPPLE-42');
-    expect(delivered).not.toContain('agent_id');
+    expect(repos.agentMessages.listPendingForRecipient(CRUSH.agentId)).toHaveLength(0);
     expect(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use')).toBe('{}');
+  });
+
+  it('does not show a message after a failed call once it has expired', () => {
+    handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use');
+    handleRegisterAgent(repos, { agent_id: 'codex:peer0001', kind: 'codex' });
+    handleSendAgentMessage(repos, {
+      operation: 'prompt',
+      agentId: 'codex:peer0001',
+      toAgentId: CRUSH.agentId,
+      content: 'Reply with PINEAPPLE-42.',
+      idempotencyKey: 'k-1',
+    });
+    const expiresAt = repos.agentMessages.listPendingForRecipient(CRUSH.agentId)[0]?.expiresAt;
+    expect(expiresAt).toEqual(expect.any(String));
+
+    vi.useFakeTimers({ now: Date.parse(expiresAt ?? '') + 1 });
+    try {
+      expect(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use-failure')).toBe('{}');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('briefs on a failed first call without marking the session briefed', () => {
+    const failed = context(
+      handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use-failure'),
+    );
+    expect(failed).toContain(`agent_id: "${CRUSH.agentId}"`);
+
+    const first = context(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use'));
+    expect(first).toContain(`agent_id: "${CRUSH.agentId}"`);
+    expect(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use')).toBe('{}');
+    expect(handleLocalCrushHook(repos, CRUSH, '/repo', 'crush-post-tool-use-failure')).toBe('{}');
   });
 
   it('registers at session start and disconnects at session end', () => {
@@ -108,9 +147,22 @@ it('briefs the first cloud tool result, then only drains', async () => {
     fetch: cloud.fetch,
   };
 
+  const failed = await handleCloudCrushHook(
+    runtime,
+    CRUSH,
+    repoRoot,
+    'crush-post-tool-use-failure',
+  );
+  expect(context(failed)).toContain(`agent_id: "${CRUSH.agentId}"`);
+  // A failed call claims nothing from the cloud inbox.
+  expect(cloud.requests.some((request) => request.path === '/v1/messages/drain')).toBe(false);
+
   const first = await handleCloudCrushHook(runtime, CRUSH, repoRoot, 'crush-post-tool-use');
   expect(context(first)).toContain(`agent_id: "${CRUSH.agentId}"`);
   expect(await handleCloudCrushHook(runtime, CRUSH, repoRoot, 'crush-post-tool-use')).toBe('{}');
+  expect(await handleCloudCrushHook(runtime, CRUSH, repoRoot, 'crush-post-tool-use-failure')).toBe(
+    '{}',
+  );
 });
 
 it('derives the agent from the Crush payload and pins the repo to CRUSH_PROJECT_DIR', async () => {

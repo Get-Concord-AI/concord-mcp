@@ -7,9 +7,10 @@ import { CRUSH_SESSION_IDENTITY } from './session-start-message.js';
 /**
  * Crush hooks (`crush.json`). Crush gives hooks its session id but not MCP
  * servers, and drops SessionStart context: the session registers there, and
- * its first tool result (failures included, so a `start_work` without an id
- * gets the id back) carries the identity briefing. Every tool result drains
- * the inbox.
+ * its first successful tool result carries the identity briefing and drains
+ * the inbox, as every later one does. A failed tool result shows the briefing
+ * and waiting messages too (so a `start_work` without an id gets the id back)
+ * but consumes neither: Crush drops that output when a call is cancelled.
  */
 
 export const CRUSH_HOOK_EVENTS = [
@@ -28,12 +29,8 @@ const hooks = createHarnessHooks({
   // An inherited CONCORD_REPO_ROOT must not pick another workspace.
   pinRepoRoot: true,
   busyTurnEvents: true,
+  toolFailureEvent: true,
 });
-
-/** Both tool-result events drain the inbox; Crush appends either one's context. */
-function runnerEvent(event: CrushHookEvent): string {
-  return event === 'crush-post-tool-use-failure' ? 'crush-post-tool-use' : event;
-}
 
 export function isCrushHookEvent(event: string): event is CrushHookEvent {
   return CRUSH_HOOK_EVENTS.some((known) => known === event);
@@ -47,7 +44,7 @@ export function handleLocalCrushHook(
   env: NodeJS.ProcessEnv = process.env,
   sessionId?: string,
 ): string {
-  return hooks.handleLocalHook(repos, identity, repoRoot, runnerEvent(event), env, sessionId);
+  return hooks.handleLocalHook(repos, identity, repoRoot, event, env, sessionId);
 }
 
 export function handleCloudCrushHook(
@@ -58,7 +55,7 @@ export function handleCloudCrushHook(
   env: NodeJS.ProcessEnv = process.env,
   sessionId?: string,
 ): Promise<string> {
-  return hooks.handleCloudHook(runtime, identity, cwd, runnerEvent(event), env, sessionId);
+  return hooks.handleCloudHook(runtime, identity, cwd, event, env, sessionId);
 }
 
 export function runCrushHook(
@@ -66,5 +63,5 @@ export function runCrushHook(
   rawJson: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
-  return hooks.run(runnerEvent(event), rawJson, env);
+  return hooks.run(event, rawJson, env);
 }
