@@ -18,6 +18,22 @@ describe('harness configuration', () => {
     expect(configuredMonitorCapabilityFor('deepseek').reach).toEqual(['busy']);
     expect(HARNESS_CONFIGS.deepseek.monitor).toMatchObject({ background: false, verified: false });
   });
+  it('names the harnesses whose installed hooks deliver messages mid-turn', () => {
+    const midTurn = Object.values(HARNESS_CONFIGS)
+      .filter((config) => config.midTurnDelivery)
+      .map((config) => config.name);
+    expect(midTurn).toEqual([
+      'claude-code',
+      'codex',
+      'gemini',
+      'grok',
+      'antigravity',
+      'copilot-cli',
+      'devin',
+      'vibe',
+      'crush',
+    ]);
+  });
   it('defines every supported harness in one catalog', () => {
     expect(Object.keys(HARNESS_CONFIGS)).toEqual(harnessNames);
   });
