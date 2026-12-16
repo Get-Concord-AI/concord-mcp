@@ -616,3 +616,31 @@ describe('Qwen Code registration', () => {
     expect(settings.mcpServers.concord.env.CONCORD_AGENT_KIND).toBe('qwen');
   });
 });
+
+describe('grok config with an array table after the Concord table', () => {
+  const sources = '[[marketplace.sources]]\nname = "team plugins"';
+  const existing = `[mcp_servers.concord]\ncommand = "concord-mcp"\nargs = []\n\n${sources}\n`;
+
+  it('keeps it when Concord is registered again', () => {
+    expect(upsertGrokMcpServer(existing)).toContain(sources);
+  });
+
+  it('keeps it when Concord is removed', () => {
+    expect(removeGrokMcpServer(existing)).toContain(sources);
+  });
+});
+
+describe('grok ownership of a Concord array table', () => {
+  const owned = upsertGrokMcpServer(undefined);
+  const custom = '[[mcp_servers.concord.custom]]\nname = "keep me"';
+
+  it("counts an array table under Concord's server as the user's", () => {
+    expect(hasUserGrokMcpServer(`${owned}\n[ui]\ntheme = "dark"\n\n${custom}\n`)).toBe(true);
+  });
+
+  it('does not read a quoted key holding a bracket as a Concord table', () => {
+    expect(
+      hasUserGrokMcpServer(`${owned}\n[mcp_servers."concord]backup"]\ncommand = "other"\n`),
+    ).toBe(false);
+  });
+});

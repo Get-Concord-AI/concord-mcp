@@ -12,6 +12,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   server and hooks in Crush 1.0's global `crush.json`, and Crush sessions receive
   messages after their tool calls ([#525](https://github.com/Get-Concord-AI/concord-mcp/issues/525)).
 
+## [0.29.1] - 2026-12-16
+
+### Fixed
+
+- A session no longer fails every read when another Concord version sharing
+  the same store records an event this version does not know. The new tool or
+  status is shown as stored
+  ([#519](https://github.com/Get-Concord-AI/concord-mcp/pull/519)).
+- Reusing a message's `idempotency_key` in a different project now returns a
+  conflict, instead of reporting the first project's message as sent and never
+  queuing the new one
+  ([#520](https://github.com/Get-Concord-AI/concord-mcp/pull/520)).
+- An agent that offered a handoff can take the task back with `start_work` once
+  the offer has expired, rather than being refused while nobody could accept it
+  ([#521](https://github.com/Get-Concord-AI/concord-mcp/pull/521)).
+- `concord setup` and uninstall no longer delete a `[[...]]` array table that
+  follows Concord's entry in Grok's `config.toml`, or remove the file when
+  nothing else is left
+  ([#529](https://github.com/Get-Concord-AI/concord-mcp/pull/529)).
+- `concord setup` keeps the settings a user adds to Concord's table in Codex's
+  `config.toml` (`startup_timeout_sec`, `enabled`, `env`), recognises a header
+  written with a comment or a quoted key instead of adding a second table, and
+  moves a registration made through `npx` onto `concord-mcp`. A server of the
+  user's own under the name `concord`, with other arguments or a `url`, is left
+  alone by both setup and uninstall
+  ([#528](https://github.com/Get-Concord-AI/concord-mcp/pull/528)).
+- Text an agent writes into `HANDOFF.md` and `REVIEW_PACKET.md` can no longer add
+  a heading or section of its own, hide the sections after it in an unclosed
+  code block, or end a file name's code span early
+  ([#523](https://github.com/Get-Concord-AI/concord-mcp/pull/523)).
+
 ## [0.29.0] - 2026-12-14
 
 ### Added
@@ -1257,7 +1288,8 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.26.0...v0.27.0
