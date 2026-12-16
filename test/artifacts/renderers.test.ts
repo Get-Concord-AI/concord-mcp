@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { renderEventsJsonl } from '../../src/artifacts/events-jsonl.js';
 import {
+  blockText,
   bulletList,
   codeBulletList,
   inlineCode,
@@ -142,5 +143,20 @@ describe('renderEventsJsonl', () => {
       detail: null,
       created_at: '2026-10-20T02:00:00Z',
     });
+  });
+});
+
+describe('blockText', () => {
+  it('escapes a heading and a heading underline, keeping other lines', () => {
+    expect(blockText('Intro\n## Tests run\n- item\nTitle\n---\n1. step')).toBe(
+      'Intro\n\\## Tests run\n- item\nTitle\n\\---\n1. step',
+    );
+  });
+
+  it('keeps code inside a fence exactly and closes a fence left open', () => {
+    expect(blockText('~~~~\n# not a heading\n~~~\nstill code')).toBe(
+      '~~~~\n# not a heading\n~~~\nstill code\n~~~~',
+    );
+    expect(blockText('```\n# code\n```\n# heading')).toBe('```\n# code\n```\n\\# heading');
   });
 });

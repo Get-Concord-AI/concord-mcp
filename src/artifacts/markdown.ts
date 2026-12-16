@@ -42,6 +42,39 @@ export function plainText(value: string): string {
   return escapeBlockStart(inlineText(value));
 }
 
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/u;
+const HEADING_LINE = /^( {0,3})(#{1,6})(?=\s|$)/u;
+const UNDERLINE_LINE = /^( {0,3})([=-])(?=\2*\s*$)/u;
+
+/**
+ * Multi-line agent text that keeps its lines, lists and code, but cannot open a
+ * section of the artifact: a heading or a heading underline is escaped, and a code
+ * fence the text leaves open is closed, so the sections after it still render.
+ * Lines inside a fence are code and are kept exactly.
+ */
+export function blockText(value: string): string {
+  let fence: { char: string; length: number } | undefined;
+  const lines = value.split(/\r?\n/u).map((line) => {
+    const marker = FENCE_OPEN.exec(line)?.[1];
+    if (fence !== undefined) {
+      const closes =
+        marker !== undefined &&
+        marker.startsWith(fence.char) &&
+        marker.length >= fence.length &&
+        line.trim() === marker;
+      if (closes) fence = undefined;
+      return line;
+    }
+    if (marker !== undefined) {
+      fence = { char: marker.charAt(0), length: marker.length };
+      return line;
+    }
+    return line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
+  });
+  if (fence !== undefined) lines.push(fence.char.repeat(fence.length));
+  return lines.join('\n');
+}
+
 /** Wrap text in an inline code span that no backtick inside it can close early. */
 export function inlineCode(value: string): string {
   const text = singleLine(value);

@@ -1,5 +1,5 @@
 import type { HandoffRecord, TaskRecord } from '../db/index.js';
-import { bulletList, codeBulletList, inlineText } from './markdown.js';
+import { blockText, bulletList, codeBulletList, inlineText } from './markdown.js';
 
 /** Render a human-readable HANDOFF.md for a task and its latest handoff. */
 export function renderHandoffMarkdown(task: TaskRecord, handoff: HandoffRecord): string {
@@ -17,7 +17,7 @@ export function renderHandoffMarkdown(task: TaskRecord, handoff: HandoffRecord):
     '',
     '## What changed',
     '',
-    handoff.whatChanged,
+    blockText(handoff.whatChanged),
     '',
     '## Reported outcome',
     '',

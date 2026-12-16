@@ -1,5 +1,5 @@
 import type { HandoffRecord, ReviewRecord, TaskRecord } from '../db/index.js';
-import { bulletList, codeBulletList, inlineText, plainText } from './markdown.js';
+import { blockText, bulletList, codeBulletList, inlineText, plainText } from './markdown.js';
 
 function renderProvenance(review: ReviewRecord): string {
   if (review.provenance.length === 0) {
@@ -39,7 +39,7 @@ export function renderReviewPacketMarkdown(
     '',
     '## Plan',
     '',
-    review.planSummary,
+    blockText(review.planSummary),
     '',
     '## Files touched',
     '',
@@ -67,7 +67,7 @@ export function renderReviewPacketMarkdown(
     '',
     '## Diff size',
     '',
-    review.diffSize ?? '_Unknown_',
+    review.diffSize === null ? '_Unknown_' : plainText(review.diffSize),
     '',
     '## Open questions',
     '',
