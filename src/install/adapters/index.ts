@@ -6,6 +6,7 @@ import { installHermes, statusHermes } from './hermes.js';
 import { statusKiro } from './kiro.js';
 import { installClineAdapter, statusClineAdapter, uninstallClineAdapter } from './cline.js';
 import { statusQwen } from './qwen.js';
+import { statusMuseCode } from './muse-code.js';
 import { statusDeepseek } from './deepseek.js';
 import { installDeepseekConfig, uninstallDeepseekConfig } from '../deepseek-config.js';
 import { statusAmp } from './amp.js';
@@ -58,6 +59,7 @@ import {
   installGooseMcpConfig,
   uninstallGooseConfig,
 } from '../goose-config.js';
+import { installMuseCodeMcpConfig, uninstallMuseCodeConfig } from '../muse-code-config.js';
 import {
   globalAntigravityHooksPath,
   hasAntigravityHooks,
@@ -675,6 +677,8 @@ export function statusAdapter(
       return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
     case 'junie':
       return statusJunie(env);
+    case 'muse-code':
+      return statusMuseCode(env);
   }
 }
 
@@ -829,6 +833,14 @@ export function installAdapter(
       installJunieHooks(env);
       return;
     }
+    case 'muse-code': {
+      const version = versionTuple(run(executable, ['--version'], env).output);
+      if (version !== undefined && atLeast(version, HARNESS_CONFIGS['muse-code'].minimumVersion)) {
+        installMuseCodeMcpConfig(env);
+      }
+
+      return;
+    }
   }
 }
 
@@ -892,6 +904,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
     uninstallOpenclawConfig(env);
   } catch {
     // Leave malformed or unreadable OpenClaw config untouched and continue cleanup.
+  }
+  try {
+    uninstallMuseCodeConfig(env);
+  } catch {
+    // Unreadable or malformed config is left untouched.
   }
   try {
     uninstallHermesMcpConfig(env);
