@@ -16,6 +16,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when that call fails. At most five ride on one result. A caller Concord cannot identify from its
   session is told only how many wait for the `agent_id` it named
   ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
+- Kilo Code CLI support: `concord setup` registers the Concord MCP server
+  through `kilo mcp add` when a Kilo 7.x CLI with the non-interactive
+  `--env` form is present, pins `CONCORD_AGENT_KIND=kilo`, and reports
+  pull-only inbox delivery (`pull, busy`) since Kilo exposes no verified
+  per-session identity or idle wake-up. Status and uninstall read every
+  config file Kilo merges — the global `config.json`/`kilo.json`/
+  `kilo.jsonc`/`opencode.json`/`opencode.jsonc`, then the single
+  `KILO_CONFIG` override file, then the files in `KILO_CONFIG_DIR` — in
+  Kilo's precedence order, treat only the exact Concord-written entry shape
+  as owned, preserve user comments on removal, and never overwrite a
+  `concord` entry somebody else wrote. See `docs/kilo.md`.
 
 ## [0.29.1] - 2026-12-16
 
@@ -51,18 +62,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [0.29.0] - 2026-12-14
 
 ### Added
-
-- Kilo Code CLI support: `concord setup` registers the Concord MCP server
-  through `kilo mcp add` when a Kilo 7.x CLI with the non-interactive
-  `--env` form is present, pins `CONCORD_AGENT_KIND=kilo`, and reports
-  pull-only inbox delivery (`pull, busy`) since Kilo exposes no verified
-  per-session identity or idle wake-up. Status and uninstall read every
-  config file Kilo merges — the global `config.json`/`kilo.json`/
-  `kilo.jsonc`/`opencode.json`/`opencode.jsonc`, then the single
-  `KILO_CONFIG` override file, then the files in `KILO_CONFIG_DIR` — in
-  Kilo's precedence order, treat only the exact Concord-written entry shape
-  as owned, preserve user comments on removal, and never overwrite a
-  `concord` entry somebody else wrote. See `docs/kilo.md`.
 
 - `concord doctor` now checks whether sessions can actually receive messages:
   registration, active claims, whether a listener is alive, the version each
