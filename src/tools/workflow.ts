@@ -441,23 +441,37 @@ function transferFields(result: TransferWorkResult): Record<string, unknown> {
       };
 }
 
+export interface WorkflowToolsOptions {
+  /** Runs after each write, given the workspace a call pinned across an await. */
+  onWrite?: ((workspace?: WorkspaceContext) => void) | undefined;
+  selectWorkspace?: SelectWorkspace | undefined;
+  session?: AgentIdentity | undefined;
+  getAvailableUpdate?: (() => AvailableUpdate | undefined) | undefined;
+  dispatcher?: AgentMessageDispatcher | undefined;
+  telemetry?: TelemetryRecorder | undefined;
+  getAdapterNotice?: (() => AdapterNotice | undefined) | undefined;
+  requestIdentity?:
+    ((meta: OpenCodeRequestIdentityMetadata | undefined) => AgentIdentity | undefined) | undefined;
+  ancestors?: (() => number[]) | undefined;
+}
+
 /** Register Concord's complete default public MCP surface. */
 export function registerWorkflowTools(
   server: McpServer,
   repos: Repositories,
-  /** Runs after each write, given the workspace a call pinned across an await. */
-  onWrite?: (workspace?: WorkspaceContext) => void,
-  selectWorkspace?: SelectWorkspace,
-  session?: AgentIdentity,
-  getAvailableUpdate?: () => AvailableUpdate | undefined,
-  dispatcher: AgentMessageDispatcher = new SocketAgentMessageDispatcher(),
-  telemetry?: TelemetryRecorder,
-  getAdapterNotice?: () => AdapterNotice | undefined,
-  requestIdentity?: (
-    meta: OpenCodeRequestIdentityMetadata | undefined,
-  ) => AgentIdentity | undefined,
-  ancestors?: () => number[],
+  options: WorkflowToolsOptions = {},
 ): void {
+  const {
+    onWrite,
+    selectWorkspace,
+    session,
+    getAvailableUpdate,
+    dispatcher = new SocketAgentMessageDispatcher(),
+    telemetry,
+    getAdapterNotice,
+    requestIdentity,
+    ancestors,
+  } = options;
   interface WorkflowToolResponse {
     content: { type: 'text'; text: string }[];
     structuredContent?: Record<string, unknown>;
