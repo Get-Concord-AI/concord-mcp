@@ -9,6 +9,7 @@ import {
   CONCORD_SERVER_KEY,
   McpConfigParseError,
   installMcpConfigs,
+  isConcordWrittenEntry,
   removeGlobalCursorConcord,
   upsertGeminiSettings,
   upsertGrokMcpServer,
@@ -512,9 +513,72 @@ describe('a server whose quoted name contains a dot', () => {
   });
 });
 
+describe('isConcordWrittenEntry', () => {
+  it("accepts the Windows .cmd command only when the entry is Junie's", () => {
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_AGENT_KIND: 'junie' },
+      }),
+    ).toBe(true);
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_REPO_ROOT: 'C:/work/app' },
+      }),
+    ).toBe(false);
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_AGENT_KIND: 'cursor' },
+      }),
+    ).toBe(false);
+    expect(isConcordWrittenEntry({ command: `${CONCORD_SERVER_COMMAND}.cmd` })).toBe(false);
+  });
+});
+
 describe('removeGlobalCursorConcord', () => {
   it('does not fall back to the real home in an isolated environment', () => {
     expect(removeGlobalCursorConcord({})).toBeUndefined();
+  });
+
+  it('leaves a hand-written Cursor entry that uses concord-mcp.cmd untouched', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-cursor-home-'));
+    const path = join(home, '.cursor', 'mcp.json');
+    const existing = {
+      mcpServers: {
+        concord: {
+          command: 'concord-mcp.cmd',
+          env: { CONCORD_REPO_ROOT: 'C:/work/app' },
+        },
+      },
+    };
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`);
+
+    expect(removeGlobalCursorConcord({ HOME: home })).toBeUndefined();
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(existing);
+  });
+
+  it("removes a .cmd entry that carries Junie's kind marker", () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-cursor-home-'));
+    const path = join(home, '.cursor', 'mcp.json');
+    const existing = {
+      mcpServers: {
+        other: { command: 'other' },
+        concord: {
+          command: 'concord-mcp.cmd',
+          env: { CONCORD_AGENT_KIND: 'junie' },
+        },
+      },
+    };
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`);
+
+    expect(removeGlobalCursorConcord({ HOME: home })).toBe(path);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      mcpServers: { other: { command: 'other' } },
+    });
   });
 
   it('removes only the shadowing global Concord server', () => {

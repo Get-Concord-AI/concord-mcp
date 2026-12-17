@@ -15,8 +15,8 @@ export const CONCORD_SERVER_COMMAND = 'concord-mcp';
  * CreateProcess cannot resolve the bare npm shim name on Windows — only the
  * batch shim npm writes next to it.
  */
-export function junieServerCommand(): string {
-  return process.platform === 'win32' ? CONCORD_SERVER_COMMAND + '.cmd' : CONCORD_SERVER_COMMAND;
+export function junieServerCommand(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? CONCORD_SERVER_COMMAND + '.cmd' : CONCORD_SERVER_COMMAND;
 }
 
 /** Repo-relative config paths that share the `mcpServers` JSON shape. */
@@ -432,10 +432,11 @@ const CONCORD_PACKAGE_NAME = '@concord-ai/concord-mcp';
 
 /**
  * Whether a `concord` server entry is one Concord wrote and may therefore be
- * migrated away. Concord registers the bare `concord-mcp` command; older
- * installs named the published package in a runner's arguments, as
- * `@concord-ai/concord-mcp` optionally followed by a version. A path that
- * merely contains that text is the user's own wrapper and is left alone.
+ * migrated away. Concord registers the bare `concord-mcp` command (and the
+ * `.cmd` shim on Windows for Junie only); older installs named the published
+ * package in a runner's arguments, as `@concord-ai/concord-mcp` optionally
+ * followed by a version. A path that merely contains that text is the user's
+ * own wrapper and is left alone.
  */
 export function isConcordWrittenEntry(entry: unknown): boolean {
   const parsed = z
@@ -474,8 +475,14 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
   if (parsed.data.command === CONCORD_SERVER_COMMAND) return true;
   // Windows npm installs expose the server as a .cmd shim, and JVM-based
   // clients such as Junie cannot spawn the bare name, so Concord writes the
-  // shimmed form for them.
-  if (parsed.data.command === CONCORD_SERVER_COMMAND + '.cmd') return true;
+  // shimmed form only for Junie. A `.cmd` entry without Junie's kind marker
+  // is the user's own and is left alone.
+  if (
+    parsed.data.command === CONCORD_SERVER_COMMAND + '.cmd' &&
+    parsed.data.env?.[AGENT_KIND_ENV] === 'junie'
+  ) {
+    return true;
+  }
   // A non-string argument means this is not a shape Concord writes, so the
   // whole entry is treated as the user's own rather than parsed further.
   return (parsed.data.args ?? []).some((arg) => isPackageSpec(arg, CONCORD_PACKAGE_NAME));
@@ -491,6 +498,14 @@ export function isConcordServerOwned(existing: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The command an existing `mcpServers.concord` entry names, when it has one. */
+export function concordServerCommand(existing: string): string | undefined {
+  const config = mcpConfigSchema.parse(JSON.parse(existing));
+  const entry = config.mcpServers?.[CONCORD_SERVER_KEY];
+  const parsed = z.object({ command: z.string() }).safeParse(entry);
+  return parsed.success ? parsed.data.command : undefined;
 }
 
 /** Whether `arg` is exactly `name`, or `name@version` — not a path containing it. */

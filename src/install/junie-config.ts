@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { userHome } from '../config/paths.js';
 import {
   agentKindEnv,
+  concordServerCommand,
   hasMcpServer,
   isConcordServerOwned,
   junieServerCommand,
@@ -34,15 +35,44 @@ function junieMcpEnv(): Record<string, string> {
   return { ...agentKindEnv('junie'), CLAUDE_PROJECT_DIR: '', DEVIN_PROJECT_DIR: '' };
 }
 
-export function junieMcpInstalled(env: NodeJS.ProcessEnv): boolean {
+/** What Junie's `mcp/mcp.json` says about Concord, as `concord doctor` reads it. */
+export type JunieMcpStatus =
+  | { state: 'installed' }
+  | { state: 'missing' }
+  | { state: 'outdated'; command: string | undefined; expected: string };
+
+/**
+ * Junie's MCP registration state on `platform`. A Concord-owned entry whose
+ * command is not the one Junie can spawn there — an old bare `concord-mcp` on
+ * Windows, for example — is `outdated`, so doctor asks for setup to rewrite it
+ * instead of reporting it installed.
+ */
+export function junieMcpStatus(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): JunieMcpStatus {
   const mcpPath = junieMcpPath(env);
   try {
-    return existsSync(mcpPath) && hasMcpServer(readFileSync(mcpPath, 'utf8'));
+    if (!existsSync(mcpPath)) return { state: 'missing' };
+    const existing = readFileSync(mcpPath, 'utf8');
+    if (!hasMcpServer(existing)) return { state: 'missing' };
+    if (!isConcordServerOwned(existing)) return { state: 'installed' };
+    const expected = junieServerCommand(platform);
+    const command = concordServerCommand(existing);
+    if (command !== expected) return { state: 'outdated', command, expected };
+    return { state: 'installed' };
   } catch {
     // An unreadable file — or a directory sitting at that path — means the
     // registration state is unknown, not a crash for `concord doctor`.
-    return false;
+    return { state: 'missing' };
   }
+}
+
+export function junieMcpInstalled(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return junieMcpStatus(env, platform).state === 'installed';
 }
 
 export function installJunieMcpConfig(env: NodeJS.ProcessEnv): void {
