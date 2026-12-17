@@ -14,6 +14,8 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { writeFakeCommand } from '../helpers/fake-command.js';
+
 const script = resolve('plugin/cursor/concord-relay/cursor-hook.mjs');
 
 const outputSchema = z.object({
@@ -22,24 +24,42 @@ const outputSchema = z.object({
 });
 type HookOutput = z.infer<typeof outputSchema>;
 
-function fakeConcord(directory: string): string {
+function fakeConcord(directory: string, receiverActive = false): string {
   const isWindows = process.platform === 'win32';
   const bin = join(directory, 'concord bin');
   mkdirSync(bin, { recursive: true });
   const executable = join(bin, isWindows ? 'concord.cmd' : 'concord');
+  const status = JSON.stringify(
+    receiverActive
+      ? { workspace_id: 'ws_test123', receiver_active: true }
+      : { workspace_id: 'ws_test123' },
+  );
   if (isWindows) {
     writeFileSync(
       executable,
-      '@echo off\r\nif "%1"=="inbox" if "%2"=="status" if "%3"=="--json" echo {"workspace_id":"ws_test123"}\r\nexit /b 0\r\n',
+      `@echo off\r\nif "%1"=="inbox" if "%2"=="status" if "%3"=="--json" echo ${status}\r\nexit /b 0\r\n`,
     );
   } else {
     writeFileSync(
       executable,
-      '#!/bin/sh\nif [ "$1" = inbox ] && [ "$2" = status ]; then echo \'{"workspace_id":"ws_test123"}\'; fi\nexit 0\n',
+      `#!/bin/sh\nif [ "$1" = inbox ] && [ "$2" = status ]; then echo '${status}'; fi\nexit 0\n`,
     );
     chmodSync(executable, 0o755);
   }
   return executable;
+}
+
+/** A stand-in `concord` that records calls and answers `inbox status`. */
+function recordingConcord(directory: string): { executable: string; log: string } {
+  const log = join(directory, 'concord-calls.log');
+  const executable = writeFakeCommand(
+    directory,
+    'record-concord',
+    `import { appendFileSync } from 'node:fs';\n` +
+      `appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n');\n` +
+      `process.stdout.write(${JSON.stringify(JSON.stringify({ workspace_id: 'ws_test123' }))});\n`,
+  );
+  return { executable, log };
 }
 
 function brokenConcord(directory: string): string {
@@ -61,6 +81,11 @@ function workspace(): string {
   mkdirSync(join(root, '.concord'), { recursive: true });
   writeFileSync(join(root, '.concord', 'concord.db'), '');
   return root;
+}
+
+function markerPath(root: string, mode: string): string {
+  const agentHex = createHash('sha256').update('conv-test-1234').digest('hex').slice(0, 8);
+  return join(root, '.concord', 'hook-state', `cursor-${agentHex}-monitor-injected-${mode}.json`);
 }
 
 function runHook(
@@ -174,6 +199,42 @@ describe('cursor relay before-submit/post-tool-use injection', () => {
     expect(out.additional_context).toBeDefined();
     expect(existsSync(join(root, '.concord'))).toBe(false);
   });
+
+  it('checks the marker before starting the CLI in a global-mode repository', () => {
+    // No .concord/concord.db: before fixing this, the workspace check spawned
+    // `concord inbox status` on every tool call before reading the marker.
+    const root = mkdtempSync(join(tmpdir(), 'concord-cursor-hook-global-'));
+    const first = runHook('post-tool-use', root, fakeConcord(root), { tool_name: 'Grep' });
+    expect(first.additional_context).toContain('concord inbox watch');
+
+    const recorder = recordingConcord(root);
+    const second = runHook('post-tool-use', root, recorder.executable, { tool_name: 'Grep' });
+    expect(second.additional_context).toBeUndefined();
+    expect(existsSync(recorder.log)).toBe(false);
+  });
+
+  it.each(['before-submit', 'post-tool-use'] as const)(
+    'skips the monitor instruction while the receiver is active after the marker expires (%s)',
+    (mode) => {
+      const root = workspace();
+      const payload = mode === 'post-tool-use' ? { tool_name: 'Grep' } : {};
+      const first = runHook(mode, root, fakeConcord(root), payload);
+      expect(first.additional_context).toContain('concord inbox watch');
+
+      const marker = markerPath(root, mode);
+      writeFileSync(marker, JSON.stringify({ injectedAt: Date.now() - 16 * 60 * 1000 }), 'utf8');
+      const again = runHook(mode, root, fakeConcord(root, true), payload);
+
+      expect(again.additional_context).toBeUndefined();
+      if (mode === 'before-submit') expect(again.continue).toBe(true);
+      // The skipped refill still refreshes the marker, so later tool calls
+      // stay local-only until the next recovery window rechecks the lease.
+      const refreshed = z
+        .object({ injectedAt: z.number() })
+        .parse(JSON.parse(readFileSync(marker, 'utf8')));
+      expect(refreshed.injectedAt).toBeGreaterThan(Date.now() - 60_000);
+    },
+  );
 
   it('simulated race: before-submit fired immediately after session-start still injects', () => {
     const root = workspace();

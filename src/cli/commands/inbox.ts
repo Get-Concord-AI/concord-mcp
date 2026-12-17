@@ -374,12 +374,39 @@ export function registeredLine(agentId: string, provider: string): string {
   );
 }
 
+export interface WorkspaceStatus {
+  workspace_id: string;
+  store: string;
+  project?: string;
+  instructions?: string;
+  receiver_active?: boolean;
+}
+
+/** Whether `agentId` has a live receiver in the local workspace. */
+async function localReceiverActive(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  agentId: string,
+): Promise<boolean> {
+  try {
+    const { openContext } = await import('../context.js');
+    const context = openContext(cwd, env);
+    try {
+      return receiverActive(context.repos.agentEndpoints.getByAgent(agentId));
+    } finally {
+      context.repos.db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What a hook needs to point its session at this workspace: the id to pass to
  * Concord's tools, and, for a repository in the machine-wide store, the
  * instructions it has no file of its own for.
  */
-export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): Record<string, string> {
+export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): WorkspaceStatus {
   const repoRoot = resolveRepoRoot(cwd, env);
   const store = resolveStore(repoRoot, env);
   return {
@@ -388,6 +415,18 @@ export function workspaceStatus(cwd: string, env: NodeJS.ProcessEnv): Record<str
     ...(store.kind === 'global'
       ? { project: store.project, instructions: CONCORD_GLOBAL_INSTRUCTIONS }
       : {}),
+  };
+}
+
+/** `workspaceStatus` plus whether `agentId` already has an active receiver. */
+export async function workspaceStatusForAgent(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  agentId: string,
+): Promise<WorkspaceStatus> {
+  return {
+    ...workspaceStatus(cwd, env),
+    receiver_active: await localReceiverActive(cwd, env, agentId),
   };
 }
 
@@ -430,7 +469,8 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
     .description('Exit 0 when this directory is a Concord workspace, 1 otherwise')
     .option('--cloud', 'Exit 0 only when the repository is linked to Concord Cloud')
     .option('--json', 'Print the workspace id and the store it uses, for hooks')
-    .action((options) => {
+    .option('--agent <id>', 'With --json, also report whether this agent has an active receiver')
+    .action(async (options) => {
       // Lets the relay monitor bail out of a project that does not use Concord
       // instead of polling for the life of the session.
       const access = cloudAccess(process.cwd());
@@ -441,8 +481,16 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         return;
       }
       if (access.kind === 'cloud') {
+        const status = {
+          store: 'cloud',
+          ...(options.agent === undefined
+            ? {}
+            : { receiver_active: watching(access.runtime, options.agent) }),
+        };
         process.stdout.write(
-          options.json === true ? '{"store":"cloud"}\n' : 'Concord Cloud workspace linked.\n',
+          options.json === true
+            ? `${JSON.stringify(status)}\n`
+            : 'Concord Cloud workspace linked.\n',
         );
         return;
       }
@@ -450,10 +498,12 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         process.exitCode = 1;
         return;
       }
+      const status =
+        options.agent === undefined
+          ? workspaceStatus(process.cwd(), process.env)
+          : await workspaceStatusForAgent(process.cwd(), process.env, options.agent);
       process.stdout.write(
-        options.json === true
-          ? `${JSON.stringify(workspaceStatus(process.cwd(), process.env))}\n`
-          : 'Concord workspace present.\n',
+        options.json === true ? `${JSON.stringify(status)}\n` : 'Concord workspace present.\n',
       );
     });
 

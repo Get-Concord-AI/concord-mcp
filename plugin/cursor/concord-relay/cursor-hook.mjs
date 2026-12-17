@@ -70,13 +70,21 @@ function inboxStatus(root) {
 
 /**
  * The workspace id and, for a repository in the machine-wide store, the
- * instructions it has no rule file for. Undefined from a CLI too old to say.
+ * instructions it has no rule file for. When `agentId` is given, also whether
+ * that agent has a live receiver. Undefined from a CLI too old to say.
  */
-function workspaceStatus(root) {
+function workspaceStatus(root, agentId = undefined) {
+  const args = ['inbox', 'status', '--json'];
+  if (agentId !== undefined) args.push('--agent', agentId);
   try {
-    return JSON.parse(runConcord(root, ['inbox', 'status', '--json'], true));
+    return JSON.parse(runConcord(root, args, true));
   } catch {
-    return undefined;
+    if (agentId === undefined) return undefined;
+    try {
+      return JSON.parse(runConcord(root, ['inbox', 'status', '--json'], true));
+    } catch {
+      return undefined;
+    }
   }
 }
 
@@ -188,16 +196,37 @@ async function main() {
   const payload = readPayload();
   const root = projectRoot(payload);
   const session = sessionId(payload);
-  // A local workspace, or a repository linked to Concord Cloud. The database
-  // check is the quick path; otherwise the CLI decides, finding the repository
-  // root and a worktree's primary checkout as every other command does.
-  const usesConcord =
-    Boolean(session) && (existsSync(join(root, '.concord', 'concord.db')) || inboxStatus(root));
-  if (!session || !usesConcord) {
+  if (!session) {
     writeResult({});
     return;
   }
   const agentId = agentIdFor(session);
+  const injectsMonitor = mode === 'before-submit' || mode === 'post-tool-use';
+
+  // Dedupe before the workspace check, which may start the CLI. A fresh
+  // marker is local state only: a tool call in a global-mode repository must
+  // not spawn `concord inbox status` on every event.
+  if (injectsMonitor && !shouldInject(root, agentId, mode)) {
+    writeResult(mode === 'before-submit' ? { continue: true } : {});
+    return;
+  }
+
+  // A local workspace, or a repository linked to Concord Cloud. The database
+  // check is the quick path; otherwise the CLI decides, finding the repository
+  // root and a worktree's primary checkout as every other command does.
+  let status;
+  if (injectsMonitor) {
+    // One CLI call answers whether this is a Concord workspace and whether
+    // this session already has an active receiver.
+    status = workspaceStatus(root, agentId);
+    if (status === undefined && !existsSync(join(root, '.concord', 'concord.db'))) {
+      writeResult({});
+      return;
+    }
+  } else if (!existsSync(join(root, '.concord', 'concord.db')) && !inboxStatus(root)) {
+    writeResult({});
+    return;
+  }
 
   if (mode === 'session-start') {
     register(root, agentId);
@@ -242,18 +271,21 @@ async function main() {
     return;
   }
 
-  if (mode === 'before-submit' || mode === 'post-tool-use') {
+  if (injectsMonitor) {
     // The race this fixes: in the Agents Window surface the first prompt is
     // submitted before the sessionStart merge completes, so the sessionStart
     // additional_context never reaches the first turn. Re-injecting the same
     // instruction here puts it ahead of the model's first action either way.
     // Everything is fail-open: a broken hook must never block a user prompt.
     try {
-      if (!shouldInject(root, agentId, mode)) {
+      if (status?.receiver_active === true) {
+        // A healthy monitor owns the receiver. Refresh the marker so tool
+        // calls stay local-only; the next recovery window rechecks the lease.
+        markInjected(root, agentId, mode);
         writeResult(mode === 'before-submit' ? { continue: true } : {});
         return;
       }
-      const context = monitorInstruction(agentId, workspaceStatus(root));
+      const context = monitorInstruction(agentId, status);
       markInjected(root, agentId, mode);
       writeResult(
         mode === 'before-submit'
