@@ -7,6 +7,7 @@ import { userHome } from '../config/paths.js';
 import {
   isEscaped,
   isJsonObject,
+  parseJsoncObject,
   propertyObject,
   removeProperty,
   uncomment,
@@ -184,13 +185,7 @@ function jsoncToJson(source: string): string {
 
 /** Parse one Kilo config file, tolerating the JSONC extras `kilo.jsonc` allows. */
 function parseKiloConfig(text: string): KiloConfig {
-  let source: unknown;
-  try {
-    source = JSON.parse(text);
-  } catch {
-    source = JSON.parse(jsoncToJson(text));
-  }
-  return kiloConfigSchema.parse(source);
+  return kiloConfigSchema.parse(parseJsoncObject(text));
 }
 
 /**

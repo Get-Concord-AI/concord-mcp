@@ -132,6 +132,21 @@ describe('kiloMcpState', () => {
     expect(kiloMcpState(env)).toEqual({ state: 'installed' });
   });
 
+  it('reads a config saved with a UTF-8 byte order mark', () => {
+    const { home, env } = kiloEnv();
+    writeGlobalConfig(
+      home,
+      'kilo.jsonc',
+      `\uFEFF{
+        // user comment
+        "mcp": {
+          "concord": { "type": "local", "command": ["concord-mcp"], "environment": { "CONCORD_AGENT_KIND": "kilo" }, },
+        },
+      }`,
+    );
+    expect(kiloMcpState(env)).toEqual({ state: 'installed' });
+  });
+
   it('reports disabled when the winning entry has enabled: false', () => {
     const { home, env } = kiloEnv();
     const path = writeGlobalConfig(
@@ -415,6 +430,21 @@ describe('uninstallKiloMcpConfig', () => {
   }
 }
 `,
+    );
+
+    uninstallKiloMcpConfig(env);
+
+    const next = readFileSync(path, 'utf8');
+    expect(next).not.toContain('"concord"');
+    expect(next).toContain('"keep"');
+  });
+
+  it('removes an owned entry from a config saved with a UTF-8 byte order mark', () => {
+    const { home, env } = kiloEnv();
+    const path = writeGlobalConfig(
+      home,
+      'kilo.json',
+      `\uFEFF${JSON.stringify({ mcp: { concord: CONCORD_ENTRY, keep: { command: ['x'] } } }, null, 2)}\n`,
     );
 
     uninstallKiloMcpConfig(env);
