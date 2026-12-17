@@ -20,6 +20,16 @@ const CURSOR_HOOKS = {
       'node "$HOME/.cursor/extensions/get-concord-ai.concord-relay/cursor-hook.mjs" session-end',
     timeout: 15,
   },
+  beforeSubmitPrompt: {
+    command:
+      'node "$HOME/.cursor/extensions/get-concord-ai.concord-relay/cursor-hook.mjs" before-submit',
+    timeout: 5,
+  },
+  postToolUse: {
+    command:
+      'node "$HOME/.cursor/extensions/get-concord-ai.concord-relay/cursor-hook.mjs" post-tool-use',
+    timeout: 5,
+  },
 } as const;
 
 function cursorHooksPath(env: NodeJS.ProcessEnv): string {
