@@ -73,10 +73,14 @@ function tokensOf(values: readonly string[]): string[] {
 
 /** Normalize a declared file path: drop a leading `./`, collapse `//`, resolve
  * `.`/`..` segments, and strip a trailing slash, so `./app/page.tsx` and
- * `app/page.tsx` compare equal. Case is kept; compare paths with `pathKey`. */
+ * `app/page.tsx` compare equal. Surrounding whitespace is not part of a path:
+ * it is trimmed again after normalization, because resolving `./ /x` otherwise
+ * leaves a leading space that a second normalization would remove — a key that
+ * changes on a second pass would hide a match between two spellings of a path.
+ * Case is kept; compare paths with `pathKey`. */
 export function normalizePath(file: string): string {
   const unified = file.trim().replaceAll('\\', '/');
-  const normalized = posix.normalize(unified).replace(/^\.\//, '').replace(/\/$/, '');
+  const normalized = posix.normalize(unified).replace(/^\.\//, '').replace(/\/$/, '').trim();
   return normalized === '.' ? '' : normalized;
 }
 
