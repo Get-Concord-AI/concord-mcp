@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { presentRoster } from '../../artifacts/roster.js';
 import type { Repositories } from '../../db/index.js';
 import { linkedMachine } from '../../cloud/target.js';
-import { databasePath, findCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
+import { findCheckoutRoot } from '../../config/paths.js';
 import { hasAntigravityHooks } from '../../install/antigravity-hooks.js';
 import { hasMcpServer } from '../../install/mcp-config.js';
 import {
@@ -49,6 +49,7 @@ import {
   type CopilotHookBackend,
 } from './copilot-hooks.js';
 import { observeHookEvent } from './inbox-observe.js';
+import { workspaceExists } from './inbox-hook.js';
 import { drainInbox, registerPullEndpoint } from './inbox.js';
 import { antigravitySessionStartMessage, sessionStartMessage } from './session-start-message.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
@@ -202,8 +203,8 @@ export function antigravityWorkspaceConfigured(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   try {
+    if (workspaceExists(workspace, env)) return true;
     const checkoutRoot = findCheckoutRoot(workspace);
-    if (existsSync(databasePath(resolveRepoRoot(workspace, env)))) return true;
     const hooksPath = join(checkoutRoot, '.agents', 'hooks.json');
     if (existsSync(hooksPath) && hasAntigravityHooks(readFileSync(hooksPath, 'utf8'))) return true;
     const mcpPath = join(checkoutRoot, '.agents', 'mcp_config.json');

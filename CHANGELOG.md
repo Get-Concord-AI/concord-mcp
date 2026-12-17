@@ -19,7 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Antigravity global hooks no longer activate in folders that do not use Concord, and the idle-monitor nudge is ephemeral guidance issued at most once per session instead of a repeated user message.
+- Antigravity global hooks no longer activate in folders that do not use Concord unless global mode is on, and the idle-monitor nudge is ephemeral guidance issued at most once per session instead of a repeated user message.
 
 ## [0.29.1] - 2026-12-16
 

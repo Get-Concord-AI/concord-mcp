@@ -25,6 +25,7 @@ import {
   sessionStartIdentity,
 } from '../../src/cli/commands/hook.js';
 import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { writeUserConfig } from '../../src/config/user-config.js';
 import { openContext } from '../../src/cli/context.js';
 import { configureCliWorkspace } from '../../src/cli/workspace-options.js';
 import { openDatabase } from '../../src/db/connection.js';
@@ -495,6 +496,50 @@ describe('antigravityWorkspaceConfigured', () => {
       const context = openContext(workspace, { HOME: home });
       context.repos.db.close();
       expect(antigravityWorkspaceConfigured(workspace, {})).toBe(true);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('registers and nudges a plain git repository in global mode', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'concord-antigravity-global-'));
+    const home = mkdtempSync(join(tmpdir(), 'concord-antigravity-global-home-'));
+    const env = { HOME: home };
+    try {
+      mkdirSync(join(workspace, '.git'), { recursive: true });
+      writeUserConfig(env, { globalMode: true });
+
+      expect(antigravityWorkspaceConfigured(workspace, env)).toBe(true);
+
+      const context = openContext(workspace, env);
+      try {
+        const schema = z.object({
+          injectSteps: z.array(
+            z.object({
+              ephemeralMessage: z.string().optional(),
+              systemMessage: z.string().optional(),
+              userMessage: z.string().optional(),
+            }),
+          ),
+        });
+        const payload = JSON.stringify({
+          conversationId: 'conv-global-123',
+          workspacePaths: [workspace],
+          invocationNum: 0,
+        });
+        const start = handleAntigravitySessionStart(context.repos, payload, workspace);
+        expect(context.repos.agents.get(start.agentId ?? '')).toBeDefined();
+        const startSteps = schema.parse(JSON.parse(start.output)).injectSteps;
+        expect(startSteps[0]?.systemMessage).toContain(start.agentId ?? '');
+
+        const nudged = handleAntigravityPreInvocation(context.repos, payload, workspace);
+        const steps = schema.parse(JSON.parse(nudged.output)).injectSteps;
+        expect(steps).not.toEqual([]);
+        expect(steps[0]?.ephemeralMessage).toContain('concord inbox watch');
+      } finally {
+        context.repos.db.close();
+      }
     } finally {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
