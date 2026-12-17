@@ -111,15 +111,16 @@ describe('transfer_work input schema', () => {
     ).toBe(true);
   });
 
-  it.each(['lease_seconds', 'expires_seconds'])(
-    'rejects %s beyond one year, naming the field',
-    (field) => {
-      const result = transferWorkInputSchema.safeParse({ ...transfer, [field]: 9_000_000_000_000 });
+  it.each(
+    ['lease_seconds', 'expires_seconds'].flatMap((field) =>
+      [ONE_YEAR_SECONDS + 1, 9_000_000_000_000].map((seconds) => ({ field, seconds })),
+    ),
+  )('rejects $field of $seconds, naming the field', ({ field, seconds }) => {
+    const result = transferWorkInputSchema.safeParse({ ...transfer, [field]: seconds });
 
-      expect(result.success).toBe(false);
-      expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual([field]);
-    },
-  );
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual([field]);
+  });
 
   it('rejects a lease too long to date before touching the task', async () => {
     const repos = createRepositories(openDatabase(':memory:'));
