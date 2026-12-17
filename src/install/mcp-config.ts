@@ -10,6 +10,8 @@ export const CONCORD_SERVER_KEY = 'concord';
 /** The binary clients spawn to run the stdio MCP server. */
 export const CONCORD_SERVER_COMMAND = 'concord-mcp';
 
+const WARP_PROJECT_CONFIG_PATH = join('.warp', '.mcp.json');
+
 /** Repo-relative config paths that share the `mcpServers` JSON shape. */
 const JSON_TARGETS: readonly string[] = [
   '.mcp.json',
@@ -18,7 +20,7 @@ const JSON_TARGETS: readonly string[] = [
   join('.github', 'mcp.json'),
   join('.kiro', 'settings', 'mcp.json'),
   join('.junie', 'mcp', 'mcp.json'),
-  join('.warp', '.mcp.json'),
+  WARP_PROJECT_CONFIG_PATH,
 ];
 /** The variable that names the client an MCP server runs in. */
 export const AGENT_KIND_ENV = 'CONCORD_AGENT_KIND';
@@ -416,7 +418,17 @@ function writeGeminiConfig(repoRoot: string): string {
  */
 export function installMcpConfigs(repoRoot: string): string[] {
   return [
-    ...JSON_TARGETS.map((relPath) => writeMcpConfig(repoRoot, relPath)),
+    ...JSON_TARGETS.flatMap((relPath) => {
+      if (relPath !== WARP_PROJECT_CONFIG_PATH) return [writeMcpConfig(repoRoot, relPath)];
+      // A malformed project Warp file is left untouched without stopping
+      // setup for clients that do not read it.
+      try {
+        return [writeMcpConfig(repoRoot, relPath)];
+      } catch (error) {
+        if (error instanceof McpConfigParseError) return [];
+        throw error;
+      }
+    }),
     writeMcpConfig(repoRoot, join('.qwen', 'settings.json')),
     writeGeminiConfig(repoRoot),
     writeGrokMcpConfig(repoRoot),

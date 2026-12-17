@@ -60,7 +60,14 @@ import {
   isGrokConcordServerOwned,
 } from './mcp-config.js';
 import { vibeHome } from './vibe-config.js';
-import { warpDetected, warpGlobalModePaths, warpUserMcpPaths } from './warp-config.js';
+import {
+  isWarpUserConcordServerOwned,
+  warpDetected,
+  warpGlobalModePaths,
+  warpMcpOwnershipId,
+  warpUserMcpEnv,
+  warpUserMcpPaths,
+} from './warp-config.js';
 
 /** What turning global mode on or off changed, and what it could not. */
 export interface GlobalModeReport {
@@ -73,6 +80,8 @@ export interface GlobalModeReport {
 /** A user-level MCP registration; `present` says whether a file already has one, anyone's. */
 interface Registration {
   readonly id: string;
+  /** Per-file ownership id when one harness keeps separate files; defaults to `id`. */
+  readonly idForPath?: (path: string) => string;
   readonly present: (existing: string) => boolean;
   /**
    * Re-verified against the current file before a disable removes anything:
@@ -270,10 +279,15 @@ const USER_FILES: readonly UserFile[] = [
   },
   {
     isDetected: (env) => warpDetected(env, executablePath('warp', env), process.platform),
-    registration: { id: 'warp', present: hasMcpServer, owned: isConcordServerOwned },
+    registration: {
+      id: 'warp',
+      idForPath: warpMcpOwnershipId,
+      present: hasMcpServer,
+      owned: isWarpUserConcordServerOwned,
+    },
     paths: (env) => warpGlobalModePaths(env, process.platform),
     installPaths: (env) => warpUserMcpPaths(env, process.platform),
-    install: (existing) => upsertMcpServer(existing, undefined, agentKindEnv('warp')),
+    install: (existing) => upsertMcpServer(existing, undefined, warpUserMcpEnv(existing)),
     uninstall: removeMcpServer,
   },
 ];
@@ -281,11 +295,12 @@ const USER_FILES: readonly UserFile[] = [
 /** A registration global mode added, or a missing one, may change; the user's own never does. */
 function mayChange(
   registration: Registration,
+  id: string,
   enable: boolean,
   existing: string | undefined,
   owned: ReadonlySet<string>,
 ): boolean {
-  if (owned.has(registration.id)) {
+  if (owned.has(id)) {
     // Ownership is only remembered state: the user may have replaced our
     // entry with a hand-written `concord` server since. Removing on disable
     // is safe only while the file still carries the entry Concord wrote.
@@ -319,15 +334,24 @@ function applyFile(
   if (enable && file.supported !== undefined && !file.supported(env)) return;
   const { registration } = file;
   const targets = enable ? (file.installPaths?.(env) ?? paths) : paths;
-  // One registration can cover several files. Dropping it after the first
-  // removal makes mayChange skip the rest, so a later file keeps Concord.
-  let dropRegistration = false;
+  // One registration can cover several files. Each file may carry its own
+  // ownership id, and an id is dropped only after every target was checked so
+  // one file's removal cannot make mayChange skip another file that is ours.
+  const dropRegistrations = new Set<string>();
   for (const path of targets) {
     try {
       const exists = existsSync(path);
       if (!enable && !exists) continue;
       const existing = exists ? readFileSync(path, 'utf8') : undefined;
-      if (registration !== undefined && !mayChange(registration, enable, existing, owned)) {
+      const ownershipId =
+        registration === undefined
+          ? undefined
+          : (registration.idForPath?.(path) ?? registration.id);
+      if (
+        registration !== undefined &&
+        ownershipId !== undefined &&
+        !mayChange(registration, ownershipId, enable, existing, owned)
+      ) {
         continue;
       }
       const next = enable ? file.install(existing, path) : file.uninstall(existing ?? '');
@@ -340,9 +364,9 @@ function applyFile(
         }
         report.written.push(path);
       }
-      if (registration !== undefined) {
-        if (enable) owned.add(registration.id);
-        else dropRegistration = true;
+      if (registration !== undefined && ownershipId !== undefined) {
+        if (enable) owned.add(ownershipId);
+        else dropRegistrations.add(ownershipId);
       }
     } catch (error) {
       // A parse error already names the file it could not change.
@@ -353,7 +377,7 @@ function applyFile(
       );
     }
   }
-  if (!enable && dropRegistration && registration !== undefined) owned.delete(registration.id);
+  for (const id of dropRegistrations) owned.delete(id);
 }
 
 /** Claude Code's user-scope registration, through its CLI; an existing one is the user's unless owned. */

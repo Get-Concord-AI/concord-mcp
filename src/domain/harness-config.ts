@@ -505,7 +505,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     },
     installedCapabilities: ['pull'],
     installedDetail:
-      'Concord is registered in Warp app MCP config. Project-scoped servers do not auto-start, and live delivery is unverified.',
+      'Concord is registered in Warp MCP config. Project-scoped servers do not auto-start, and live delivery is unverified.',
     unsupportedDetail:
       'Warp has no verified version baseline, so Concord does not version-gate it.',
   },

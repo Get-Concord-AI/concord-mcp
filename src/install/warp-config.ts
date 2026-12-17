@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { userHome } from '../config/paths.js';
 import { upsertBlock } from './block.js';
 import { CONCORD_INSTRUCTIONS } from './instructions.js';
 import {
   agentKindEnv,
+  CONCORD_SERVER_KEY,
   hasMcpServer,
   isConcordServerOwned,
   McpConfigParseError,
@@ -69,6 +70,15 @@ export function warpGlobalModePaths(env: NodeJS.ProcessEnv, platform: NodeJS.Pla
   return paths;
 }
 
+/**
+ * Recall which user-level Warp file global mode added, separately for the app
+ * and CLI files. The two files share one adapter but never one ownership record:
+ * the app may already have a concord entry when global mode only wrote the CLI.
+ */
+export function warpMcpOwnershipId(path: string): string {
+  return basename(dirname(path)) === '.warp_cli' ? 'warp-cli' : 'warp';
+}
+
 /** `warp` on PATH, an existing `~/.warp` directory, or macOS `~/.warp_cli`. */
 export function warpDetected(
   env: NodeJS.ProcessEnv,
@@ -79,6 +89,47 @@ export function warpDetected(
   if (existsSync(dirname(warpAppGlobalMcpPath(env)))) return true;
   const cli = warpCliMcpPath(env, platform);
   return cli !== undefined && existsSync(dirname(cli));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** A CONCORD_REPO_ROOT the user pinned in a user-level Warp file. */
+function pinnedRepoRoot(existing: string | undefined): string | undefined {
+  if (existing === undefined || existing.trim() === '') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(existing);
+    if (!isRecord(parsed)) return undefined;
+    const servers = parsed['mcpServers'];
+    if (!isRecord(servers)) return undefined;
+    const entry = servers[CONCORD_SERVER_KEY];
+    if (!isRecord(entry)) return undefined;
+    const env = entry['env'];
+    if (!isRecord(env)) return undefined;
+    const root = env['CONCORD_REPO_ROOT'];
+    return typeof root === 'string' && root.trim() !== '' ? root : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The environment Concord writes into a user-level Warp entry, keeping a pinned repository root. */
+export function warpUserMcpEnv(existing: string | undefined): Record<string, string> {
+  const root = pinnedRepoRoot(existing);
+  return {
+    ...agentKindEnv('warp'),
+    ...(root === undefined ? {} : { CONCORD_REPO_ROOT: root }),
+  };
+}
+
+/**
+ * Whether uninstall may remove a user-level Warp entry. A pinned
+ * CONCORD_REPO_ROOT is a user customization user-level setup never writes, so
+ * the entry stays theirs.
+ */
+export function isWarpUserConcordServerOwned(existing: string): boolean {
+  return isConcordServerOwned(existing) && pinnedRepoRoot(existing) === undefined;
 }
 
 export function warpMcpFileState(path: string): WarpMcpFileState {
@@ -111,7 +162,7 @@ function writeWarpMcpFile(path: string, repoRoot?: string): void {
   if (existing !== undefined && hasMcpServer(existing) && !isConcordServerOwned(existing)) return;
   let next: string;
   try {
-    next = upsertMcpServer(existing, repoRoot, agentKindEnv('warp'));
+    next = upsertMcpServer(existing, repoRoot, warpUserMcpEnv(existing));
   } catch {
     throw new McpConfigParseError(path);
   }
@@ -141,7 +192,7 @@ export function uninstallWarpUserConfigs(
     } catch {
       continue;
     }
-    if (!isConcordServerOwned(existing)) continue;
+    if (!isWarpUserConcordServerOwned(existing)) continue;
     try {
       writeFileSync(path, removeMcpServer(existing));
     } catch {

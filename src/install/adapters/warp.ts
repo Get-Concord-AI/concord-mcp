@@ -8,6 +8,7 @@ import {
   warpDetected,
   warpMcpFileState,
   warpProjectMcpPath,
+  type WarpMcpFileState,
 } from '../warp-config.js';
 import type { AdapterReport } from './index.js';
 
@@ -19,12 +20,24 @@ function cliLimitation(platform: NodeJS.Platform): string {
     : 'The Warp Agent CLI MCP path is unpublished on this platform, so Concord does not write one (unverified).';
 }
 
+function surfaceState(label: string, path: string, state: WarpMcpFileState): string {
+  if (state.malformed) {
+    return `${label} MCP config (${path}) is malformed and was left unchanged.`;
+  }
+  if (state.owned) return `${label} MCP config (${path}) is registered.`;
+  if (state.present) {
+    return `${label} MCP config (${path}) has a concord entry that is not Concord-owned, so setup left it unchanged.`;
+  }
+  return `${label} MCP config (${path}) is not registered.`;
+}
+
 /**
  * Warp adapter status.
  *
  * `installed` requires an auto-started surface: the Warp app global file, or
  * the macOS CLI file. A project file alone stays `action_required` because
- * Warp starts project servers only after a manual approval.
+ * Warp starts project servers only after a manual approval. The app and CLI
+ * files are reported separately because either one can be registered alone.
  */
 export function statusWarp(
   executable: string | undefined,
@@ -51,6 +64,15 @@ export function statusWarp(
   const cliFile = cliPath === undefined ? undefined : warpMcpFileState(cliPath);
   const projectFile =
     repoRoot === undefined ? undefined : warpMcpFileState(warpProjectMcpPath(repoRoot));
+  const projectNote =
+    projectFile?.owned === true
+      ? 'Project .warp/.mcp.json is Concord-owned, but Warp starts project servers only after you approve them.'
+      : undefined;
+  const appState = surfaceState('Warp app', globalPath, globalFile);
+  const cliState =
+    cliPath === undefined || cliFile === undefined
+      ? cliLimitation(platform)
+      : surfaceState('Warp Agent CLI', cliPath, cliFile);
   const autoStartOwned = globalFile.owned || cliFile?.owned === true;
   const malformed =
     globalFile.malformed || cliFile?.malformed === true || projectFile?.malformed === true;
@@ -64,27 +86,41 @@ export function statusWarp(
     };
   }
   if (autoStartOwned) {
+    const registered: string[] = [];
+    if (globalFile.owned) registered.push(`Warp app MCP config (${globalPath})`);
+    if (cliFile?.owned === true && cliPath !== undefined) {
+      registered.push(`Warp Agent CLI MCP config (${cliPath})`);
+    }
+    const registeredPhrase = registered.join(' and ');
+    const otherSurfaces = [
+      globalFile.owned ? undefined : appState,
+      cliFile?.owned === true ? undefined : cliState,
+    ].filter((entry): entry is string => entry !== undefined);
     const installedPath = globalFile.owned ? globalPath : cliPath;
     return {
       ...base,
       status: 'installed',
       capabilities: [...config.installedCapabilities],
-      detail: `${config.installedDetail} ${limitation}`,
+      detail: [
+        `Concord is registered in ${registeredPhrase}.`,
+        ...otherSurfaces,
+        config.installedDetail,
+        platform === 'darwin' ? cliLimitation(platform) : '',
+      ]
+        .filter((entry) => entry !== '')
+        .join(' '),
       ...(installedPath === undefined ? {} : { installedPath }),
     };
   }
 
-  const projectNote =
-    projectFile?.owned === true
-      ? 'Project .warp/.mcp.json is Concord-owned, but Warp starts project servers only after you approve them.'
-      : globalFile.present
-        ? 'The app-global concord entry is not Concord-owned, so setup left it unchanged.'
-        : 'Concord is not registered in Warp app MCP config (~/.warp/.mcp.json).';
+  const notes = [projectNote, appState, cliState].filter(
+    (entry): entry is string => entry !== undefined,
+  );
   return {
     ...base,
     status: 'action_required',
     capabilities: [],
-    detail: `${projectNote} ${limitation}`,
+    detail: `${notes.join(' ')} ${limitation}`,
   };
 }
 

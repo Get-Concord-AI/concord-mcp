@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { runSetup } from '../../src/cli/commands/setup.js';
 import { HARNESS_CONFIGS } from '../../src/domain/harness-config.js';
 import {
   installGlobalAdapters,
@@ -214,6 +215,47 @@ describe('Warp MCP ownership', () => {
     expect(readFileSync(app, 'utf8')).not.toContain('concord');
     expect(readFileSync(cli, 'utf8')).not.toContain('concord-mcp');
   });
+
+  it('keeps a pinned CONCORD_REPO_ROOT on rewrite and leaves that entry on uninstall', () => {
+    const { env } = home('concord-warp-pinned-');
+    const path = warpAppGlobalMcpPath(env);
+    mkdirSync(join(env.HOME, '.warp'), { recursive: true });
+    writeFileSync(
+      path,
+      `${JSON.stringify(
+        {
+          mcpServers: {
+            notes: { command: 'notes' },
+            concord: {
+              command: 'concord-mcp',
+              env: { CONCORD_REPO_ROOT: '/pinned/project' },
+              disabled: true,
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    installWarpUserConfigs(env, 'linux', 'warp');
+    const rewritten = ownedSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    expect(rewritten.mcpServers.concord.env).toEqual({
+      CONCORD_AGENT_KIND: 'warp',
+      CONCORD_REPO_ROOT: '/pinned/project',
+    });
+    expect(rewritten.mcpServers.concord.disabled).toBe(true);
+    expect(rewritten.mcpServers.notes?.command).toBe('notes');
+
+    uninstallWarpUserConfigs(env, 'linux');
+    const afterUninstall = ownedSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    expect(afterUninstall.mcpServers.concord.env?.['CONCORD_REPO_ROOT']).toBe('/pinned/project');
+    expect(afterUninstall.mcpServers.notes?.command).toBe('notes');
+
+    applyGlobalMode(env, false, { registrations: ['warp'] });
+    const afterGlobalOff = ownedSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    expect(afterGlobalOff.mcpServers.concord.env?.['CONCORD_REPO_ROOT']).toBe('/pinned/project');
+  });
 });
 
 describe('Warp config precedence', () => {
@@ -250,7 +292,76 @@ describe('Warp config precedence', () => {
     expect(twice).toBe(once);
     expect(twice).toContain('# Keep this');
     expect(twice).toContain('start_work');
-    expect(twice).toContain('warp:<name>');
+    expect(twice).not.toContain('Warp');
+  });
+
+  it('leaves a malformed project Warp file untouched without blocking other clients', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'concord-warp-broken-setup-'));
+    mkdirSync(join(repo, '.git'));
+    mkdirSync(join(repo, '.warp'), { recursive: true });
+    const broken = '{ not json\n';
+    writeFileSync(join(repo, '.warp', '.mcp.json'), broken);
+    const { env } = home('concord-warp-broken-home-');
+
+    const result = await runSetup(repo, {
+      env: { ...env, CONCORD_REPO_ROOT: repo },
+      global: false,
+    });
+
+    expect(readFileSync(join(repo, '.warp', '.mcp.json'), 'utf8')).toBe(broken);
+    expect(result.written).not.toContain(join('.warp', '.mcp.json'));
+    expect(readFileSync(join(repo, '.gemini', 'settings.json'), 'utf8')).toContain('concord-mcp');
+    expect(readFileSync(join(repo, '.grok', 'config.toml'), 'utf8')).toContain('concord-mcp');
+  });
+
+  it('reports Warp app and CLI registration separately', () => {
+    const concord = `${JSON.stringify({
+      mcpServers: { concord: { command: 'concord-mcp', env: { CONCORD_AGENT_KIND: 'warp' } } },
+    })}\n`;
+
+    const cliOnly = home('concord-warp-cli-only-');
+    mkdirSync(join(cliOnly.env.HOME, '.warp_cli'), { recursive: true });
+    const cliPath = warpCliMcpPath(cliOnly.env, 'darwin');
+    if (cliPath === undefined) throw new Error('macOS CLI MCP path is documented');
+    writeFileSync(cliPath, concord);
+    const cliStatus = statusWarp('warp', cliOnly.env, undefined, 'darwin');
+    expect(cliStatus).toMatchObject({
+      status: 'installed',
+      capabilities: ['pull'],
+      installedPath: cliPath,
+    });
+    expect(cliStatus.detail).toContain(
+      `Concord is registered in Warp Agent CLI MCP config (${cliPath}).`,
+    );
+    expect(cliStatus.detail).toContain(
+      `Warp app MCP config (${warpAppGlobalMcpPath(cliOnly.env)}) is not registered.`,
+    );
+    expect(cliStatus.detail).not.toContain('registered in Warp app MCP config');
+
+    const appOnly = home('concord-warp-app-only-');
+    mkdirSync(join(appOnly.env.HOME, '.warp'), { recursive: true });
+    const appPath = warpAppGlobalMcpPath(appOnly.env);
+    writeFileSync(appPath, concord);
+    const appStatus = statusWarp('warp', appOnly.env, undefined, 'darwin');
+    expect(appStatus).toMatchObject({
+      status: 'installed',
+      capabilities: ['pull'],
+      installedPath: appPath,
+    });
+    expect(appStatus.detail).toContain(
+      `Concord is registered in Warp app MCP config (${appPath}).`,
+    );
+    expect(appStatus.detail).toContain(
+      `Warp Agent CLI MCP config (${warpCliMcpPath(appOnly.env, 'darwin') ?? ''}) is not registered.`,
+    );
+
+    installWarpUserConfigs(appOnly.env, 'darwin', 'warp');
+    const appOnlyCli = warpCliMcpPath(appOnly.env, 'darwin');
+    if (appOnlyCli === undefined) throw new Error('macOS CLI MCP path is documented');
+    const bothStatus = statusWarp('warp', appOnly.env, undefined, 'darwin');
+    expect(bothStatus.detail).toContain(
+      `Concord is registered in Warp app MCP config (${appPath}) and Warp Agent CLI MCP config (${appOnlyCli}).`,
+    );
   });
 
   it('reports pull only for an auto-started file, and withholds it for project config alone', () => {
@@ -361,13 +472,33 @@ describe('Warp adapter wiring', () => {
     expect(readFileSync(brokenPath, 'utf8')).toBe('{');
   });
 
-  it('removes the macOS CLI file when global mode drops the shared registration', () => {
+  it('removes each owned Warp file separately when global mode drops its registration', () => {
     const { env } = home('concord-warp-global-off-');
     installWarpUserConfigs(env, 'darwin', 'warp');
     const cli = warpCliMcpPath(env, 'darwin');
     if (cli === undefined) throw new Error('macOS CLI MCP path is documented');
-    applyGlobalMode(env, false, { registrations: ['warp'] });
+    const off = applyGlobalMode(env, false, { registrations: ['warp', 'warp-cli'] });
+    expect(off.registrations).toEqual([]);
     expect(readFileSync(warpAppGlobalMcpPath(env), 'utf8')).not.toContain('concord-mcp');
     expect(readFileSync(cli, 'utf8')).not.toContain('concord-mcp');
+  });
+
+  it('leaves the Warp app file alone when global mode only added the CLI file', () => {
+    const { env } = home('concord-warp-global-cli-only-');
+    installWarpUserConfigs(env, 'darwin', 'warp');
+    const cli = warpCliMcpPath(env, 'darwin');
+    if (cli === undefined) throw new Error('macOS CLI MCP path is documented');
+    const off = applyGlobalMode(env, false, { registrations: ['warp-cli'] });
+    expect(off.registrations).toEqual([]);
+    expect(readFileSync(warpAppGlobalMcpPath(env), 'utf8')).toContain('concord-mcp');
+    expect(readFileSync(cli, 'utf8')).not.toContain('concord-mcp');
+
+    const second = home('concord-warp-global-app-only-');
+    installWarpUserConfigs(second.env, 'darwin', 'warp');
+    const secondCli = warpCliMcpPath(second.env, 'darwin');
+    if (secondCli === undefined) throw new Error('macOS CLI MCP path is documented');
+    applyGlobalMode(second.env, false, { registrations: ['warp'] });
+    expect(readFileSync(warpAppGlobalMcpPath(second.env), 'utf8')).not.toContain('concord-mcp');
+    expect(readFileSync(secondCli, 'utf8')).toContain('concord-mcp');
   });
 });
