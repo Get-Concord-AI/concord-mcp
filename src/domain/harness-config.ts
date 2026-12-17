@@ -503,6 +503,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
       background: false,
       verified: false,
     },
+    midTurnDelivery: false,
     installedCapabilities: ['pull'],
     installedDetail:
       'Concord is registered in Warp MCP config. Project-scoped servers do not auto-start, and live delivery is unverified.',
