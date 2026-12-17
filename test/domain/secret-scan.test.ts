@@ -111,6 +111,12 @@ describe('redactSecrets', () => {
     );
   });
 
+  it('redacts a single-quoted value that ends in a literal backslash', () => {
+    expect(redactSecrets(String.raw`export DB_PASSWORD='longpassword\'`).text).toBe(
+      "export DB_PASSWORD='[REDACTED:env-secret]'",
+    );
+  });
+
   it('never takes the next line as the value of an empty assignment', () => {
     const note = 'API_KEY=\nCI_JOB_NAME=integration\nPASSWORD:\n  hunter2hunter2';
     expect(redactSecrets(note)).toEqual({ text: note, findings: [] });

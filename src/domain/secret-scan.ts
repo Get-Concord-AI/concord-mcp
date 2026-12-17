@@ -92,10 +92,12 @@ const URL_PASSWORD_PATTERN = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{1,256}:)([^
 // A value is not a placeholder, a reference or a plain number.
 const NOT_A_PLACEHOLDER = String.raw`(?![$<{%[])(?!process\.env\.)(?!os\.environ)(?!\d+(?:["'\s]|$))`;
 // Each quoted form ends only at its own closing quote, so the other quote
-// character may appear inside the value.
+// character may appear inside the value. Double quotes and single quotes both
+// accept backslash escapes; a single-quoted shell value has none, so a value
+// ending in a literal backslash (`'abc\'`) is matched by the fallback.
 const ENV_SECRET_PATTERN = new RegExp(
   String.raw`\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])([ \t]*[=:][ \t]*)` +
-    String.raw`(?:(")${NOT_A_PLACEHOLDER}(?:[^"\\\n]|\\.){8,}"|(')${NOT_A_PLACEHOLDER}(?:[^'\\\n]|\\.){8,}'|${NOT_A_PLACEHOLDER}[^\s"']{8,})`,
+    String.raw`(?:(")${NOT_A_PLACEHOLDER}(?:[^"\\\n]|\\.){8,}"|(')${NOT_A_PLACEHOLDER}(?:(?:[^'\\\n]|\\.){8,}|[^'\n]{8,})'|${NOT_A_PLACEHOLDER}[^\s"']{8,})`,
   'g',
 );
 
