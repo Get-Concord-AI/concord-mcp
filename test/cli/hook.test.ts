@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +16,7 @@ import { z } from 'zod';
 
 import {
   antigravityWorkspace,
+  antigravityWorkspaceConfigured,
   decidePreToolUse,
   handleAntigravityPreInvocation,
   handleAntigravitySessionStart,
@@ -16,6 +25,7 @@ import {
   sessionStartIdentity,
 } from '../../src/cli/commands/hook.js';
 import { registerPullEndpoint } from '../../src/cli/commands/inbox.js';
+import { writeUserConfig } from '../../src/config/user-config.js';
 import { openContext } from '../../src/cli/context.js';
 import { configureCliWorkspace } from '../../src/cli/workspace-options.js';
 import { openDatabase } from '../../src/db/connection.js';
@@ -321,9 +331,22 @@ describe('Antigravity hook handlers', () => {
       const result = handleAntigravityPreInvocation(repos, payload);
       const steps = injectStepsSchema.parse(JSON.parse(result.output)).injectSteps;
       expect(steps).toHaveLength(1);
-      expect(steps[0]?.userMessage).toContain(
+      expect(steps[0]?.ephemeralMessage).toContain(
         `concord inbox watch --agent ${start.agentId ?? ''} --provider antigravity --once`,
       );
+      expect(steps[0]?.userMessage).toBeUndefined();
+    });
+
+    it('asks for the idle monitor at most once per session', () => {
+      const payload = JSON.stringify({ conversationId: 'conv-test-123', invocationNum: 0 });
+      handleAntigravitySessionStart(repos, payload);
+
+      const first = handleAntigravityPreInvocation(repos, payload);
+      const second = handleAntigravityPreInvocation(repos, payload);
+      expect(
+        injectStepsSchema.parse(JSON.parse(first.output)).injectSteps[0]?.ephemeralMessage,
+      ).toContain('concord inbox watch');
+      expect(injectStepsSchema.parse(JSON.parse(second.output))).toEqual({ injectSteps: [] });
     });
 
     it('does not ask for the monitor while one holds the receiver', () => {
@@ -440,5 +463,86 @@ describe('antigravityWorkspace', () => {
 
   it('falls back to cwd on empty input', () => {
     expect(antigravityWorkspace('')).toBe(process.cwd());
+  });
+});
+
+describe('antigravityWorkspaceConfigured', () => {
+  it('is false for an unrelated folder and true with project Concord artifacts', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'concord-antigravity-gate-'));
+    try {
+      expect(antigravityWorkspaceConfigured(workspace, {})).toBe(false);
+      mkdirSync(join(workspace, '.agents'), { recursive: true });
+      writeFileSync(join(workspace, '.agents', 'hooks.json'), '{}');
+      expect(antigravityWorkspaceConfigured(workspace, {})).toBe(false);
+      writeFileSync(
+        join(workspace, '.agents', 'hooks.json'),
+        JSON.stringify({
+          concord: {
+            SessionStart: [{ command: 'concord hook session-start --client antigravity' }],
+            PreInvocation: [{ command: 'concord hook pre-invocation --client antigravity' }],
+          },
+        }),
+      );
+      expect(antigravityWorkspaceConfigured(workspace, {})).toBe(true);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('is true when the workspace already has a local Concord store', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'concord-antigravity-store-'));
+    const home = mkdtempSync(join(tmpdir(), 'concord-antigravity-home-'));
+    try {
+      const context = openContext(workspace, { HOME: home });
+      context.repos.db.close();
+      expect(antigravityWorkspaceConfigured(workspace, {})).toBe(true);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('registers and nudges a plain git repository in global mode', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'concord-antigravity-global-'));
+    const home = mkdtempSync(join(tmpdir(), 'concord-antigravity-global-home-'));
+    const env = { HOME: home };
+    try {
+      mkdirSync(join(workspace, '.git'), { recursive: true });
+      writeUserConfig(env, { globalMode: true });
+
+      expect(antigravityWorkspaceConfigured(workspace, env)).toBe(true);
+
+      const context = openContext(workspace, env);
+      try {
+        const schema = z.object({
+          injectSteps: z.array(
+            z.object({
+              ephemeralMessage: z.string().optional(),
+              systemMessage: z.string().optional(),
+              userMessage: z.string().optional(),
+            }),
+          ),
+        });
+        const payload = JSON.stringify({
+          conversationId: 'conv-global-123',
+          workspacePaths: [workspace],
+          invocationNum: 0,
+        });
+        const start = handleAntigravitySessionStart(context.repos, payload, workspace);
+        expect(context.repos.agents.get(start.agentId ?? '')).toBeDefined();
+        const startSteps = schema.parse(JSON.parse(start.output)).injectSteps;
+        expect(startSteps[0]?.systemMessage).toContain(start.agentId ?? '');
+
+        const nudged = handleAntigravityPreInvocation(context.repos, payload, workspace);
+        const steps = schema.parse(JSON.parse(nudged.output)).injectSteps;
+        expect(steps).not.toEqual([]);
+        expect(steps[0]?.ephemeralMessage).toContain('concord inbox watch');
+      } finally {
+        context.repos.db.close();
+      }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

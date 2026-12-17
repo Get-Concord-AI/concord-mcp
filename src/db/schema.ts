@@ -330,4 +330,9 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE agent_endpoints ADD COLUMN receiver_owner TEXT;
   `,
+  // 023 — whether a session has already been asked to start its idle monitor.
+  // Harness nudges are guidance, not a recurring user prompt.
+  `
+  ALTER TABLE agent_endpoints ADD COLUMN monitor_nudged_at TEXT;
+  `,
 ];

@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { recordHookFailure, recordSessionVersion } from '../../config/session-diagnostics.js';
-import { readFileSync } from 'node:fs';
 
 import type { Command } from '@commander-js/extra-typings';
 import { z } from 'zod';
@@ -7,6 +9,9 @@ import { z } from 'zod';
 import { presentRoster } from '../../artifacts/roster.js';
 import type { Repositories } from '../../db/index.js';
 import { linkedMachine } from '../../cloud/target.js';
+import { findCheckoutRoot } from '../../config/paths.js';
+import { hasAntigravityHooks } from '../../install/antigravity-hooks.js';
+import { hasMcpServer } from '../../install/mcp-config.js';
 import {
   agentIdForSession,
   hookSessionId,
@@ -44,6 +49,7 @@ import {
   type CopilotHookBackend,
 } from './copilot-hooks.js';
 import { observeHookEvent } from './inbox-observe.js';
+import { workspaceExists } from './inbox-hook.js';
 import { drainInbox, registerPullEndpoint } from './inbox.js';
 import { antigravitySessionStartMessage, sessionStartMessage } from './session-start-message.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
@@ -187,6 +193,28 @@ export function antigravityWorkspace(rawJson: string): string {
 }
 
 /**
+ * Whether this folder explicitly uses Concord. Global Antigravity hooks fire in
+ * every folder, so they must not create or join a workspace merely because the
+ * user opened an unrelated one: project setup artifacts or an existing local
+ * store are the opt-in. Cloud-linked machines are routed before this check.
+ */
+export function antigravityWorkspaceConfigured(
+  workspace: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  try {
+    if (workspaceExists(workspace, env)) return true;
+    const checkoutRoot = findCheckoutRoot(workspace);
+    const hooksPath = join(checkoutRoot, '.agents', 'hooks.json');
+    if (existsSync(hooksPath) && hasAntigravityHooks(readFileSync(hooksPath, 'utf8'))) return true;
+    const mcpPath = join(checkoutRoot, '.agents', 'mcp_config.json');
+    return existsSync(mcpPath) && hasMcpServer(readFileSync(mcpPath, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Handle Antigravity SessionStart hook: extracts conversationId, registers
  * presence, and returns a persistent system message with the derived agent id.
  */
@@ -263,13 +291,15 @@ export function handleAntigravityPreInvocation(
   ensureAgentRegistered(repos, identity, workspace);
 
   const messages = observeThenDrain(repos, agentId, rawJson, sessionId);
-  const watching = receiverActive(repos.agentEndpoints.getByAgent(agentId));
+  const endpoint = repos.agentEndpoints.getByAgent(agentId);
+  const nudge =
+    endpoint?.monitorNudgedAt === null || endpoint?.monitorNudgedAt === undefined
+      ? antigravityMonitorNudge(rawJson, agentId, receiverActive(endpoint))
+      : undefined;
+  if (nudge !== undefined) repos.agentEndpoints.markMonitorNudged(agentId);
   return {
     output: JSON.stringify({
-      injectSteps: antigravityInjectSteps(
-        messages,
-        antigravityMonitorNudge(rawJson, agentId, watching),
-      ),
+      injectSteps: antigravityInjectSteps(messages, nudge),
     }),
   };
 }
@@ -417,6 +447,16 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
       }
 
       if (isAntigravity) {
+        if (!antigravityWorkspaceConfigured(workspace)) {
+          if (event === 'session-start' || event === 'pre-invocation') {
+            process.stdout.write(`${JSON.stringify({ injectSteps: [] })}
+`);
+          } else if (event === 'stop') {
+            process.stdout.write(`${JSON.stringify({})}
+`);
+          }
+          return;
+        }
         const { openContext } = await import('../context.js');
         const repos = openContext(workspace).repos;
         if (event === 'session-start') {
