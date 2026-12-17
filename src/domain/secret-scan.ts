@@ -95,7 +95,7 @@ const NOT_A_PLACEHOLDER = String.raw`(?![$<{%[])(?!process\.env\.)(?!os\.environ
 // character may appear inside the value.
 const ENV_SECRET_PATTERN = new RegExp(
   String.raw`\b([A-Z0-9_]{0,40}(?:SECRET(?:_KEY)?|PASSWORD|PASSWD|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?))(?![A-Z0-9_])([ \t]*[=:][ \t]*)` +
-    String.raw`(?:(")${NOT_A_PLACEHOLDER}[^"\n]{8,}"|(')${NOT_A_PLACEHOLDER}[^'\n]{8,}'|${NOT_A_PLACEHOLDER}[^\s"']{8,})`,
+    String.raw`(?:(")${NOT_A_PLACEHOLDER}(?:[^"\\\n]|\\.){8,}"|(')${NOT_A_PLACEHOLDER}(?:[^'\\\n]|\\.){8,}'|${NOT_A_PLACEHOLDER}[^\s"']{8,})`,
   'g',
 );
 
