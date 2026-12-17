@@ -120,6 +120,7 @@ export const startWorkInputShape = {
   workspace_id: workspaceIdField,
 } as const;
 export type StartWorkInput = z.infer<z.ZodObject<typeof startWorkInputShape>>;
+export const startWorkInputSchema = z.object(startWorkInputShape);
 
 export const inspectWorkInputShape = {
   task_id: taskIdField.optional().describe('Task to inspect; omit for the whole workspace state'),
@@ -225,6 +226,7 @@ export const updateWorkInputShape = {
   workspace_id: workspaceIdField,
 } as const;
 export type UpdateWorkInput = z.infer<z.ZodObject<typeof updateWorkInputShape>>;
+export const updateWorkInputSchema = z.object(updateWorkInputShape);
 
 const transferWorkActionValues = [
   'assign',
@@ -265,6 +267,7 @@ export const transferWorkInputShape = {
   workspace_id: workspaceIdField,
 } as const;
 export type TransferWorkInput = z.infer<z.ZodObject<typeof transferWorkInputShape>>;
+export const transferWorkInputSchema = z.object(transferWorkInputShape);
 
 export const finishWorkInputShape = {
   task_id: taskIdField,
@@ -294,3 +297,4 @@ export const finishWorkInputShape = {
   workspace_id: workspaceIdField,
 } as const;
 export type FinishWorkInput = z.infer<z.ZodObject<typeof finishWorkInputShape>>;
+export const finishWorkInputSchema = z.object(finishWorkInputShape);

@@ -23,6 +23,7 @@ const userConfigSchema = z
     autoAdapters: z.boolean().optional(),
     cloudLink: z.boolean().optional(),
     wakeSessions: z.boolean().optional(),
+    redactSecrets: z.boolean().optional(),
   })
   .loose();
 /** The whole file as JSON, so settings this version does not know survive a write. */
@@ -44,6 +45,8 @@ export interface UserConfig {
   readonly cloudLink?: boolean;
   /** False to leave closed sessions closed when another agent messages them (`cloud/wake.ts`). */
   readonly wakeSessions?: boolean;
+  /** False to store and send credentials agents write as-is (`domain/secret-scan.ts`). */
+  readonly redactSecrets?: boolean;
 }
 
 /** `~/.concord/`, home to the machine-wide store and the user's settings. */
@@ -78,10 +81,19 @@ export function readUserConfig(env: NodeJS.ProcessEnv): UserConfig {
       ...(parsed.autoAdapters === undefined ? {} : { autoAdapters: parsed.autoAdapters }),
       ...(parsed.cloudLink === undefined ? {} : { cloudLink: parsed.cloudLink }),
       ...(parsed.wakeSessions === undefined ? {} : { wakeSessions: parsed.wakeSessions }),
+      ...(parsed.redactSecrets === undefined ? {} : { redactSecrets: parsed.redactSecrets }),
     };
   } catch {
     return {};
   }
+}
+
+/**
+ * Whether credentials agents write are redacted before they are stored or
+ * sent (`domain/secret-scan.ts`): on unless `"redactSecrets": false`.
+ */
+export function secretRedactionEnabled(env: NodeJS.ProcessEnv): boolean {
+  return readUserConfig(env).redactSecrets !== false;
 }
 
 /** Merge `update` into the user's settings, keeping any keys this version does not know. */

@@ -486,6 +486,14 @@ have no automatic expiry. Set `CONCORD_TELEMETRY_DISABLED=1` (or
 `DO_NOT_TRACK=1`) to disable telemetry. Delivery is best effort and can never
 make a Concord operation fail.
 
+Credentials agents paste into notes, messages and handoff evidence (GitHub,
+GitLab, npm, AWS, Anthropic, OpenAI, Stripe, Slack and Google keys, JWTs,
+Bearer tokens, private keys, passwords in URLs, upper-case `API_KEY=…` lines) are replaced
+with `[REDACTED:<kind>]` before they are stored, rendered into `.concord/`,
+delivered to another agent, or sent to Concord Cloud. Detection covers these
+known shapes only. Set `"redactSecrets": false` in `~/.concord/config.json` to
+keep text exactly as written.
+
 ## License
 
 [MIT](./LICENSE)

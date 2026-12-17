@@ -8,6 +8,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Credentials that agents write into notes, messages and handoff evidence are
+  replaced with `[REDACTED:<kind>]` before they are stored, rendered into
+  `.concord/`, delivered to another agent or sent to Concord Cloud. Only
+  well-known shapes are matched: GitHub, GitLab, npm, AWS, Anthropic, OpenAI,
+  Stripe, Slack and Google keys, JWTs, Bearer tokens, private keys, passwords
+  in URLs and upper-case `API_KEY=…`-style lines. The agent is told which kinds were
+  redacted, never the value. Set `"redactSecrets": false` in
+  `~/.concord/config.json` to turn it off
+  ([#524](https://github.com/Get-Concord-AI/concord-mcp/issues/524)).
 - Concord's tool results now carry messages waiting for the caller, so an
   agent whose harness has no hook that delivers them mid-turn (Goose, Qwen,
   Amp, DeepSeek, Kiro, Cline, Junie, Hermes, OpenCode without its adapter, or
