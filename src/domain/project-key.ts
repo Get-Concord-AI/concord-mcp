@@ -108,7 +108,18 @@ export function normalizeProjectKey(remote: string): string | null {
 
   const [host, ...path] = key.split('/');
 
-  if (host === undefined || host === '' || path.length === 0 || path.some((part) => part === '')) {
+  // A key that looks like a filesystem path must never be returned: the guard
+  // at the top of this function rejects such a value as a remote, so the key
+  // would fail to normalize a second time. A "." or "~"-prefixed host (both
+  // invalid hostnames) would otherwise produce "./…" and "~…".
+  if (
+    host === undefined ||
+    host === '' ||
+    host === '.' ||
+    host.startsWith('~') ||
+    path.length === 0 ||
+    path.some((part) => part === '')
+  ) {
     return null;
   }
 

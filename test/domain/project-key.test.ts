@@ -127,3 +127,29 @@ describe('normalizeProjectKey', () => {
     expect(normalizeProjectKey(remote)).toBeNull();
   });
 });
+
+describe('a remote whose host is not a hostname', () => {
+  it('is refused rather than turned into a filesystem-shaped key', () => {
+    // Each of these used to normalize to a key beginning "./" or "~", which
+    // this function's own remote guard then rejects on a second pass.
+    for (const remote of ['@~a\\%:+:+ ', '%@.\\/%]][[#.', '@b@.::中-=a中', '+@~_=-.=中-#]:-']) {
+      expect(normalizeProjectKey(remote), remote).toBeNull();
+    }
+  });
+});
+
+describe('a normalized project key', () => {
+  it('is already normalized', () => {
+    for (const remote of [
+      'git@github.com:Org/Repo.git',
+      'https://github.com/org/repo',
+      'host:path/to/repo',
+      'github.com/org/repo',
+      'https://user:token@Git.Example.COM/a/b.git/',
+    ]) {
+      const once = normalizeProjectKey(remote);
+      expect(once, remote).not.toBeNull();
+      expect(normalizeProjectKey(once ?? ''), remote).toBe(once);
+    }
+  });
+});
