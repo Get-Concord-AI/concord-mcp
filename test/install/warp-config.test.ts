@@ -185,6 +185,22 @@ describe('Warp MCP ownership', () => {
     expect(readFileSync(brokenPath, 'utf8')).toBe('{ this is not json\n');
   });
 
+  it('registers the macOS CLI file even when the app file is malformed', () => {
+    const { env } = home('concord-warp-broken-app-');
+    const appPath = warpAppGlobalMcpPath(env);
+    mkdirSync(join(env.HOME, '.warp'), { recursive: true });
+    writeFileSync(appPath, '{ this is not json\n');
+    const cli = warpCliMcpPath(env, 'darwin');
+    if (cli === undefined) throw new Error('macOS CLI MCP path is documented');
+
+    expect(() => {
+      installWarpUserConfigs(env, 'darwin', 'warp');
+    }).toThrow(McpConfigParseError);
+    expect(readFileSync(appPath, 'utf8')).toBe('{ this is not json\n');
+    const parsed = ownedSchema.parse(JSON.parse(readFileSync(cli, 'utf8')));
+    expect(parsed.mcpServers.concord.env).toEqual({ CONCORD_AGENT_KIND: 'warp' });
+  });
+
   it('removes only an owned server and keeps the rest of the file', () => {
     const { env } = home('concord-warp-remove-');
     const app = warpAppGlobalMcpPath(env);

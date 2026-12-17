@@ -177,7 +177,16 @@ export function installWarpUserConfigs(
   executable?: string,
 ): void {
   if (!warpDetected(env, executable, platform)) return;
-  for (const path of warpUserMcpPaths(env, platform)) writeWarpMcpFile(path);
+  const failures: Error[] = [];
+  for (const path of warpUserMcpPaths(env, platform)) {
+    try {
+      writeWarpMcpFile(path);
+    } catch (error) {
+      failures.push(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  const failure = failures[0];
+  if (failure !== undefined) throw failure;
 }
 
 export function uninstallWarpUserConfigs(
