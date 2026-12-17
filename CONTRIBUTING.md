@@ -17,6 +17,9 @@ Requires Node.js >= 22.12 and pnpm 10. `better-sqlite3` loads its bundled
 prebuilds on install; its node-gyp build is skipped (listed in
 `pnpm.ignoredBuiltDependencies`).
 
+If setup or a hook misbehaves on a real client, [`docs/troubleshooting.md`](./docs/troubleshooting.md)
+covers the config, hook, delivery and update paths.
+
 ## Before you write code
 
 - [ ] Search the codebase for an existing type, Zod schema, repository, or helper
