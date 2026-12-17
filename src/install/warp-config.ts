@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
+import { z } from 'zod';
+
 import { userHome } from '../config/paths.js';
 import { upsertBlock } from './block.js';
 import { CONCORD_INSTRUCTIONS } from './instructions.js';
@@ -91,24 +93,25 @@ export function warpDetected(
   return cli !== undefined && existsSync(dirname(cli));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
+const pinnedWarpConfigSchema = z.object({
+  mcpServers: z.object({
+    [CONCORD_SERVER_KEY]: z.object({
+      env: z.object({
+        CONCORD_REPO_ROOT: z.string().optional(),
+      }),
+    }),
+  }),
+});
 
 /** A CONCORD_REPO_ROOT the user pinned in a user-level Warp file. */
 function pinnedRepoRoot(existing: string | undefined): string | undefined {
   if (existing === undefined || existing.trim() === '') return undefined;
   try {
-    const parsed: unknown = JSON.parse(existing);
-    if (!isRecord(parsed)) return undefined;
-    const servers = parsed['mcpServers'];
-    if (!isRecord(servers)) return undefined;
-    const entry = servers[CONCORD_SERVER_KEY];
-    if (!isRecord(entry)) return undefined;
-    const env = entry['env'];
-    if (!isRecord(env)) return undefined;
-    const root = env['CONCORD_REPO_ROOT'];
-    return typeof root === 'string' && root.trim() !== '' ? root : undefined;
+    const raw: unknown = JSON.parse(existing);
+    const parsed = pinnedWarpConfigSchema.safeParse(raw);
+    if (!parsed.success) return undefined;
+    const root = parsed.data.mcpServers[CONCORD_SERVER_KEY].env.CONCORD_REPO_ROOT;
+    return root !== undefined && root.trim() !== '' ? root : undefined;
   } catch {
     return undefined;
   }
