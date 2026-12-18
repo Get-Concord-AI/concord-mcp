@@ -55,6 +55,8 @@ export const SESSION_SOURCES: readonly SessionSource[] = [
   // Junie is deliberately absent: its hooks docs pass session_id on stdin to
   // hook commands, and no JUNIE_SESSION_ID env var exists — Junie sessions
   // resolve through hookPayload.
+  // Warp is deliberately absent: the CLI `/status` panel shows a conversation
+  // id, and the public docs name no environment variable or hook payload.
 ];
 
 /** How an identity was established, for diagnostics and error messages. */
@@ -328,6 +330,12 @@ export function resolveActorId(
     throw new Error(
       'Amp does not tell Concord which thread you are. Pass the same agent_id, such as ' +
         '"amp:<short name>", on every Concord workflow call in this thread, and kind: "amp" to start_work.',
+    );
+  }
+  if (kind === 'warp') {
+    throw new Error(
+      'Warp does not tell Concord which conversation you are. Pass the same agent_id, such as ' +
+        '"warp:<short name>", on every Concord workflow call in this conversation, and kind: "warp" to start_work.',
     );
   }
   throw new Error(UNRESOLVED_IDENTITY_MESSAGE);

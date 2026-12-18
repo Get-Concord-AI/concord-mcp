@@ -26,6 +26,7 @@ export const harnessNames = [
   'vibe',
   'amp',
   'junie',
+  'warp',
 ] as const;
 export type HarnessName = (typeof harnessNames)[number];
 
@@ -99,6 +100,13 @@ const idleInject: EndpointCapability = {
   transport: 'pull',
   reach: ['busy', 'idle'],
   operations: ['pull', 'inject', 'steer'],
+};
+
+/** MCP registration without a verified hook. Reach stays empty so doctor does not claim busy or idle. */
+const registeredPull: EndpointCapability = {
+  transport: 'pull',
+  reach: [],
+  operations: ['pull'],
 };
 
 export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
@@ -480,6 +488,28 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     installedDetail:
       'Concord MCP server and lifecycle hooks are registered with Junie. Idle wake-up is not verified, so messages reach it only when a turn runs.',
     unsupportedDetail: 'Junie does not meet the verified MCP baseline (26.11.0).',
+  },
+  warp: {
+    name: 'warp',
+    executable: 'warp',
+    // A Linux sandbox live check ran against Warp Agent CLI 0.2026.12.09.08.19.
+    // One release is not a baseline, so there is still no version floor.
+    minimumVersion: [0, 0, 0],
+    defaultCapability: registeredPull,
+    monitorCapability: registeredPull,
+    monitor: {
+      kind: 'harness-monitor',
+      lifecycle: 'one-shot',
+      completion: 'native',
+      background: false,
+      verified: false,
+    },
+    midTurnDelivery: false,
+    installedCapabilities: ['pull'],
+    installedDetail:
+      'Concord is registered in Warp MCP config. Project-scoped servers do not auto-start, and peer delivery is unverified.',
+    unsupportedDetail:
+      'Warp has no verified version baseline, so Concord does not version-gate it.',
   },
 };
 

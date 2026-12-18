@@ -9,6 +9,7 @@ import { BLOCK_END, BLOCK_START, upsertBlock } from '../../src/install/block.js'
 import { installConcord } from '../../src/install/index.js';
 import {
   CONCORD_GLOBAL_INSTRUCTIONS,
+  CONCORD_INSTRUCTIONS,
   CONCORD_INSTRUCTION_VERSION,
   CONCORD_SERVER_INSTRUCTIONS,
 } from '../../src/install/instructions.js';
@@ -97,6 +98,19 @@ describe('installConcord', () => {
     ];
     for (const text of texts) {
       expect(text).not.toContain('unless independently authorized');
+    }
+  });
+
+  it('keeps Warp-specific identity guidance out of shared instructions', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-install-'));
+    const texts = [
+      ...installConcord(root).map((relPath) => readFileSync(join(root, relPath), 'utf8')),
+      CONCORD_INSTRUCTIONS,
+      CONCORD_GLOBAL_INSTRUCTIONS,
+      CONCORD_SERVER_INSTRUCTIONS,
+    ];
+    for (const text of texts) {
+      expect(text).not.toMatch(/\bWarp\b/u);
     }
   });
 
