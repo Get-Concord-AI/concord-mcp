@@ -238,8 +238,13 @@ export function handleUpdateWork(
       `supersedes and supersede_reason work only with operation record, not ${operation}.`,
     );
   }
-  if (operation === 'record' && input.expects_reply !== undefined) {
-    throw new Error('expects_reply applies only to prompt and reply.');
+  const messageOnly = (
+    ['expects_reply', 'to_agent_id', 'reply_to_message_id', 'delivery_mode'] as const
+  ).find((field) => input[field] !== undefined);
+  if (operation === 'record' && messageOnly !== undefined) {
+    throw new Error(
+      `${messageOnly} applies only to prompt and reply. Set operation to prompt or reply to send a message.`,
+    );
   }
   if (operation !== 'record') {
     return handleSendAgentMessageWithDelivery(
