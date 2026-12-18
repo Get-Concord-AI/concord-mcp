@@ -5,10 +5,11 @@ import { z } from 'zod';
 
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories } from '../../src/db/index.js';
-import { startWorkInputShape } from '../../src/domain/schemas.js';
+import { startWorkInputShape, transferWorkInputShape } from '../../src/domain/schemas.js';
 import { createServer } from '../../src/server.js';
 
 const startWorkInputSchema = z.object(startWorkInputShape);
+const transferWorkInputSchema = z.object(transferWorkInputShape);
 
 describe('start_work input schema', () => {
   it('rejects serialized tool parameters embedded in claim metadata', () => {
@@ -88,6 +89,73 @@ describe('start_work input schema', () => {
 
       expect(retry.isError).not.toBe(true);
       expect(repos.tasks.get('DEV-810')?.expectedFiles).toEqual(['src/edge.ts']);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});
+
+describe('transfer_work input schema', () => {
+  const ONE_YEAR_SECONDS = 31_536_000;
+  const transfer = {
+    task_id: 'T-1',
+    action: 'assign',
+    to_agent_id: 'codex:b',
+    expected_version: 1,
+  };
+
+  it.each(['lease_seconds', 'expires_seconds'])('accepts %s up to one year', (field) => {
+    expect(
+      transferWorkInputSchema.safeParse({ ...transfer, [field]: ONE_YEAR_SECONDS }).success,
+    ).toBe(true);
+  });
+
+  it.each(
+    ['lease_seconds', 'expires_seconds'].flatMap((field) =>
+      [ONE_YEAR_SECONDS + 1, 9_000_000_000_000].map((seconds) => ({ field, seconds })),
+    ),
+  )('rejects $field of $seconds, naming the field', ({ field, seconds }) => {
+    const result = transferWorkInputSchema.safeParse({ ...transfer, [field]: seconds });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual([field]);
+  });
+
+  it('rejects a lease too long to date before touching the task', async () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    const server = createServer(repos, {});
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'schema-test', version: '0.0.0' });
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+
+    try {
+      for (const [taskId, agentId] of [
+        ['T-1', 'claude-code:a'],
+        ['T-2', 'codex:b'],
+      ] as const) {
+        await client.callTool({
+          name: 'start_work',
+          arguments: { task_id: taskId, title: taskId, kind: 'claude-code', agent_id: agentId },
+        });
+      }
+
+      const result = await client.callTool({
+        name: 'transfer_work',
+        arguments: {
+          task_id: 'T-1',
+          action: 'assign',
+          agent_id: 'claude-code:a',
+          to_agent_id: 'codex:b',
+          expected_version: 1,
+          lease_seconds: 9_000_000_000_000,
+        },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain('lease_seconds');
+      expect(JSON.stringify(result)).not.toContain('Invalid time value');
+      expect(repos.tasks.get('T-1')).toMatchObject({ status: 'active', version: 1 });
     } finally {
       await client.close();
       await server.close();

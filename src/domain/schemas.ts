@@ -236,6 +236,14 @@ const transferWorkActionValues = [
   'reopen',
 ] as const;
 
+/**
+ * Longest lease or handoff expiry, in seconds: one year. The deadline is stored as
+ * an ISO date, and a larger value can fall outside the dates JavaScript represents.
+ */
+const MAX_DURATION_SECONDS = 31_536_000;
+
+const durationSecondsField = z.number().int().positive().max(MAX_DURATION_SECONDS);
+
 export const transferWorkInputShape = {
   task_id: taskIdField,
   action: z
@@ -250,8 +258,8 @@ export const transferWorkInputShape = {
     .positive()
     .optional()
     .describe('Pending handoff to resolve; inferred from the task when omitted'),
-  lease_seconds: z.number().int().positive().optional(),
-  expires_seconds: z.number().int().positive().optional(),
+  lease_seconds: durationSecondsField.optional(),
+  expires_seconds: durationSecondsField.optional(),
   force: z.boolean().optional(),
   reason: z.string().min(1).optional(),
   what_changed: evidenceInputShape.what_changed.optional().describe('Required for offer'),
