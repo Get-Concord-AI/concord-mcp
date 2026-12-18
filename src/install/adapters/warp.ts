@@ -12,7 +12,8 @@ import {
 } from '../warp-config.js';
 import type { AdapterReport } from './index.js';
 
-const UNVERIFIED = 'Live workflow calls, session identity, and idle delivery are unverified.';
+const UNVERIFIED =
+  'Live workflow calls are verified in a Linux sandbox. Session identity and idle delivery are unverified.';
 
 function cliLimitation(platform: NodeJS.Platform): string {
   return platform === 'darwin'

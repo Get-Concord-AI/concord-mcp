@@ -1,12 +1,30 @@
 # Warp
 
 Concord can register its MCP server for the Warp app and, on macOS, for the
-Warp Agent CLI. This page separates what Warp's docs state from what this
-repository has not run against a live Warp session.
+Warp Agent CLI.
 
-Warp was not installed on the machine that added this adapter. Nothing here
-is a live check of `start_work`, `inspect_work`, `update_work`,
-`transfer_work`, or `finish_work`.
+## Live check
+
+On 2026-12-18, Warp Agent CLI `v0.2026.12.09.08.19` ran all five workflow tools
+in a Linux sandbox. The `concord setup` command wrote a `concord` entry without
+`args` to both `.warp/.mcp.json` and `~/.warp/.mcp.json`. Warp's `/mcp` view
+showed five tools after a manual start.
+
+The MCP trace recorded a successful `tools/list` response on 2026-12-17.
+The next day the agent reported `MCP listing failed` and called each tool by name.
+Warp required manual approval for every call.
+
+1. `start_work` created an active task at version 1.
+2. `inspect_work` showed no updates.
+3. `update_work` recorded progress #1.
+4. `transfer_work` rejected a reassignment without a `reason`. The retry
+   supplied one and moved the task to `assigned` at version 2.
+5. `finish_work` completed the task at version 3. Concord's SQLite database
+   confirmed the final state and both ownership events (`reassign` and `close`).
+
+The run left peer delivery (prompt and reply), idle wake-up, steering and
+global server auto-start unverified. It did not cover the Warp GUI or the
+macOS CLI file `~/.warp_cli/.mcp.json`.
 
 ## What Warp's documentation states
 

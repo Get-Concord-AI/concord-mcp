@@ -492,7 +492,8 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
   warp: {
     name: 'warp',
     executable: 'warp',
-    // No live Warp session has been run in this repo, so there is no version floor.
+    // A Linux sandbox live check ran against Warp Agent CLI 0.2026.12.09.08.19.
+    // One release is not a baseline, so there is still no version floor.
     minimumVersion: [0, 0, 0],
     defaultCapability: registeredPull,
     monitorCapability: registeredPull,
@@ -506,7 +507,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     midTurnDelivery: false,
     installedCapabilities: ['pull'],
     installedDetail:
-      'Concord is registered in Warp MCP config. Project-scoped servers do not auto-start, and live delivery is unverified.',
+      'Concord is registered in Warp MCP config. Project-scoped servers do not auto-start, and peer delivery is unverified.',
     unsupportedDetail:
       'Warp has no verified version baseline, so Concord does not version-gate it.',
   },

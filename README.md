@@ -159,7 +159,8 @@ For [Junie](./docs/junie.md), it writes `~/.junie/mcp/mcp.json` and
 lifecycle hooks in `~/.junie/config.json` when detected.
 For [Warp](./docs/warp.md), it writes `~/.warp/.mcp.json` when Warp is
 detected, `.warp/.mcp.json` with the other project MCP files, and the macOS
-CLI file `~/.warp_cli/.mcp.json`. Live Warp delivery is unverified.
+CLI file `~/.warp_cli/.mcp.json`. The five workflow tools ran live in a Linux
+sandbox. Peer delivery remains unverified.
 For
 [Antigravity](./docs/antigravity.md), it writes `.agents/mcp_config.json`,
 `.agents/hooks.json`, and `.agents/rules/concord.md`. For
