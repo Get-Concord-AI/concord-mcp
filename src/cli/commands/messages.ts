@@ -33,7 +33,15 @@ export async function listMessages(
     if (repos.agentMessages.get(options.thread) === undefined) {
       throw new Error(`Message ${options.thread} does not exist.`);
     }
-    return repos.agentMessages.listThread(options.thread);
+    // listThread walks replies by depth, so its tail is not necessarily the
+    // newest messages in a branched thread. Order chronologically (with the
+    // same message-id tie-break as the other listings) before limiting.
+    return repos.agentMessages
+      .listThread(options.thread)
+      .sort(
+        (a, b) => a.createdAt.localeCompare(b.createdAt) || a.messageId.localeCompare(b.messageId),
+      )
+      .slice(-limit);
   }
   if (options.agent !== undefined)
     return repos.agentMessages.listByAgent(options.agent).slice(-limit);
