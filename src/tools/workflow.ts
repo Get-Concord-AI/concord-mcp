@@ -289,6 +289,17 @@ function pendingHandoffId(
 
 export type TransferWorkResult = TaskLifecycleResult | HandoffLifecycleResult;
 
+/** An accept that found the offer expired gave the caller nothing, so it must not read as accepted. */
+function acceptedOrThrow(before: TaskRecord, result: TransferWorkResult): TransferWorkResult {
+  const transition = result.ownershipEvent.transition;
+  if (transition !== 'expire_assignment' && transition !== 'expire_handoff') return result;
+  const offer = transition === 'expire_handoff' ? 'handoff' : 'assignment';
+  throw new Error(
+    `The ${offer} of ${before.taskId} expired at ${before.leaseExpiresAt ?? 'an unknown time'}; ` +
+      `nothing was accepted. It is ${result.task.status}, owned by ${result.task.agentId ?? 'nobody'}.`,
+  );
+}
+
 export function handleTransferWork(
   repos: Repositories,
   input: WithActor<TransferWorkInput>,
@@ -310,11 +321,14 @@ export function handleTransferWork(
     case 'accept': {
       const task = taskOrThrow(repos, input.task_id);
       if (task.status === 'assigned') {
-        return handleAcceptTask(repos, common);
+        return acceptedOrThrow(task, handleAcceptTask(repos, common));
       }
       if (task.status === 'handoff_offered') {
         const handoffId = pendingHandoffId(repos, input.task_id, input.handoff_id, input.action);
-        return handleAcceptHandoff(repos, { ...common, handoff_id: handoffId });
+        return acceptedOrThrow(
+          task,
+          handleAcceptHandoff(repos, { ...common, handoff_id: handoffId }),
+        );
       }
       throw new Error(`Task ${task.taskId} has no assignment or handoff to accept.`);
     }
