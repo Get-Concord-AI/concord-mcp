@@ -457,6 +457,23 @@ describe('Concord registered through a package runner', () => {
     );
     expect(out).toBe('[mcp_servers.concord]\ncommand = "concord-mcp"\n');
   });
+
+  it('moves a pinned npx registration whose args are written on several lines', () => {
+    const out = upsertCodexMcpServer(
+      [
+        '[mcp_servers.concord]',
+        'command = "npx"',
+        'args = [',
+        '  "-y",',
+        '  "@concord-ai/concord-mcp@0.1.0",',
+        ']',
+        'startup_timeout_sec = 60',
+        '',
+      ].join('\n'),
+    );
+    expect(out).toBe('[mcp_servers.concord]\ncommand = "concord-mcp"\nstartup_timeout_sec = 60\n');
+    expect(() => parse(out)).not.toThrow();
+  });
 });
 
 describe("removeCodexMcpServer with the user's own server", () => {
@@ -473,5 +490,48 @@ describe("removeCodexMcpServer with the user's own server", () => {
     const source =
       '[mcp_servers.concord]\ncommand = "npx"\nargs = ["-y", "@concord-ai/concord-mcp"]\n\n[tui]\nx = 1\n';
     expect(removeCodexMcpServer(source)).toBe('[tui]\nx = 1\n');
+  });
+
+  it('still removes a multiline npx registration Concord manages', () => {
+    const source = [
+      '[mcp_servers.concord]',
+      'command = "npx"',
+      'args = [',
+      '  "-y",',
+      '  "@concord-ai/concord-mcp",',
+      ']',
+      '',
+      '[tui]',
+      'x = 1',
+      '',
+    ].join('\n');
+    expect(removeCodexMcpServer(source)).toBe('[tui]\nx = 1\n');
+  });
+
+  it('still removes Concord when its empty args array is written on several lines', () => {
+    const source = [
+      '[mcp_servers.concord]',
+      'command = "concord-mcp"',
+      'args = [',
+      ']',
+      '',
+      '[tui]',
+      'x = 1',
+      '',
+    ].join('\n');
+    expect(removeCodexMcpServer(source)).toBe('[tui]\nx = 1\n');
+  });
+
+  it('leaves a server whose own args are written on several lines', () => {
+    const source = [
+      '[mcp_servers.concord]',
+      'command = "node"',
+      'args = [',
+      '  "/opt/my-concord/server.js",',
+      ']',
+      '',
+    ].join('\n');
+    expect(removeCodexMcpServer(source)).toBe(source);
+    expect(upsertCodexMcpServer(source)).toBe(source);
   });
 });

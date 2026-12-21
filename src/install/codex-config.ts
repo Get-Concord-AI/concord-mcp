@@ -121,7 +121,11 @@ function tomlStringValue(value: string): string | undefined {
   return /^'([^']*)'\s*(?:#.*)?$/u.exec(value)?.[1];
 }
 
-/** A one-line TOML array of strings, or undefined for anything else. */
+/**
+ * A TOML array of strings, or undefined for anything else.
+ * `value` may be one line (`["-y", "pkg"]`) or the same array joined from the
+ * lines under an opening `[`.
+ */
 function tomlStringArray(value: string): string[] | undefined {
   const body = /^\[(.*)\]\s*(?:#.*)?$/u.exec(value)?.[1];
   if (body === undefined) return undefined;
@@ -152,16 +156,46 @@ function tableAssignments(
 }
 
 /**
+ * The string array at assignment `at`, including every following line that is
+ * still inside the `[`. TOML allows that array on several lines; the one-line
+ * reader would otherwise see only `[` and treat Concord's own table as
+ * someone else's. `span` is how many source lines the array occupies.
+ */
+function readStringArray(
+  lines: readonly TomlLine[],
+  header: number,
+  assignments: readonly (TomlAssignment | undefined)[],
+  at: number,
+): { args: string[] | undefined; span: number } {
+  const opening = assignments[at]?.value ?? '';
+  const oneLine = tomlStringArray(opening);
+  if (oneLine !== undefined || !opening.startsWith('[')) return { args: oneLine, span: 1 };
+
+  const parts = [opening];
+  let span = 1;
+  for (
+    let index = header + 1 + at + 1;
+    index < lines.length && lines[index]?.inValue === true;
+    index += 1
+  ) {
+    parts.push(lines[index]?.text.trim() ?? '');
+    span += 1;
+  }
+  return { args: tomlStringArray(parts.join(' ')), span };
+}
+
+/**
  * Whether the server table is one Concord manages: no `url`, and either no `args` or the
  * shape Concord writes or once wrote through a package runner (`isConcordWrittenEntry`).
  * Anything else runs the user's own server, so setup and uninstall leave it as it is.
  */
-function isConcordServerTable(assignments: readonly (TomlAssignment | undefined)[]): boolean {
+function isConcordServerTable(lines: readonly TomlLine[], header: number): boolean {
+  const { assignments } = tableAssignments(lines, header);
   if (assignments.some((entry) => entry?.path === 'url')) return false;
-  const argsValue = assignments.find((entry) => entry?.path === 'args')?.value;
+  const argsAt = assignments.findIndex((entry) => entry?.path === 'args');
   // A command alone is pointed at Concord's, as it always was.
-  if (argsValue === undefined) return true;
-  const args = tomlStringArray(argsValue);
+  if (argsAt === -1) return true;
+  const { args } = readStringArray(lines, header, assignments, argsAt);
   if (args === undefined) return false;
   const commandValue = assignments.find((entry) => entry?.path === 'command')?.value;
   const command = commandValue === undefined ? undefined : tomlStringValue(commandValue);
@@ -181,7 +215,7 @@ interface LineEdit {
 function setCommand(lines: readonly TomlLine[], header: number, command: string): string {
   const texts = lines.map((line) => line.text);
   const { end, assignments } = tableAssignments(lines, header);
-  if (!isConcordServerTable(assignments)) return texts.join('\n');
+  if (!isConcordServerTable(lines, header)) return texts.join('\n');
 
   const edits: LineEdit[] = [];
   const at = assignments.findIndex((entry) => entry?.path === 'command');
@@ -194,9 +228,11 @@ function setCommand(lines: readonly TomlLine[], header: number, command: string)
     edits.push({ start: first, count: next - first, text: [command] });
   }
   const argsAt = assignments.findIndex((entry) => entry?.path === 'args');
-  const args = argsAt === -1 ? undefined : tomlStringArray(assignments[argsAt]?.value ?? '');
-  if (args !== undefined && args.length > 0) {
-    edits.push({ start: header + 1 + argsAt, count: 1, text: [] });
+  if (argsAt !== -1) {
+    const { args, span } = readStringArray(lines, header, assignments, argsAt);
+    if (args !== undefined && args.length > 0) {
+      edits.push({ start: header + 1 + argsAt, count: span, text: [] });
+    }
   }
   // From the bottom up, and a removal before an insertion at the same line.
   edits.sort((a, b) => b.start - a.start || b.count - a.count);
@@ -584,7 +620,7 @@ function removeServerTables(source: string): string {
   const lines = [...tomlLines(source)];
   // The user's own server under Concord's name stays, as setup leaves it.
   const server = lines.findIndex(isServerHeader);
-  if (server !== -1 && !isConcordServerTable(tableAssignments(lines, server).assignments)) {
+  if (server !== -1 && !isConcordServerTable(lines, server)) {
     return source;
   }
   const removed = new Set<number>();
