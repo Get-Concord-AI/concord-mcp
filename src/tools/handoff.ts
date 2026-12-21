@@ -1,6 +1,7 @@
 import type { HandoffRecord, Repositories, TaskRecord } from '../db/index.js';
 import type { HandoffInput } from '../domain/operations.js';
 import { handleReviewReady } from './review-ready.js';
+import { requireNotTerminal } from './task-lifecycle.js';
 
 export interface HandoffResult {
   handoff: HandoffRecord;
@@ -42,6 +43,12 @@ export function handleHandoff(repos: Repositories, input: HandoffInput): Handoff
       `Agent ${input.agent_id ?? '(missing)'} cannot record handoff evidence for ${input.task_id}; current owner is ${existing.agentId}.`,
     );
   }
+  if (input.expected_version !== undefined && input.expected_version !== existing.version) {
+    throw new Error(
+      `Task ${input.task_id} version conflict: expected ${String(input.expected_version)}, current ${String(existing.version)}.`,
+    );
+  }
+  requireNotTerminal(existing, "reopen it with transfer_work (action: 'reopen') first.");
   if (
     input.ready_for_review === true &&
     existing.agentId !== null &&
@@ -49,11 +56,6 @@ export function handleHandoff(repos: Repositories, input: HandoffInput): Handoff
   ) {
     throw new Error(
       `expected_version is required to mark owned task ${input.task_id} review-ready.`,
-    );
-  }
-  if (input.expected_version !== undefined && input.expected_version !== existing.version) {
-    throw new Error(
-      `Task ${input.task_id} version conflict: expected ${String(input.expected_version)}, current ${String(existing.version)}.`,
     );
   }
   if (input.reported_outcome !== undefined) {
@@ -108,6 +110,8 @@ export function handleHandoff(repos: Repositories, input: HandoffInput): Handoff
         open_questions: input.open_questions,
         provenance: input.provenance,
         expected_version: input.expected_version,
+        agent_id: input.agent_id,
+        reason: input.reason,
       });
     }
     const task = reviewReady ? repos.tasks.get(input.task_id) : activityTask;

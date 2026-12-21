@@ -543,6 +543,36 @@ describe('versioned task lifecycle', () => {
     ).toThrow(/Pending handoff/u);
   });
 
+  it.each(['closed', 'complete'] as const)(
+    'rejects closing an already %s task and points to reopen',
+    (terminalStatus) => {
+      const closed = handleCloseTask(repos, {
+        task_id: 'TASK-1',
+        agent_id: 'codex:owner',
+        expected_version: 1,
+        reason: 'finished',
+        outcome: terminalStatus,
+      });
+      const eventsBefore = repos.ownershipEvents.listByTask('TASK-1').length;
+
+      expect(() =>
+        handleCloseTask(repos, {
+          task_id: 'TASK-1',
+          agent_id: 'codex:owner',
+          expected_version: closed.task.version,
+          reason: 'close again',
+          outcome: terminalStatus === 'closed' ? 'complete' : 'closed',
+        }),
+      ).toThrow(/transfer_work \(action: 'reopen'\)/u);
+
+      expect(repos.tasks.get('TASK-1')).toMatchObject({
+        status: terminalStatus,
+        version: closed.task.version,
+      });
+      expect(repos.ownershipEvents.listByTask('TASK-1')).toHaveLength(eventsBefore);
+    },
+  );
+
   it('holds the SQLite write lock across liveness check and ownership change across two connections', () => {
     const dir = mkdtempSync(join(tmpdir(), 'concord-lifecycle-lock-'));
     const dbPath = join(dir, 'concord.db');

@@ -1,5 +1,6 @@
 import type { ProvenanceEntry, Repositories, ReviewRecord } from '../db/index.js';
 import type { ReviewReadyInput } from '../domain/operations.js';
+import { expirePendingHandoff, requireNotTerminal } from './task-lifecycle.js';
 
 export interface ReviewReadyResult {
   review: ReviewRecord;
@@ -25,6 +26,7 @@ export function handleReviewReady(repos: Repositories, input: ReviewReadyInput):
       `Task ${input.task_id} version conflict: expected ${String(input.expected_version)}, current ${String(existing.version)}.`,
     );
   }
+  requireNotTerminal(existing, "reopen it with transfer_work (action: 'reopen') first.");
   const transact = repos.db.transaction(() => {
     const review = repos.reviews.create({
       taskId: input.task_id,
@@ -36,12 +38,14 @@ export function handleReviewReady(repos: Repositories, input: ReviewReadyInput):
       openQuestions: input.open_questions ?? [],
       provenance: toProvenance(input.provenance),
     });
+    const clearsAssignment = existing.assignedAgentId !== null || existing.leaseExpiresAt !== null;
+    const hasPendingHandoff = repos.handoffs.pendingForTask(input.task_id) !== undefined;
     const updated =
-      input.expected_version === undefined
+      input.expected_version === undefined && !hasPendingHandoff && !clearsAssignment
         ? repos.tasks.updateStatus(input.task_id, 'review_ready')
         : repos.tasks.transition({
             taskId: input.task_id,
-            expectedVersion: input.expected_version,
+            expectedVersion: input.expected_version ?? existing.version,
             status: 'review_ready',
             agentId: existing.agentId,
             assignedAgentId: null,
@@ -49,6 +53,27 @@ export function handleReviewReady(repos: Repositories, input: ReviewReadyInput):
           });
     if (updated === undefined) {
       throw new Error(`Task ${input.task_id} changed while review evidence was recorded.`);
+    }
+    const expiredHandoff = expirePendingHandoff(
+      repos,
+      input.task_id,
+      input.reason ?? 'superseded by review_ready',
+    );
+    const actorAgentId = input.agent_id ?? existing.agentId;
+    if ((expiredHandoff !== undefined || clearsAssignment) && actorAgentId !== null) {
+      repos.ownershipEvents.record({
+        taskId: input.task_id,
+        transition: 'review_ready',
+        actorAgentId,
+        fromAgentId: existing.agentId,
+        toAgentId: updated.agentId,
+        fromStatus: existing.status,
+        toStatus: updated.status,
+        fromVersion: existing.version,
+        toVersion: updated.version,
+        reason:
+          input.reason ?? (expiredHandoff !== undefined ? 'superseded by review_ready' : null),
+      });
     }
     repos.events.record({
       taskId: input.task_id,
