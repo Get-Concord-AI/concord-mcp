@@ -16,6 +16,7 @@ describe('transfer_work accept after the offer expired', () => {
   let repos: Repositories;
   let client: Client;
   let server: ReturnType<typeof createServer>;
+  let writes: number;
 
   beforeEach(async () => {
     repos = createRepositories(openDatabase(':memory:'));
@@ -23,7 +24,12 @@ describe('transfer_work accept after the offer expired', () => {
       handleRegisterAgent(repos, { agent_id: agentId, kind: 'codex' });
     }
     handleClaimWork(repos, { task_id: 'TASK-1', title: 'Transfer work', agent_id: 'codex:from' });
-    server = createServer(repos);
+    writes = 0;
+    server = createServer(repos, {
+      onToolWrite: () => {
+        writes += 1;
+      },
+    });
     client = new Client({ name: 'transfer-accept-expired-test', version: '1.0.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
@@ -63,6 +69,7 @@ describe('transfer_work accept after the offer expired', () => {
       'The handoff of TASK-1 expired at 2026-01-01T00:00:10.000Z; nothing was accepted.',
     );
     expect(repos.tasks.get('TASK-1')).toMatchObject({ status: 'active', agentId: 'codex:from' });
+    expect(writes).toBe(1);
   });
 
   it('reports an expired assignment as an error and leaves the work with its owner', async () => {
@@ -86,6 +93,7 @@ describe('transfer_work accept after the offer expired', () => {
       'The assignment of TASK-1 expired at 2026-01-01T00:00:10.000Z; nothing was accepted.',
     );
     expect(repos.tasks.get('TASK-1')).toMatchObject({ status: 'active', agentId: 'codex:from' });
+    expect(writes).toBe(1);
   });
 
   it('still accepts a handoff before it expires', async () => {

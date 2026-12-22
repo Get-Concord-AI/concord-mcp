@@ -32,6 +32,7 @@ import {
   updateWorkInputShape,
   type UpdateWorkInput,
 } from '../domain/schemas.js';
+import { acceptedOrThrow, ExpiredOfferError } from './expired-accept.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
   expireHandoffIfDue,
@@ -288,17 +289,6 @@ function pendingHandoffId(
 }
 
 export type TransferWorkResult = TaskLifecycleResult | HandoffLifecycleResult;
-
-/** An accept that found the offer expired gave the caller nothing, so it must not read as accepted. */
-function acceptedOrThrow(before: TaskRecord, result: TransferWorkResult): TransferWorkResult {
-  const transition = result.ownershipEvent.transition;
-  if (transition !== 'expire_assignment' && transition !== 'expire_handoff') return result;
-  const offer = transition === 'expire_handoff' ? 'handoff' : 'assignment';
-  throw new Error(
-    `The ${offer} of ${before.taskId} expired at ${before.leaseExpiresAt ?? 'an unknown time'}; ` +
-      `nothing was accepted. It is ${result.task.status}, owned by ${result.task.agentId ?? 'nobody'}.`,
-  );
-}
 
 export function handleTransferWork(
   repos: Repositories,
@@ -900,7 +890,14 @@ export function registerWorkflowTools(
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
-        const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        let result: TransferWorkResult;
+        try {
+          result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        } catch (error) {
+          // The expiry was committed before the accept failed, so files and subscribers still change.
+          if (error instanceof ExpiredOfferError) onWrite?.(workspace);
+          throw error;
+        }
         recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
         onWrite?.(workspace);
         return withSessionAdvisories(
