@@ -42,34 +42,117 @@ export function plainText(value: string): string {
   return escapeBlockStart(inlineText(value));
 }
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/u;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const HEADING_LINE = /^( {0,3})(#{1,6})(?=\s|$)/u;
 const UNDERLINE_LINE = /^( {0,3})([=-])(?=\2*\s*$)/u;
 
+interface BacktickRun {
+  readonly start: number;
+  readonly end: number;
+}
+
+function oddLeadingBackslashes(line: string, index: number): boolean {
+  let count = 0;
+  for (let cursor = index - 1; cursor >= 0 && line[cursor] === '\\'; cursor -= 1) {
+    count += 1;
+  }
+  return count % 2 === 1;
+}
+
+/**
+ * Escape HTML tags on a non-fenced line outside matched inline code spans.
+ * Indexed by backtick-run length so adversarial inputs stay linear in length,
+ * honoring CommonMark's rule that an escaped leading backtick cannot open a
+ * code span while backslashes inside a code span are literal.
+ */
+function escapeTagsOutsideCode(line: string): string {
+  if (!line.includes('<')) return line;
+  if (!line.includes('`')) return escapeTags(line);
+
+  const runs: BacktickRun[] = [];
+  const closersByLength = new Map<number, number[]>();
+  let index = 0;
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      index += 1;
+      continue;
+    }
+    const start = index;
+    while (index < line.length && line[index] === '`') index += 1;
+    const runIndex = runs.length;
+    runs.push({ start, end: index });
+    const length = index - start;
+    const list = closersByLength.get(length);
+    if (list === undefined) closersByLength.set(length, [runIndex]);
+    else list.push(runIndex);
+  }
+
+  const nextCloser = new Map<number, number>();
+  let output = '';
+  let cursor = 0;
+
+  for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
+    const run = runs[runIndex];
+    if (run === undefined || run.start < cursor) continue;
+    const escapedFirst = oddLeadingBackslashes(line, run.start);
+    const openStart = escapedFirst ? run.start + 1 : run.start;
+    const openLength = run.end - openStart;
+    if (openLength === 0) continue;
+
+    const candidates = closersByLength.get(openLength);
+    if (candidates === undefined) continue;
+    let position = nextCloser.get(openLength) ?? 0;
+    while (position < candidates.length) {
+      const candidateIndex = candidates[position];
+      if (candidateIndex !== undefined && candidateIndex > runIndex) break;
+      position += 1;
+    }
+    nextCloser.set(openLength, position);
+    const closerRunIndex = candidates[position];
+    if (closerRunIndex === undefined) continue;
+    const closer = runs[closerRunIndex];
+    if (closer === undefined) continue;
+
+    output += escapeTags(line.slice(cursor, openStart));
+    output += line.slice(openStart, closer.end);
+    cursor = closer.end;
+    runIndex = closerRunIndex;
+  }
+
+  output += escapeTags(line.slice(cursor));
+  return output;
+}
+
 /**
  * Multi-line agent text that keeps its lines, lists and code, but cannot open a
- * section of the artifact: a heading or a heading underline is escaped, and a code
- * fence the text leaves open is closed, so the sections after it still render.
- * Lines inside a fence are code and are kept exactly.
+ * section of the artifact or hide later sections: headings, heading underlines,
+ * and raw HTML tags/comments outside code are escaped, and a code fence the
+ * text leaves open is closed. Lines inside a fence are code and are kept
+ * verbatim.
  */
 export function blockText(value: string): string {
   let fence: { char: string; length: number } | undefined;
-  const lines = value.split(/\r?\n/u).map((line) => {
-    const marker = FENCE_OPEN.exec(line)?.[1];
+  const lines = value.split(/\r\n|[\r\n\u2028\u2029]/u).map((line) => {
+    const match = FENCE_OPEN.exec(line);
+    const marker = match?.[1];
+    const rest = match?.[2] ?? '';
     if (fence !== undefined) {
       const closes =
         marker !== undefined &&
         marker.startsWith(fence.char) &&
         marker.length >= fence.length &&
-        line.trim() === marker;
+        rest.trim() === '';
       if (closes) fence = undefined;
       return line;
     }
-    if (marker !== undefined) {
+    // CommonMark §4.5: a backtick fence info string cannot contain backticks.
+    if (marker !== undefined && !(marker.startsWith('`') && rest.includes('`'))) {
       fence = { char: marker.charAt(0), length: marker.length };
       return line;
     }
-    return line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
+    return escapeTagsOutsideCode(
+      line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2'),
+    );
   });
   if (fence !== undefined) lines.push(fence.char.repeat(fence.length));
   return lines.join('\n');

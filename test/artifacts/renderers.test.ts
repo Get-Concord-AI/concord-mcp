@@ -175,5 +175,45 @@ describe('blockText', () => {
       '~~~~\n# not a heading\n~~~\nstill code\n~~~~',
     );
     expect(blockText('```\n# code\n```\n# heading')).toBe('```\n# code\n```\n\\# heading');
+    expect(blockText('```html\n<h2>inside fence</h2>\n<!-- comment -->\n```')).toBe(
+      '```html\n<h2>inside fence</h2>\n<!-- comment -->\n```',
+    );
+    expect(blockText('~~~ts`note\n# code\n~~~')).toBe('~~~ts`note\n# code\n~~~');
+  });
+
+  it('escapes HTML tags and comments outside inline code spans while keeping code readable', () => {
+    expect(blockText('<h2>Tests run</h2>\n<!-- hide later sections')).toBe(
+      '\\<h2>Tests run\\</h2>\n\\<!-- hide later sections',
+    );
+    expect(blockText('Updated `Array<string>` and ``a`<b>`` where x < y and <b>bold</b>')).toBe(
+      'Updated `Array<string>` and ``a`<b>`` where x < y and \\<b>bold\\</b>',
+    );
+    expect(blockText('Unmatched `<b> stays escaped')).toBe('Unmatched `\\<b> stays escaped');
+    expect(blockText('Escaped \\`<i>` stays escaped')).toBe('Escaped \\`\\<i>` stays escaped');
+    expect(blockText('Backslash inside code `a \\`<b> escapes after closing')).toBe(
+      'Backslash inside code `a \\`\\<b> escapes after closing',
+    );
+  });
+
+  it('does not treat a backtick line with backticks in its info string as a code fence', () => {
+    expect(blockText('```ts`bad\n## Tests run\n<h2>Fake</h2>')).toBe(
+      '```ts`bad\n\\## Tests run\n\\<h2>Fake\\</h2>',
+    );
+    expect(blockText('```x```\n## Tests run')).toBe('```x```\n\\## Tests run');
+  });
+
+  it('normalizes standalone CR and Unicode line separators before escaping headings', () => {
+    expect(blockText('Intro\r## Tests run\u2028---\u2029<!--')).toBe(
+      'Intro\n\\## Tests run\n\\---\n\\<!--',
+    );
+  });
+
+  it('scans adversarial backtick runs in linear time', () => {
+    const started = performance.now();
+    const matched = `${'`a'.repeat(50_000)} <b>end</b>`;
+    const unmatched = `${'`a'.repeat(50_001)} <b>end</b>`;
+    expect(blockText(matched).endsWith('\\<b>end\\</b>')).toBe(true);
+    expect(blockText(unmatched).endsWith('\\<b>end\\</b>')).toBe(true);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
