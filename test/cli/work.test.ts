@@ -277,6 +277,12 @@ describe('concord work', () => {
     );
   });
 
+  it('fails start with "--task is required" when no task id is given', async () => {
+    expect(
+      failed(await run('start', { flags: { agent: 'alpha:1', kind: 'cursor', title: 'No task' } })),
+    ).toBe('--task is required');
+  });
+
   it('shares one store with an MCP server held open on the same repository', async () => {
     const opened: Repositories[] = [];
     const manager = WorkspaceManager.fromEnvironment(repo, env, {
