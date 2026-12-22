@@ -838,9 +838,12 @@ export function installGlobalAdapters(
   repoRoot?: string,
   isEphemeral: EphemeralTest = isEphemeralPath,
   afterInstall?: () => void,
+  /** Undefined installs every harness. A list does not install or remove the rest. */
+  clients?: ReadonlySet<HarnessName>,
 ): AdapterReport[] {
   const failures = new Map<HarnessName, string>();
   for (const harness of harnessNames) {
+    if (clients !== undefined && !clients.has(harness)) continue;
     try {
       installAdapter(harness, moduleUrl, env, isEphemeral);
     } catch (error) {
