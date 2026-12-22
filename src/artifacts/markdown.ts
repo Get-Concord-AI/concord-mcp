@@ -1,6 +1,13 @@
 /** Small shared helpers for rendering markdown artifacts. */
 
+import { formatBlockText } from './markdown-blocks.js';
+
 const EMPTY = '_None_';
+
+// CommonMark §6.5 email autolink (backtick omitted so an autolink can never
+// interact with inline code-span pairing in `blockText`).
+const EMAIL_AUTOLINK =
+  /<[a-zA-Z0-9.!#$%&'*+/=?^_{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>/y;
 
 /**
  * Collapse line breaks to single spaces. Agent-supplied text is rendered into
@@ -18,9 +25,104 @@ export function singleLine(value: string): string {
     .join(' ');
 }
 
-/** Keep an HTML tag in agent text from being rendered as markup. */
+function oddLeadingBackslashes(text: string, index: number): boolean {
+  let count = 0;
+  for (let cursor = index - 1; cursor >= 0 && text[cursor] === '\\'; cursor -= 1) {
+    count += 1;
+  }
+  return count % 2 === 1;
+}
+
+function isAsciiLetter(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isSchemeChar(code: number): boolean {
+  return (
+    isAsciiLetter(code) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2b || // +
+    code === 0x2d || // -
+    code === 0x2e // .
+  );
+}
+
+/**
+ * True when `source` at `offset` starts a CommonMark §6.5 URI autolink
+ * (`<scheme:...>`) or, when `allowSpace` is set for a pointy-bracketed link
+ * destination (`[text](<scheme:...>)`), a URI with spaces up to `>`. Stops at
+ * the first `<`, control char, or `` ` `` so repeated unclosed prefixes scan in
+ * linear total time and never interfere with inline code-span pairing.
+ */
+function isUriAngleLink(source: string, offset: number, allowSpace: boolean): boolean {
+  const firstCode = source.charCodeAt(offset + 1);
+  if (!isAsciiLetter(firstCode)) return false;
+
+  let cursor = offset + 2;
+  const maxSchemeEnd = Math.min(source.length, offset + 1 + 32);
+  while (cursor < maxSchemeEnd && isSchemeChar(source.charCodeAt(cursor))) {
+    cursor += 1;
+  }
+  if (cursor - (offset + 1) < 2 || source[cursor] !== ':') return false;
+
+  const minAllowedCode = allowSpace ? 0x20 : 0x21;
+  for (cursor += 1; cursor < source.length; cursor += 1) {
+    const ch = source[cursor];
+    if (ch === '>' && !(allowSpace && oddLeadingBackslashes(source, cursor))) return true;
+    if (ch === '<' || ch === '`') return false;
+    const code = source.charCodeAt(cursor);
+    if (code < minAllowedCode || code === 0x7f || code === 0x2028 || code === 0x2029) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `<` at `offset` sits immediately in a Markdown link destination
+ * position: `[text](<...>)` or `[label]: <...>`.
+ */
+function hasLinkDestinationPrefix(source: string, offset: number): boolean {
+  let cursor = offset - 1;
+  let sawNewline = false;
+  while (cursor >= 0) {
+    const ch = source[cursor];
+    if (ch === ' ' || ch === '\t') {
+      cursor -= 1;
+      continue;
+    }
+    if (ch === '\n' && !sawNewline) {
+      sawNewline = true;
+      cursor -= 1;
+      continue;
+    }
+    break;
+  }
+  if (cursor < 1) return false;
+  return (source[cursor] === '(' || source[cursor] === ':') && source[cursor - 1] === ']';
+}
+
+function isAutolinkOrDestination(source: string, offset: number): boolean {
+  if (isUriAngleLink(source, offset, hasLinkDestinationPrefix(source, offset))) {
+    return true;
+  }
+  EMAIL_AUTOLINK.lastIndex = offset;
+  return EMAIL_AUTOLINK.test(source);
+}
+
+/**
+ * Keep an HTML tag in agent text from being rendered as markup, while leaving
+ * CommonMark autolinks (`<https://...>`, `<user@example.com>`) and
+ * angle-bracketed URI link destinations (`[docs](<https://example.com/a b>)`)
+ * intact. When an odd number of backslashes already precedes `<`, CommonMark
+ * already treats it as escaped; prepending another would reactivate the tag.
+ */
 function escapeTags(value: string): string {
-  return value.replace(/<(?=[A-Za-z/!?])/g, '\\<');
+  return value.replace(/<(?=[A-Za-z/!?])/g, (match, offset: number, source: string) =>
+    oddLeadingBackslashes(source, offset) || isAutolinkOrDestination(source, offset)
+      ? match
+      : `\\${match}`,
+  );
 }
 
 /**
@@ -42,37 +144,15 @@ export function plainText(value: string): string {
   return escapeBlockStart(inlineText(value));
 }
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/u;
-const HEADING_LINE = /^( {0,3})(#{1,6})(?=\s|$)/u;
-const UNDERLINE_LINE = /^( {0,3})([=-])(?=\2*\s*$)/u;
-
 /**
  * Multi-line agent text that keeps its lines, lists and code, but cannot open a
- * section of the artifact: a heading or a heading underline is escaped, and a code
- * fence the text leaves open is closed, so the sections after it still render.
- * Lines inside a fence are code and are kept exactly.
+ * section of the artifact or hide later sections: headings, heading underlines,
+ * and raw HTML tags/comments outside code are escaped, and a code fence the
+ * text leaves open is closed. Fenced and top-level indented code blocks are
+ * kept verbatim.
  */
 export function blockText(value: string): string {
-  let fence: { char: string; length: number } | undefined;
-  const lines = value.split(/\r?\n/u).map((line) => {
-    const marker = FENCE_OPEN.exec(line)?.[1];
-    if (fence !== undefined) {
-      const closes =
-        marker !== undefined &&
-        marker.startsWith(fence.char) &&
-        marker.length >= fence.length &&
-        line.trim() === marker;
-      if (closes) fence = undefined;
-      return line;
-    }
-    if (marker !== undefined) {
-      fence = { char: marker.charAt(0), length: marker.length };
-      return line;
-    }
-    return line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
-  });
-  if (fence !== undefined) lines.push(fence.char.repeat(fence.length));
-  return lines.join('\n');
+  return formatBlockText(value, escapeTags, oddLeadingBackslashes);
 }
 
 /** Wrap text in an inline code span that no backtick inside it can close early. */

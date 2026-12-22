@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { writeArtifacts } from '../../src/artifacts/index.js';
+import { renderHandoffMarkdown } from '../../src/artifacts/handoff-md.js';
 import { renderReviewPacketMarkdown } from '../../src/artifacts/review-packet-md.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
@@ -77,6 +78,42 @@ describe('review packet sections written by an agent', () => {
     expect(fencesBefore.length % 2).toBe(0);
     expect(lines).toContain('- `pnpm test`');
     expect(lines).toContain('const open = true;');
+  });
+
+  it('cannot hide later sections with HTML comments, CR breaks, or invalid backtick fences', () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    handleClaimWork(repos, { task_id: 'TASK-12', title: 'Retry' });
+    const payload = [
+      'Updated `Array<string>` helper',
+      'prefix \\<h2>Already escaped\\</h2>',
+      'Intro `code',
+      'continued` <h2>Multiline fake</h2> `tail',
+      '```ts`bad',
+      '## Tests run',
+      '<h2>Tests run</h2>',
+      '<!-- swallow later sections',
+    ].join('\r');
+    const { handoff } = handleHandoff(repos, {
+      task_id: 'TASK-12',
+      status: 'done',
+      what_changed: payload,
+      tests_run: ['pnpm test'],
+    });
+    const task = repos.tasks.get('TASK-12');
+    expect(task).toBeDefined();
+    if (task === undefined) return;
+
+    const md = renderHandoffMarkdown(task, handoff);
+    const lines = md.split('\n');
+    expect(lines.filter((line) => line === '## Tests run')).toHaveLength(1);
+    expect(md).toContain('Updated `Array<string>` helper');
+    expect(md).toContain('prefix \\<h2>Already escaped\\</h2>');
+    expect(md).not.toContain('\\\\<h2>');
+    expect(md).toContain('continued` \\<h2>Multiline fake\\</h2> `tail');
+    expect(md).toContain('\\## Tests run');
+    expect(md).toContain('\\<h2>Tests run\\</h2>');
+    expect(md).toContain('\\<!-- swallow later sections');
+    expect(lines).toContain('- `pnpm test`');
   });
 });
 
