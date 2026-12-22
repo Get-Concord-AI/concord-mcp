@@ -173,9 +173,12 @@ adapters independently. Use `--no-adapters` to skip that step or
 `--require-adapters` in managed installs that should fail on degraded support.
 Pass `--no-mcp` to write only the workspace and instructions while managing MCP
 registration yourself. `--clients claude,codex` limits project files, MCP
-config, adapters, and global mode to those ids. `claude` is an alias of
+config, adapters, and turning global mode on to those ids. Setup writes
+`AGENTS.md` whenever it writes repository instructions. `claude` is an alias of
 `claude-code`. Without the flag, setup writes every client. Leaving a client
-off the list does not delete a config that is already there.
+off the list does not delete a config that is already there. `--no-global`
+removes every user-level registration global mode owns, including clients
+omitted from `--clients`.
 
 With global mode on (see below), setup leaves the repository's instruction and
 MCP files alone, because the user-level registrations already cover them; pass

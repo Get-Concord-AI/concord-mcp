@@ -410,12 +410,19 @@ export function applyGlobalMode(
     mcp?: boolean;
     registrations?: readonly string[];
     openclawFiles?: readonly string[];
-    /** Undefined updates every harness. A list skips the rest and does not remove their files. */
+    /**
+     * Undefined updates every harness. While turning global mode on, a list
+     * skips the rest and does not remove their files. Turning it off ignores
+     * the list.
+     */
     clients?: ReadonlySet<HarnessName>;
   } = {},
 ): GlobalModeReport {
   const owned = new Set(options.registrations);
-  const openclaw = clientSelected(options.clients, 'openclaw')
+  // --clients narrows only while turning global mode on. Off removes every
+  // user-level registration global mode owns, even ones the list left out.
+  const selected = enable ? options.clients : undefined;
+  const openclaw = clientSelected(selected, 'openclaw')
     ? applyOpenclawWorkspaces(env, enable, options.openclawFiles ?? [])
     : { files: [...(options.openclawFiles ?? [])], written: [], warnings: [] };
   const report: GlobalModeReport = {
@@ -426,10 +433,10 @@ export function applyGlobalMode(
   };
   const mcp = options.mcp !== false;
   for (const file of USER_FILES) {
-    if (!clientSelected(options.clients, file.harness)) continue;
+    if (!clientSelected(selected, file.harness)) continue;
     if (mcp || file.registration === undefined) applyFile(env, file, enable, owned, report);
   }
-  if (mcp && clientSelected(options.clients, 'claude-code')) {
+  if (mcp && clientSelected(selected, 'claude-code')) {
     applyClaude(env, enable, owned, report);
   }
   report.registrations = [...owned].sort();

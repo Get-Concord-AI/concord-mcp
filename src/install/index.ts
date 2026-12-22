@@ -27,8 +27,8 @@ interface InstallTarget {
 
 const TARGETS: readonly InstallTarget[] = [
   { relPath: 'CLAUDE.md', harnesses: ['claude-code'] },
-  // Codex, Antigravity, Amp, DeepSeek, Devin, and Qwen read the repo AGENTS.md.
-  // With no client list, setup still writes it for every client.
+  // Written whenever repository instructions are written. More clients than
+  // the ones named here read the repo AGENTS.md, so --clients does not drop it.
   {
     relPath: 'AGENTS.md',
     harnesses: ['codex', 'antigravity', 'amp', 'deepseek', 'devin', 'qwen'],
@@ -72,11 +72,14 @@ function writeTarget(repoRoot: string, target: InstallTarget): string {
 /**
  * Write (or idempotently update) Concord's instructions into every supported
  * client config, preserving any existing content. Returns the relative paths
- * written. `clients` limits that to the named harnesses; omitting one leaves
- * a file that is already there untouched. Undefined keeps every target.
+ * written. `clients` limits that to the named harnesses, except `AGENTS.md`,
+ * which is always written. Omitting a client leaves a file that is already
+ * there untouched. Undefined keeps every target.
  */
 export function installConcord(repoRoot: string, clients?: ReadonlySet<HarnessName>): string[] {
-  const targets = TARGETS.filter((target) => clientSelected(clients, target.harnesses));
+  const targets = TARGETS.filter(
+    (target) => target.relPath === 'AGENTS.md' || clientSelected(clients, target.harnesses),
+  );
   if (!clientSelected(clients, 'cline')) {
     return targets.map((target) => writeTarget(repoRoot, target));
   }

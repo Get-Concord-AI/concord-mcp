@@ -6,6 +6,7 @@ import { Command } from '@commander-js/extra-typings';
 import { describe, expect, it } from 'vitest';
 
 import { registerSetupCommand, runSetup } from '../../src/cli/commands/setup.js';
+import { readUserConfig } from '../../src/config/user-config.js';
 import { harnessNames } from '../../src/domain/harness-config.js';
 import { parseSetupClients, UnknownSetupClientError } from '../../src/domain/setup-clients.js';
 import { installGlobalAdapters } from '../../src/install/adapters/index.js';
@@ -57,10 +58,9 @@ describe('parseSetupClients', () => {
 });
 
 describe('client file filter', () => {
-  it('writes only the instruction files those clients read', () => {
+  it('writes AGENTS.md with the instruction files those clients read', () => {
     const root = repoDir();
-    expect(installConcord(root, parseSetupClients('claude'))).toEqual(['CLAUDE.md']);
-    expect(existsSync(join(root, 'AGENTS.md'))).toBe(false);
+    expect(installConcord(root, parseSetupClients('claude'))).toEqual(['CLAUDE.md', 'AGENTS.md']);
 
     const codex = repoDir();
     expect(installConcord(codex, parseSetupClients('codex'))).toEqual([
@@ -71,6 +71,10 @@ describe('client file filter', () => {
     const devin = repoDir();
     expect(installConcord(devin, parseSetupClients('devin'))).toEqual(['AGENTS.md']);
     expect(existsSync(join(devin, 'CLAUDE.md'))).toBe(false);
+
+    const grok = repoDir();
+    expect(installConcord(grok, parseSetupClients('grok'))).toEqual(['AGENTS.md']);
+    expect(existsSync(join(grok, 'CLAUDE.md'))).toBe(false);
   });
 
   it('writes only the MCP files those clients read', () => {
@@ -158,6 +162,20 @@ describe('runSetup --clients', () => {
     expect(existsSync(join(repo, '.grok', 'config.toml'))).toBe(false);
   });
 
+  it('writes AGENTS.md for grok and opencode', async () => {
+    const env = isolated();
+    const grok = repoDir();
+    await runSetup(grok, { env, adapters: false, global: false, clients: 'grok' });
+    expect(readFileSync(join(grok, 'AGENTS.md'), 'utf8')).toContain('start_work');
+    expect(existsSync(join(grok, '.grok', 'config.toml'))).toBe(true);
+    expect(existsSync(join(grok, 'CLAUDE.md'))).toBe(false);
+
+    const opencode = repoDir();
+    await runSetup(opencode, { env, adapters: false, global: false, clients: 'opencode' });
+    expect(readFileSync(join(opencode, 'AGENTS.md'), 'utf8')).toContain('start_work');
+    expect(existsSync(join(opencode, 'CLAUDE.md'))).toBe(false);
+  });
+
   it('installs adapters only for the selected clients', () => {
     const env = isolated(['goose']);
     const config = gooseConfigPath(env);
@@ -186,22 +204,36 @@ describe('runSetup --clients', () => {
     expect(readFileSync(config, 'utf8')).toContain('concord-relay');
   });
 
-  it('applies global mode only to the selected clients', () => {
+  it('applies global mode only to the selected clients when turning it on', () => {
     const env = isolated(['claude', 'gemini']);
     const gemini = join(env.HOME, '.gemini', 'settings.json');
     const claude = join(env.HOME, '.claude', 'CLAUDE.md');
 
     applyGlobalMode(env, true, { clients: parseSetupClients('gemini') });
     expect(readFileSync(gemini, 'utf8')).toContain('modelSteering');
+    expect(readFileSync(gemini, 'utf8')).toContain('concord-mcp');
     expect(existsSync(claude)).toBe(false);
 
-    const kept = readFileSync(gemini, 'utf8');
     applyGlobalMode(env, false, {
       clients: parseSetupClients('claude-code'),
       registrations: ['gemini', 'claude'],
     });
-    expect(readFileSync(gemini, 'utf8')).toBe(kept);
+    expect(readFileSync(gemini, 'utf8')).not.toContain('concord-mcp');
     expect(existsSync(claude)).toBe(false);
+  });
+
+  it('turns global mode off for every owned registration, not only --clients', async () => {
+    const env = isolated(['claude', 'gemini']);
+    const repo = repoDir();
+    const gemini = join(env.HOME, '.gemini', 'settings.json');
+
+    await runSetup(repo, { env, adapters: false, global: true, clients: 'gemini' });
+    expect(readFileSync(gemini, 'utf8')).toContain('concord-mcp');
+    expect(readUserConfig(env).globalMode).toBe(true);
+
+    await runSetup(repo, { env, adapters: false, global: false, clients: 'claude' });
+    expect(readFileSync(gemini, 'utf8')).not.toContain('concord-mcp');
+    expect(readUserConfig(env).globalMode).toBe(false);
   });
 
   it('lets --no-adapters and --no-global choose the layer for the named clients', async () => {
@@ -220,7 +252,7 @@ describe('runSetup --clients', () => {
 
     expect(existsSync(join(repo, 'CLAUDE.md'))).toBe(true);
     expect(existsSync(join(repo, '.mcp.json'))).toBe(true);
-    expect(existsSync(join(repo, 'AGENTS.md'))).toBe(false);
+    expect(existsSync(join(repo, 'AGENTS.md'))).toBe(true);
     expect(existsSync(goose)).toBe(false);
     expect(existsSync(geminiUser)).toBe(false);
     expect(existsSync(join(repo, '.gemini', 'settings.json'))).toBe(false);
@@ -235,5 +267,32 @@ describe('runSetup --clients', () => {
     expect(existsSync(goose)).toBe(true);
     expect(readFileSync(join(repo, 'CLAUDE.md'), 'utf8')).toContain('start_work');
     expect(existsSync(join(repo, '.gemini', 'settings.json'))).toBe(false);
+  });
+
+  it('installs the Claude PreToolUse hook whenever --claude-hooks is set', async () => {
+    const env = isolated();
+    const cursor = repoDir();
+    await runSetup(cursor, {
+      env,
+      adapters: false,
+      global: false,
+      clients: 'cursor',
+      claudeHooks: true,
+    });
+    expect(readFileSync(join(cursor, '.claude', 'settings.json'), 'utf8')).toContain(
+      'concord hook pre-tool-use',
+    );
+
+    const claude = repoDir();
+    await runSetup(claude, {
+      env,
+      adapters: false,
+      global: false,
+      clients: 'claude-code',
+      claudeHooks: true,
+    });
+    expect(readFileSync(join(claude, '.claude', 'settings.json'), 'utf8')).toContain(
+      'concord hook pre-tool-use',
+    );
   });
 });

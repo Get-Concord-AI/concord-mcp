@@ -282,7 +282,7 @@ export async function runSetup(cwd: string, options: SetupOptions = {}): Promise
   const writeRepoFiles = options.repoFiles === true || !globalOn;
   const written = writeRepoFiles ? installConcord(repoRoot, clients) : [];
   let adapters: AdapterReport[] = [];
-  if (options.claudeHooks === true && clientSelected(clients, 'claude-code')) {
+  if (options.claudeHooks === true) {
     written.push(installClaudeHook(repoRoot));
   }
   if (options.mcp !== false) {
