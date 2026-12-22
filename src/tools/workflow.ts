@@ -396,6 +396,7 @@ export function handleFinishWork(
       reported_outcome: input.reported_outcome,
       agent_id: input.agent_id,
       expected_version: input.expected_version,
+      reason: input.reason,
     });
 
     if (input.outcome === 'complete' || input.outcome === 'closed') {

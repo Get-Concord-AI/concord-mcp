@@ -1,5 +1,6 @@
 import type {
   AgentRecord,
+  HandoffRecord,
   OwnershipEventRecord,
   Repositories,
   TaskRecord,
@@ -93,6 +94,26 @@ function leaseDeadline(leaseSeconds: number | undefined, now: number): string | 
   return leaseSeconds === undefined ? null : new Date(now + leaseSeconds * 1000).toISOString();
 }
 
+/** Reject finish/close/review mutations on terminal tasks so callers reopen explicitly first. */
+export function requireNotTerminal(task: TaskRecord, nextStep: string): void {
+  if (task.status === 'closed' || task.status === 'complete') {
+    throw new Error(`Task ${task.taskId} is ${task.status}; ${nextStep}`);
+  }
+}
+
+/** Resolve any pending handoff offer on a task as expired when another transition supersedes it. */
+export function expirePendingHandoff(
+  repos: Repositories,
+  taskId: string,
+  reason: string,
+): HandoffRecord | undefined {
+  const pending = repos.handoffs.pendingForTask(taskId);
+  if (pending === undefined) {
+    return undefined;
+  }
+  return repos.handoffs.resolve(pending.id, 'expired', reason);
+}
+
 function executeTransition(repos: Repositories, request: TransitionRequest): TaskLifecycleResult {
   const updated = repos.tasks.transition({
     taskId: request.task.taskId,
@@ -108,14 +129,10 @@ function executeTransition(repos: Repositories, request: TransitionRequest): Tas
       `Task ${request.task.taskId} version conflict: expected ${String(request.task.version)}, current ${String(current?.version ?? 'missing')}.`,
     );
   }
-  const displacedHandoff =
-    request.status === 'handoff_offered'
-      ? undefined
-      : repos.handoffs.pendingForTask(request.task.taskId);
-  if (displacedHandoff !== undefined) {
-    repos.handoffs.resolve(
-      displacedHandoff.id,
-      'expired',
+  if (request.status !== 'handoff_offered') {
+    expirePendingHandoff(
+      repos,
+      request.task.taskId,
       request.reason ?? `superseded by ${request.transition}`,
     );
   }
@@ -311,6 +328,7 @@ export function handleCloseTask(repos: Repositories, input: CloseTaskInput): Tas
   const actor = registeredAgent(repos, input.agent_id);
   const task = taskAtVersion(repos, input.task_id, input.expected_version);
   requireOwner(task, actor);
+  requireNotTerminal(task, "reopen it with transfer_work (action: 'reopen') first.");
   return applyTransition(repos, {
     task,
     transition: 'close',

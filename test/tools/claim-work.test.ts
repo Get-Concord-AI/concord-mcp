@@ -71,7 +71,14 @@ describe('handleClaimWork', () => {
 
   it('ignores non-active tasks when detecting overlaps', () => {
     handleClaimWork(repos, { task_id: 'TASK-12', title: 'Retry', modules: ['billing'] });
-    repos.tasks.updateStatus('TASK-12', 'review_ready');
+    repos.tasks.transition({
+      taskId: 'TASK-12',
+      expectedVersion: 1,
+      status: 'review_ready',
+      agentId: null,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+    });
     const result = handleClaimWork(repos, {
       task_id: 'TASK-14',
       title: 'Invoices',
@@ -84,7 +91,14 @@ describe('handleClaimWork', () => {
     'flags an overlap with a %s task that still owns the file',
     (status) => {
       handleClaimWork(repos, { task_id: 'T1', title: 'a', expected_files: ['src/x.ts'] });
-      repos.tasks.updateStatus('T1', status);
+      repos.tasks.transition({
+        taskId: 'T1',
+        expectedVersion: 1,
+        status,
+        agentId: null,
+        assignedAgentId: null,
+        leaseExpiresAt: null,
+      });
       const result = handleClaimWork(repos, {
         task_id: 'T2',
         title: 'b',
