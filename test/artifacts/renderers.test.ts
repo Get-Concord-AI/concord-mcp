@@ -234,6 +234,8 @@ describe('blockText', () => {
       '- item\n\n    \\<h2>Loose list paragraph\\</h2>',
     );
     expect(blockText('- item\n  note\n\n    <!-- hide')).toBe('- item\n  note\n\n    \\<!-- hide');
+    expect(blockText('-\titem\n\n    <!-- hide')).toBe('-\titem\n\n    \\<!-- hide');
+    expect(blockText('1.\titem\n\n    <!-- hide')).toBe('1.\titem\n\n    \\<!-- hide');
     expect(blockText('- item\nlazy\n\n    <!-- hide')).toBe('- item\nlazy\n\n    \\<!-- hide');
     expect(blockText('- item\n\nNormal paragraph.\n\n    <div>code after list</div>')).toBe(
       '- item\n\nNormal paragraph.\n\n    <div>code after list</div>',

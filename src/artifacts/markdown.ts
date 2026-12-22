@@ -82,14 +82,22 @@ interface BacktickRun {
   readonly end: number;
 }
 
-function leadingColumns(line: string): number {
+function columnAt(line: string, endOffset: number): number {
   let columns = 0;
-  for (const char of line) {
+  for (let index = 0; index < endOffset; index += 1) {
+    columns += line[index] === '\t' ? 4 - (columns % 4) : 1;
+  }
+  return columns;
+}
+
+function leadingColumns(text: string, startColumn = 0): number {
+  let columns = startColumn;
+  for (const char of text) {
     if (char === ' ') columns += 1;
     else if (char === '\t') columns += 4 - (columns % 4);
     else break;
   }
-  return columns;
+  return columns - startColumn;
 }
 
 /**
@@ -104,8 +112,9 @@ function listItemContentColumn(line: string): number | undefined {
   const rest = match[3] ?? '';
   if (spaces === '' && rest !== '') return undefined;
   const markerColumns = marker.length;
-  if (rest === '' || leadingColumns(spaces) >= 5) return markerColumns + 1;
-  return markerColumns + leadingColumns(spaces);
+  const spaceColumns = leadingColumns(spaces, markerColumns);
+  if (rest === '' || spaceColumns >= 5) return markerColumns + 1;
+  return markerColumns + spaceColumns;
 }
 
 function escapeHtmlBlockStart(line: string, inList: boolean): string {
@@ -123,8 +132,8 @@ function escapeHtmlBlockStart(line: string, inList: boolean): string {
   }
   const indentMatch = /^[ \t]*/u.exec(line.slice(offset));
   const indentText = indentMatch?.[0] ?? '';
-  const canStartHtmlBlock =
-    listMatch !== null || (!quoted && inList) || leadingColumns(indentText) <= 3;
+  const indentColumns = leadingColumns(indentText, columnAt(line, offset));
+  const canStartHtmlBlock = listMatch !== null || (!quoted && inList) || indentColumns <= 3;
   if (!canStartHtmlBlock) return line;
   const tagOffset = offset + indentText.length;
   if (!HTML_BLOCK_OPEN.test(line.slice(tagOffset))) return line;
