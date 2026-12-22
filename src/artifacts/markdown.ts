@@ -1,6 +1,13 @@
 /** Small shared helpers for rendering markdown artifacts. */
 
+import { formatBlockText } from './markdown-blocks.js';
+
 const EMPTY = '_None_';
+
+// CommonMark §6.5 email autolink (backtick omitted so an autolink can never
+// interact with inline code-span pairing in `blockText`).
+const EMAIL_AUTOLINK =
+  /<[a-zA-Z0-9.!#$%&'*+/=?^_{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>/y;
 
 /**
  * Collapse line breaks to single spaces. Agent-supplied text is rendered into
@@ -26,15 +33,95 @@ function oddLeadingBackslashes(text: string, index: number): boolean {
   return count % 2 === 1;
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isSchemeChar(code: number): boolean {
+  return (
+    isAsciiLetter(code) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2b || // +
+    code === 0x2d || // -
+    code === 0x2e // .
+  );
+}
+
 /**
- * Keep an HTML tag in agent text from being rendered as markup. When an odd
- * number of backslashes already precedes `<`, CommonMark already treats the `<`
- * as escaped; prepending another backslash would pair them into a literal
- * backslash and reactivate the tag.
+ * True when `source` at `offset` starts a CommonMark §6.5 URI autolink
+ * (`<scheme:...>`) or, when `allowSpace` is set for a pointy-bracketed link
+ * destination (`[text](<scheme:...>)`), a URI with spaces up to `>`. Stops at
+ * the first `<`, control char, or `` ` `` so repeated unclosed prefixes scan in
+ * linear total time and never interfere with inline code-span pairing.
+ */
+function isUriAngleLink(source: string, offset: number, allowSpace: boolean): boolean {
+  const firstCode = source.charCodeAt(offset + 1);
+  if (!isAsciiLetter(firstCode)) return false;
+
+  let cursor = offset + 2;
+  const maxSchemeEnd = Math.min(source.length, offset + 1 + 32);
+  while (cursor < maxSchemeEnd && isSchemeChar(source.charCodeAt(cursor))) {
+    cursor += 1;
+  }
+  if (cursor - (offset + 1) < 2 || source[cursor] !== ':') return false;
+
+  const minAllowedCode = allowSpace ? 0x20 : 0x21;
+  for (cursor += 1; cursor < source.length; cursor += 1) {
+    const ch = source[cursor];
+    if (ch === '>' && !(allowSpace && oddLeadingBackslashes(source, cursor))) return true;
+    if (ch === '<' || ch === '`') return false;
+    const code = source.charCodeAt(cursor);
+    if (code < minAllowedCode || code === 0x7f || code === 0x2028 || code === 0x2029) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when `<` at `offset` sits immediately in a Markdown link destination
+ * position: `[text](<...>)` or `[label]: <...>`.
+ */
+function hasLinkDestinationPrefix(source: string, offset: number): boolean {
+  let cursor = offset - 1;
+  let sawNewline = false;
+  while (cursor >= 0) {
+    const ch = source[cursor];
+    if (ch === ' ' || ch === '\t') {
+      cursor -= 1;
+      continue;
+    }
+    if (ch === '\n' && !sawNewline) {
+      sawNewline = true;
+      cursor -= 1;
+      continue;
+    }
+    break;
+  }
+  if (cursor < 1) return false;
+  return (source[cursor] === '(' || source[cursor] === ':') && source[cursor - 1] === ']';
+}
+
+function isAutolinkOrDestination(source: string, offset: number): boolean {
+  if (isUriAngleLink(source, offset, hasLinkDestinationPrefix(source, offset))) {
+    return true;
+  }
+  EMAIL_AUTOLINK.lastIndex = offset;
+  return EMAIL_AUTOLINK.test(source);
+}
+
+/**
+ * Keep an HTML tag in agent text from being rendered as markup, while leaving
+ * CommonMark autolinks (`<https://...>`, `<user@example.com>`) and
+ * angle-bracketed URI link destinations (`[docs](<https://example.com/a b>)`)
+ * intact. When an odd number of backslashes already precedes `<`, CommonMark
+ * already treats it as escaped; prepending another would reactivate the tag.
  */
 function escapeTags(value: string): string {
   return value.replace(/<(?=[A-Za-z/!?])/g, (match, offset: number, source: string) =>
-    oddLeadingBackslashes(source, offset) ? match : `\\${match}`,
+    oddLeadingBackslashes(source, offset) || isAutolinkOrDestination(source, offset)
+      ? match
+      : `\\${match}`,
   );
 }
 
@@ -57,166 +144,6 @@ export function plainText(value: string): string {
   return escapeBlockStart(inlineText(value));
 }
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
-const HEADING_LINE = /^( {0,3})(#{1,6})(?=\s|$)/u;
-const UNDERLINE_LINE = /^( {0,3})([=-])(?=\2*\s*$)/u;
-const BLANK_LINE = /^[ \t]*$/u;
-const INDENTED_CODE_LINE = /^(?: {4}| {0,3}\t)/u;
-const LIST_ITEM_START = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/u;
-const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u;
-// CommonMark §4.6 HTML block types 1–6 can interrupt a paragraph before inline
-// code spans are parsed, so any line opening one must be escaped up front.
-const HTML_BLOCK_TAGS =
-  'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|' +
-  'dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|' +
-  'h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|' +
-  'optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|' +
-  'textarea|tfoot|th|thead|title|tr|track|ul';
-const HTML_BLOCK_OPEN = new RegExp(
-  `^(<(?:!--|\\?|![A-Za-z]|!\\[CDATA\\[|/?(?:${HTML_BLOCK_TAGS})(?=\\s|/?>|$)))`,
-  'iu',
-);
-
-interface BacktickRun {
-  readonly start: number;
-  readonly end: number;
-}
-
-function columnAt(line: string, endOffset: number): number {
-  let columns = 0;
-  for (let index = 0; index < endOffset; index += 1) {
-    columns += line[index] === '\t' ? 4 - (columns % 4) : 1;
-  }
-  return columns;
-}
-
-function leadingColumns(text: string, startColumn = 0): number {
-  let columns = startColumn;
-  for (const char of text) {
-    if (char === ' ') columns += 1;
-    else if (char === '\t') columns += 4 - (columns % 4);
-    else break;
-  }
-  return columns - startColumn;
-}
-
-/**
- * Column where a list item's content begins (CommonMark §5.2), or `undefined`
- * when `line` does not start a list item.
- */
-function listItemContentColumn(line: string): number | undefined {
-  const match = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))([ \t]*)(.*)$/u.exec(line);
-  if (match === null) return undefined;
-  const marker = match[1] ?? '';
-  const spaces = match[2] ?? '';
-  const rest = match[3] ?? '';
-  if (spaces === '' && rest !== '') return undefined;
-  const markerColumns = marker.length;
-  const spaceColumns = leadingColumns(spaces, markerColumns);
-  if (rest === '' || spaceColumns >= 5) return markerColumns + 1;
-  return markerColumns + spaceColumns;
-}
-
-function escapeHtmlBlockStart(line: string, inList: boolean): string {
-  let offset = 0;
-  let quoted = false;
-  for (;;) {
-    const match = /^ {0,3}> ?/u.exec(line.slice(offset));
-    if (match === null) break;
-    quoted = true;
-    offset += match[0].length;
-  }
-  const listMatch = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/u.exec(line.slice(offset));
-  if (listMatch !== null) {
-    offset += listMatch[0].length;
-  }
-  const indentMatch = /^[ \t]*/u.exec(line.slice(offset));
-  const indentText = indentMatch?.[0] ?? '';
-  const indentColumns = leadingColumns(indentText, columnAt(line, offset));
-  const canStartHtmlBlock = listMatch !== null || (!quoted && inList) || indentColumns <= 3;
-  if (!canStartHtmlBlock) return line;
-  const tagOffset = offset + indentText.length;
-  if (!HTML_BLOCK_OPEN.test(line.slice(tagOffset))) return line;
-  return `${line.slice(0, tagOffset)}\\${line.slice(tagOffset)}`;
-}
-
-function stripBlockquotes(line: string): { depth: number; content: string } {
-  let depth = 0;
-  let content = line;
-  for (;;) {
-    const match = /^ {0,3}> ?/u.exec(content);
-    if (match === null) break;
-    depth += 1;
-    content = content.slice(match[0].length);
-  }
-  return { depth, content };
-}
-
-/**
- * Escape HTML tags in a paragraph outside matched inline code spans (including
- * multiline code spans within the same paragraph). Indexed by backtick-run
- * length so adversarial inputs stay linear in length, honoring CommonMark's
- * rule that an escaped leading backtick cannot open a code span while
- * backslashes inside a code span are literal.
- */
-function escapeTagsOutsideCode(text: string): string {
-  if (!text.includes('<')) return text;
-  if (!text.includes('`')) return escapeTags(text);
-
-  const runs: BacktickRun[] = [];
-  const closersByLength = new Map<number, number[]>();
-  let index = 0;
-  while (index < text.length) {
-    if (text[index] !== '`') {
-      index += 1;
-      continue;
-    }
-    const start = index;
-    while (index < text.length && text[index] === '`') index += 1;
-    const runIndex = runs.length;
-    runs.push({ start, end: index });
-    const length = index - start;
-    const list = closersByLength.get(length);
-    if (list === undefined) closersByLength.set(length, [runIndex]);
-    else list.push(runIndex);
-  }
-
-  const nextCloser = new Map<number, number>();
-  let output = '';
-  let cursor = 0;
-
-  for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
-    const run = runs[runIndex];
-    if (run === undefined || run.start < cursor) continue;
-    const escapedFirst = oddLeadingBackslashes(text, run.start);
-    const openStart = escapedFirst ? run.start + 1 : run.start;
-    const openLength = run.end - openStart;
-    if (openLength === 0) continue;
-
-    const candidates = closersByLength.get(openLength);
-    if (candidates === undefined) continue;
-    let position = nextCloser.get(openLength) ?? 0;
-    while (position < candidates.length) {
-      const candidateIndex = candidates[position];
-      if (candidateIndex !== undefined && candidateIndex > runIndex) break;
-      position += 1;
-    }
-    nextCloser.set(openLength, position);
-    const closerRunIndex = candidates[position];
-    if (closerRunIndex === undefined) continue;
-    const closer = runs[closerRunIndex];
-    if (closer === undefined) continue;
-
-    output += escapeTags(text.slice(cursor, openStart));
-    output += text.slice(openStart, closer.end);
-    cursor = closer.end;
-    runIndex = closerRunIndex;
-  }
-
-  output += escapeTags(text.slice(cursor));
-  return output;
-}
-
 /**
  * Multi-line agent text that keeps its lines, lists and code, but cannot open a
  * section of the artifact or hide later sections: headings, heading underlines,
@@ -225,98 +152,7 @@ function escapeTagsOutsideCode(text: string): string {
  * kept verbatim.
  */
 export function blockText(value: string): string {
-  let fence: { char: string; length: number } | undefined;
-  const output: string[] = [];
-  const paragraph: string[] = [];
-  let paragraphQuoteDepth = 0;
-  let listIndent: number | undefined;
-
-  const flushParagraph = (): void => {
-    if (paragraph.length === 0) return;
-    output.push(escapeTagsOutsideCode(paragraph.join('\n')));
-    paragraph.length = 0;
-    paragraphQuoteDepth = 0;
-  };
-
-  for (const line of value.split(/\r\n|[\r\n\u2028\u2029]/u)) {
-    const match = FENCE_OPEN.exec(line);
-    const marker = match?.[1];
-    const rest = match?.[2] ?? '';
-    if (fence !== undefined) {
-      const closes =
-        marker !== undefined &&
-        marker.startsWith(fence.char) &&
-        marker.length >= fence.length &&
-        rest.trim() === '';
-      if (closes) fence = undefined;
-      output.push(line);
-      continue;
-    }
-    // CommonMark §4.5: a backtick fence info string cannot contain backticks.
-    if (marker !== undefined && !(marker.startsWith('`') && rest.includes('`'))) {
-      flushParagraph();
-      listIndent = undefined;
-      fence = { char: marker.charAt(0), length: marker.length };
-      output.push(line);
-      continue;
-    }
-    if (BLANK_LINE.test(line)) {
-      flushParagraph();
-      output.push(line);
-      continue;
-    }
-    if (paragraph.length === 0 && listIndent !== undefined) {
-      const nextListIndent = listItemContentColumn(line);
-      if (nextListIndent !== undefined) {
-        listIndent = Math.min(listIndent, nextListIndent);
-      } else if (leadingColumns(line) < listIndent) {
-        listIndent = undefined;
-      }
-    }
-    // CommonMark §4.4: top-level indented code blocks cannot interrupt a paragraph,
-    // and lines indented inside an open list belong to that list rather than code.
-    if (paragraph.length === 0 && listIndent === undefined && INDENTED_CODE_LINE.test(line)) {
-      output.push(line);
-      continue;
-    }
-
-    const headingSafe = line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
-    const { depth: quoteDepth, content } = stripBlockquotes(headingSafe);
-    if (quoteDepth === 0) {
-      const startedListIndent = listItemContentColumn(headingSafe);
-      if (startedListIndent !== undefined) {
-        listIndent =
-          listIndent === undefined ? startedListIndent : Math.min(listIndent, startedListIndent);
-      }
-    } else {
-      listIndent = undefined;
-    }
-
-    if ((quoteDepth > 0 && BLANK_LINE.test(content)) || THEMATIC_BREAK.test(content)) {
-      flushParagraph();
-      if (THEMATIC_BREAK.test(content) && quoteDepth === 0) {
-        listIndent = undefined;
-      }
-      output.push(headingSafe);
-      continue;
-    }
-
-    const safeLine = escapeHtmlBlockStart(headingSafe, listIndent !== undefined);
-    if (
-      paragraph.length > 0 &&
-      (quoteDepth > paragraphQuoteDepth || LIST_ITEM_START.test(content))
-    ) {
-      flushParagraph();
-    }
-    if (paragraph.length === 0) {
-      paragraphQuoteDepth = quoteDepth;
-    }
-    paragraph.push(safeLine);
-  }
-
-  flushParagraph();
-  if (fence !== undefined) output.push(fence.char.repeat(fence.length));
-  return output.join('\n');
+  return formatBlockText(value, escapeTags, oddLeadingBackslashes);
 }
 
 /** Wrap text in an inline code span that no backtick inside it can close early. */

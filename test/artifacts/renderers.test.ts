@@ -7,6 +7,7 @@ import {
   bulletList,
   codeBulletList,
   inlineCode,
+  inlineText,
   singleLine,
 } from '../../src/artifacts/markdown.js';
 import type { EventRecord } from '../../src/db/index.js';
@@ -55,6 +56,18 @@ describe('plain text items cannot open a block or an HTML tag', () => {
     expect(bulletList(['\\<h2>Tests run\\</h2>'])).toBe('- \\<h2>Tests run\\</h2>');
     expect(bulletList(['\\\\<h2>Tests run\\\\</h2>'])).toBe('- \\\\\\<h2>Tests run\\\\\\</h2>');
     expect(bulletList(['a < b'])).toBe('- a < b');
+  });
+
+  it('leaves CommonMark autolinks and pointy-bracket URI destinations intact in inlineText', () => {
+    expect(inlineText('See <https://example.com/x> and <alice@example.com>')).toBe(
+      'See <https://example.com/x> and <alice@example.com>',
+    );
+    expect(inlineText('Read [docs](<https://example.com/a b>) and <b>bold</b>')).toBe(
+      'Read [docs](<https://example.com/a b>) and \\<b>bold\\</b>',
+    );
+    expect(inlineText('<a href="https://example.com">link</a>')).toBe(
+      '\\<a href="https://example.com">link\\</a>',
+    );
   });
 });
 
@@ -255,12 +268,32 @@ describe('blockText', () => {
     );
   });
 
-  it('scans adversarial backtick runs in linear time', () => {
+  it('leaves CommonMark autolinks and pointy-bracket URI destinations intact while escaping HTML', () => {
+    expect(blockText('See <https://example.com/x> and <dev+bot@example.co.uk>')).toBe(
+      'See <https://example.com/x> and <dev+bot@example.co.uk>',
+    );
+    expect(blockText('Read [docs](<https://example.com/a b>) and <h2>Fake</h2>')).toBe(
+      'Read [docs](<https://example.com/a b>) and \\<h2>Fake\\</h2>',
+    );
+    expect(blockText('[docs]: <https://example.com/a b>\n[docs]')).toBe(
+      '[docs]: <https://example.com/a b>\n[docs]',
+    );
+    expect(blockText('[x](<h2>Fake</h2>) and <https://example.com/<h2>Bad</h2>>')).toBe(
+      '[x](\\<h2>Fake\\</h2>) and \\<https://example.com/\\<h2>Bad\\</h2>>',
+    );
+    expect(blockText('<https://example.com/a`b> <h2>Fake</h2> `tail')).toBe(
+      '\\<https://example.com/a`b> <h2>Fake</h2> `tail',
+    );
+  });
+
+  it('scans adversarial backtick runs and unclosed URI prefixes in linear time', () => {
     const started = performance.now();
     const matched = `${'`a'.repeat(50_000)} <b>end</b>`;
     const unmatched = `${'`a'.repeat(50_001)} <b>end</b>`;
+    const unclosedUris = `${'<https://a'.repeat(50_000)} <b>end</b>`;
     expect(blockText(matched).endsWith('\\<b>end\\</b>')).toBe(true);
     expect(blockText(unmatched).endsWith('\\<b>end\\</b>')).toBe(true);
+    expect(blockText(unclosedUris).endsWith('\\<b>end\\</b>')).toBe(true);
     expect(performance.now() - started).toBeLessThan(500);
   });
 });
