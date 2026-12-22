@@ -9,7 +9,7 @@ import type {
   AgentMessageRecord,
 } from '../db/index.js';
 import type { GetTaskContextInput } from '../domain/operations.js';
-import { detectOverlaps, type OverlapWarning } from '../domain/overlap.js';
+import { CLAIMED_STATUSES, detectOverlaps, type OverlapWarning } from '../domain/overlap.js';
 import { resolvePathsFromCheckout } from '../workspaces/overlap-paths.js';
 
 export interface TaskContextResult {
@@ -42,15 +42,15 @@ export function handleGetTaskContext(
   }
 
   let overlaps: OverlapWarning[] = [];
-  if (task.status === 'active') {
-    const activeOthers = repos.tasks
-      .list()
-      .filter((candidate) => candidate.taskId !== task.taskId && candidate.status === 'active');
+  if (CLAIMED_STATUSES.has(task.status)) {
+    const claimedOthers = repos.tasks
+      .listByStatuses([...CLAIMED_STATUSES])
+      .filter((candidate) => candidate.taskId !== task.taskId);
     const pathsFromCheckout = resolvePathsFromCheckout(repos.checkoutRoot, [
       task.expectedFiles,
-      ...activeOthers.map((candidate) => candidate.expectedFiles),
+      ...claimedOthers.map((candidate) => candidate.expectedFiles),
     ]);
-    overlaps = detectOverlaps(task, activeOthers, 0, {
+    overlaps = detectOverlaps(task, claimedOthers, 0, {
       platform: process.platform,
       pathsFromCheckout,
     });
