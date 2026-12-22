@@ -39,18 +39,14 @@ export function handleReviewReady(repos: Repositories, input: ReviewReadyInput):
       provenance: toProvenance(input.provenance),
     });
     const clearsAssignment = existing.assignedAgentId !== null || existing.leaseExpiresAt !== null;
-    const hasPendingHandoff = repos.handoffs.pendingForTask(input.task_id) !== undefined;
-    const updated =
-      input.expected_version === undefined && !hasPendingHandoff && !clearsAssignment
-        ? repos.tasks.updateStatus(input.task_id, 'review_ready')
-        : repos.tasks.transition({
-            taskId: input.task_id,
-            expectedVersion: input.expected_version ?? existing.version,
-            status: 'review_ready',
-            agentId: existing.agentId,
-            assignedAgentId: null,
-            leaseExpiresAt: null,
-          });
+    const updated = repos.tasks.transition({
+      taskId: input.task_id,
+      expectedVersion: input.expected_version ?? existing.version,
+      status: 'review_ready',
+      agentId: existing.agentId,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+    });
     if (updated === undefined) {
       throw new Error(`Task ${input.task_id} changed while review evidence was recorded.`);
     }

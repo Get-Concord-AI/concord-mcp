@@ -96,13 +96,6 @@ describe('task repository', () => {
     expect(repos.tasks.list().map((t) => t.taskId)).toEqual(['TASK-12', 'TASK-14']);
   });
 
-  it('updates status', () => {
-    repos.tasks.create(baseTask);
-    const updated = repos.tasks.updateStatus('TASK-12', 'review_ready');
-    expect(updated?.status).toBe('review_ready');
-    expect(updated?.version).toBe(2);
-  });
-
   it('transitions ownership with compare-and-swap semantics', () => {
     repos.tasks.create(baseTask);
     const accepted = repos.tasks.transition({
