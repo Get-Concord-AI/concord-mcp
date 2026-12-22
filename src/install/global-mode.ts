@@ -60,6 +60,8 @@ import {
   isGrokConcordServerOwned,
 } from './mcp-config.js';
 import { vibeHome } from './vibe-config.js';
+import type { HarnessName } from '../domain/harness-config.js';
+import { clientSelected } from '../domain/setup-clients.js';
 
 /** What turning global mode on or off changed, and what it could not. */
 export interface GlobalModeReport {
@@ -85,6 +87,7 @@ interface Registration {
 
 /** A user-level file global mode owns part of, for one harness. */
 interface UserFile {
+  readonly harness: HarnessName;
   /** If provided, this harness command must be installed unless isDetected is provided. */
   readonly executable?: string | undefined;
   /** Custom detection function for harnesses that can be detected without CLI on PATH. */
@@ -136,12 +139,14 @@ function isVibeDetected(env: NodeJS.ProcessEnv): boolean {
 }
 
 function instructionFile(
+  harness: HarnessName,
   executable: string,
   path: (env: NodeJS.ProcessEnv) => string,
   header?: string,
   isDetected?: (env: NodeJS.ProcessEnv) => boolean,
 ): UserFile {
   return {
+    harness,
     executable,
     ...(isDetected !== undefined ? { isDetected } : {}),
     path,
@@ -162,27 +167,38 @@ function instructionFile(
  * sessionStart hook, as its user rules are not a file.
  */
 const USER_FILES: readonly UserFile[] = [
-  instructionFile('claude', (env) => join(claudeConfigDir(env), 'CLAUDE.md')),
-  instructionFile('codex', (env) => join(codexHome(env), 'AGENTS.md')),
-  instructionFile('gemini', (env) => join(userHome(env), '.gemini', 'GEMINI.md')),
-  instructionFile('goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
-  instructionFile('dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
-  instructionFile('amp', (env) => join(ampConfigDir(env), 'AGENTS.md'), undefined, isAmpDetected),
-  instructionFile('copilot', (env) => join(copilotHome(env), 'copilot-instructions.md')),
+  instructionFile('claude-code', 'claude', (env) => join(claudeConfigDir(env), 'CLAUDE.md')),
+  instructionFile('codex', 'codex', (env) => join(codexHome(env), 'AGENTS.md')),
+  instructionFile('gemini', 'gemini', (env) => join(userHome(env), '.gemini', 'GEMINI.md')),
+  instructionFile('goose', 'goose', (env) => join(dirname(gooseConfigPath(env)), '.goosehints')),
+  instructionFile('deepseek', 'dsh', (env) => join(deepseekHome(env), 'AGENTS.md')),
   instructionFile(
+    'amp',
+    'amp',
+    (env) => join(ampConfigDir(env), 'AGENTS.md'),
+    undefined,
+    isAmpDetected,
+  ),
+  instructionFile('copilot-cli', 'copilot', (env) =>
+    join(copilotHome(env), 'copilot-instructions.md'),
+  ),
+  instructionFile(
+    'antigravity',
     'agy',
     (env) => join(antigravityConfigDir(env), 'rules', 'concord.md'),
     ANTIGRAVITY_RULE_HEADER,
     isAntigravityDetected,
   ),
-  instructionFile('devin', (env) => join(dirname(devinMcpConfigPath(env)), 'AGENTS.md')),
+  instructionFile('devin', 'devin', (env) => join(dirname(devinMcpConfigPath(env)), 'AGENTS.md')),
   {
+    harness: 'devin',
     executable: 'devin',
     path: (env) => join(dirname(devinMcpConfigPath(env)), 'config.json'),
     install: (existing) => upsertDevinUserHooksConfig(existing),
     uninstall: removeDevinUserHooksConfig,
   },
   {
+    harness: 'devin',
     executable: 'devin',
     registration: { id: 'devin', present: hasDevinMcpServer, owned: isConcordServerOwned },
     supported: devinCliSupportsDedicatedMcpConfig,
@@ -191,6 +207,7 @@ const USER_FILES: readonly UserFile[] = [
     uninstall: removeDevinMcpConfig,
   },
   {
+    harness: 'gemini',
     executable: 'gemini',
     registration: { id: 'gemini', present: hasMcpServer, owned: isConcordServerOwned },
     path: (env) => join(userHome(env), '.gemini', 'settings.json'),
@@ -199,6 +216,7 @@ const USER_FILES: readonly UserFile[] = [
     uninstall: removeMcpServer,
   },
   {
+    harness: 'cursor',
     executable: 'cursor',
     registration: { id: 'cursor', present: hasMcpServer, owned: isConcordServerOwned },
     path: (env) => join(userHome(env), '.cursor', 'mcp.json'),
@@ -206,6 +224,7 @@ const USER_FILES: readonly UserFile[] = [
     uninstall: removeMcpServer,
   },
   {
+    harness: 'grok',
     executable: 'grok',
     registration: { id: 'grok', present: hasGrokMcpServer, owned: isGrokConcordServerOwned },
     path: (env) => join(grokHome(env), 'config.toml'),
@@ -216,6 +235,7 @@ const USER_FILES: readonly UserFile[] = [
     },
   },
   {
+    harness: 'antigravity',
     executable: 'agy',
     isDetected: isAntigravityDetected,
     registration: { id: 'antigravity', present: hasMcpServer, owned: isConcordServerOwned },
@@ -225,6 +245,7 @@ const USER_FILES: readonly UserFile[] = [
   },
   instructionFile(
     'kiro',
+    'kiro',
     (env) => join(kiroHome(env), 'steering', 'concord.md'),
     KIRO_STEERING_HEADER,
     isKiroDetected,
@@ -232,14 +253,22 @@ const USER_FILES: readonly UserFile[] = [
   // Vibe loads `$VIBE_HOME/AGENTS.md` as its global instructions; the Concord
   // block there is the only channel carrying the peer-message trust guidance
   // when no project instruction file exists.
-  instructionFile('vibe', (env) => join(vibeHome(env), 'AGENTS.md'), undefined, isVibeDetected),
+  instructionFile(
+    'vibe',
+    'vibe',
+    (env) => join(vibeHome(env), 'AGENTS.md'),
+    undefined,
+    isVibeDetected,
+  ),
   {
+    harness: 'kiro',
     isDetected: isKiroDetected,
     path: kiroUserHooksPath,
     install: (existing, path) => upsertKiroHooks(existing, path),
     uninstall: withoutKiroHooks,
   },
   {
+    harness: 'kiro',
     isDetected: isKiroDetected,
     registration: { id: 'kiro', present: hasMcpServer, owned: isConcordServerOwned },
     path: kiroUserMcpPath,
@@ -247,6 +276,7 @@ const USER_FILES: readonly UserFile[] = [
     uninstall: removeMcpServer,
   },
   {
+    harness: 'cline',
     isDetected: clineDetected,
     paths: clineGlobalRulesPaths,
     installPaths: clineGlobalRulesInstallPaths,
@@ -257,6 +287,7 @@ const USER_FILES: readonly UserFile[] = [
     },
   },
   {
+    harness: 'cline',
     isDetected: clineDetected,
     registration: {
       id: 'cline',
@@ -379,10 +410,14 @@ export function applyGlobalMode(
     mcp?: boolean;
     registrations?: readonly string[];
     openclawFiles?: readonly string[];
+    /** Undefined updates every harness. A list skips the rest and does not remove their files. */
+    clients?: ReadonlySet<HarnessName>;
   } = {},
 ): GlobalModeReport {
   const owned = new Set(options.registrations);
-  const openclaw = applyOpenclawWorkspaces(env, enable, options.openclawFiles ?? []);
+  const openclaw = clientSelected(options.clients, 'openclaw')
+    ? applyOpenclawWorkspaces(env, enable, options.openclawFiles ?? [])
+    : { files: [...(options.openclawFiles ?? [])], written: [], warnings: [] };
   const report: GlobalModeReport = {
     written: openclaw.written,
     warnings: openclaw.warnings,
@@ -391,9 +426,12 @@ export function applyGlobalMode(
   };
   const mcp = options.mcp !== false;
   for (const file of USER_FILES) {
+    if (!clientSelected(options.clients, file.harness)) continue;
     if (mcp || file.registration === undefined) applyFile(env, file, enable, owned, report);
   }
-  if (mcp) applyClaude(env, enable, owned, report);
+  if (mcp && clientSelected(options.clients, 'claude-code')) {
+    applyClaude(env, enable, owned, report);
+  }
   report.registrations = [...owned].sort();
   return report;
 }

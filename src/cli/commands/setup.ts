@@ -16,6 +16,11 @@ import { readUserConfig, writeUserConfig } from '../../config/user-config.js';
 import { standaloneInstall, standaloneUpgrade } from '../../config/install-mode.js';
 import { installConcord } from '../../install/index.js';
 import {
+  clientSelected,
+  parseSetupClients,
+  UnknownSetupClientError,
+} from '../../domain/setup-clients.js';
+import {
   installGlobalAdapters,
   renderAdapterReport,
   type AdapterReport,
@@ -46,6 +51,11 @@ export interface SetupOptions {
   repoFiles?: boolean;
   /** Save whether sessions repair their own harness adapter; undefined leaves it. */
   autoAdapters?: boolean;
+  /**
+   * Comma-separated harness ids. Undefined configures every client, as setup
+   * does today. `claude` is an alias of `claude-code`.
+   */
+  clients?: string;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -245,6 +255,8 @@ export function ensureConcordIgnored(concordPath: string): void {
  * which would be a second network no cloud agent could reach.
  */
 export async function runSetup(cwd: string, options: SetupOptions = {}): Promise<SetupResult> {
+  // Reject a bad id before any store, instruction, or client file is written.
+  const clients = parseSetupClients(options.clients);
   const env = options.env ?? process.env;
   const repoRoot = resolveRepoRoot(cwd, env);
   const cloud = cloudTargetFor(repoRoot, env);
@@ -268,26 +280,35 @@ export async function runSetup(cwd: string, options: SetupOptions = {}): Promise
   // dirty its working tree. `--repo-files` writes them anyway.
   const globalOn = options.global ?? readUserConfig(env).globalMode === true;
   const writeRepoFiles = options.repoFiles === true || !globalOn;
-  const written = writeRepoFiles ? installConcord(repoRoot) : [];
+  const written = writeRepoFiles ? installConcord(repoRoot, clients) : [];
   let adapters: AdapterReport[] = [];
-  if (options.claudeHooks === true) {
+  if (options.claudeHooks === true && clientSelected(clients, 'claude-code')) {
     written.push(installClaudeHook(repoRoot));
   }
   if (options.mcp !== false) {
     if (writeRepoFiles) {
-      written.push(installDevinHooks(repoRoot));
-      written.push(...installMcpConfigs(repoRoot));
-      written.push(installAntigravityHooks(repoRoot));
-      written.push(installKiroWorkspaceHooks(repoRoot));
+      if (clientSelected(clients, 'devin')) written.push(installDevinHooks(repoRoot));
+      written.push(...installMcpConfigs(repoRoot, clients));
+      if (clientSelected(clients, 'antigravity')) written.push(installAntigravityHooks(repoRoot));
+      if (clientSelected(clients, 'kiro')) written.push(installKiroWorkspaceHooks(repoRoot));
     }
     // Global mode owns a user-level Cursor entry; without it, one is a stale
-    // registration that would shadow this repository's pinned one.
-    const migratedCursorConfig = globalOn ? undefined : removeGlobalCursorConcord(env);
-    if (migratedCursorConfig !== undefined) written.push(migratedCursorConfig);
-    written.push(installCodexMcpConfig(env));
-    const importedHooks = removeImportedCursorHooks(env);
-    if (importedHooks !== undefined) written.push(importedHooks);
-    if (writeRepoFiles) written.push(installDevinMcpConfig(env, repoRoot));
+    // registration that would shadow this repository's pinned one. Leaving
+    // Cursor out of --clients must not delete that entry.
+    if (!globalOn && clientSelected(clients, 'cursor')) {
+      const migratedCursorConfig = removeGlobalCursorConcord(env);
+      if (migratedCursorConfig !== undefined) written.push(migratedCursorConfig);
+    }
+    if (clientSelected(clients, 'codex')) written.push(installCodexMcpConfig(env));
+    // Imported Cursor commands live in Codex's hooks file. Skip the file when
+    // Codex itself is not being configured.
+    if (clientSelected(clients, 'codex')) {
+      const importedHooks = removeImportedCursorHooks(env);
+      if (importedHooks !== undefined) written.push(importedHooks);
+    }
+    if (writeRepoFiles && clientSelected(clients, 'devin')) {
+      written.push(installDevinMcpConfig(env, repoRoot));
+    }
   }
   // Global mode runs inside the adapter step, before readiness is judged, so the
   // user-level settings it writes count when the repository holds no copies.
@@ -299,6 +320,7 @@ export async function runSetup(cwd: string, options: SetupOptions = {}): Promise
       mcp: options.mcp !== false,
       registrations: saved.globalRegistrations ?? [],
       openclawFiles: saved.globalOpenclawFiles ?? [],
+      ...(clients === undefined ? {} : { clients }),
     });
     written.push(
       writeUserConfig(env, {
@@ -313,7 +335,19 @@ export async function runSetup(cwd: string, options: SetupOptions = {}): Promise
   // real harness homes unless adapter installation was explicitly requested.
   const installAdapters = options.adapters ?? (options.mcp !== false && options.env === undefined);
   if (installAdapters) {
-    adapters = installGlobalAdapters(import.meta.url, env, repoRoot, undefined, applyGlobal);
+    const installed = installGlobalAdapters(
+      import.meta.url,
+      env,
+      repoRoot,
+      undefined,
+      applyGlobal,
+      clients,
+    );
+    // --require-adapters and the printed report judge only the named clients.
+    adapters =
+      clients === undefined
+        ? installed
+        : installed.filter((adapter) => clients.has(adapter.harness));
     for (const adapter of adapters) {
       if (adapter.installedPath !== undefined) written.push(adapter.installedPath);
     }
@@ -365,6 +399,10 @@ export function registerSetupCommand(program: Command): void {
       'also install an opt-in Claude Code PreToolUse overlap hook into .claude/settings.json',
     )
     .option('--no-mcp', 'skip MCP client registration; write local state and instructions only')
+    .option(
+      '--clients <list>',
+      'configure only these client ids, comma-separated (default: every client; claude means claude-code)',
+    )
     .option('--no-adapters', 'skip global harness adapter installation')
     .option('--require-adapters', 'fail unless every detected harness adapter is ready')
     .option('--global', 'let agents use Concord in repositories that were not set up')
@@ -377,6 +415,7 @@ export function registerSetupCommand(program: Command): void {
     .option('--no-auto-adapters', 'only report a missing harness adapter')
     .action(async (options) => {
       try {
+        parseSetupClients(options.clients);
         if (await maybeUpgradeBeforeSetup()) return;
 
         const global = await resolveGlobalChoice({
@@ -399,6 +438,7 @@ export function registerSetupCommand(program: Command): void {
           ...(global === undefined ? {} : { global }),
           ...(options.repoFiles === true ? { repoFiles: true } : {}),
           ...(autoAdapters === undefined ? {} : { autoAdapters }),
+          ...(options.clients === undefined ? {} : { clients: options.clients }),
         };
         if (options.claudeHooks === true) {
           setupOptions.claudeHooks = true;
@@ -450,7 +490,7 @@ export function registerSetupCommand(program: Command): void {
           );
         }
       } catch (error) {
-        if (!(error instanceof McpConfigParseError)) {
+        if (!(error instanceof McpConfigParseError || error instanceof UnknownSetupClientError)) {
           throw error;
         }
         process.stderr.write(`${error.message}\n`);
