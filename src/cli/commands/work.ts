@@ -285,6 +285,12 @@ function toolArguments(
   return args;
 }
 
+/** True when the merged start arguments have no `task_id` text. */
+function startTaskMissing(args: JsonObject): boolean {
+  const taskId = args['task_id'];
+  return typeof taskId !== 'string' || taskId.trim() === '';
+}
+
 function toolOutput(result: z.infer<typeof toolResultSchema>): WorkRunResult {
   const text = result.content.flatMap((block) => (block.text === undefined ? [] : [block.text]));
   const message = text.join('\n').trim();
@@ -340,9 +346,12 @@ export async function runWork(
     client = new Client({ name: 'concord-cli', version: VERSION });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    const args = toolArguments(action, json, flags, kind);
+    // JSON may carry task_id without --task, so this is not a Commander required option.
+    if (action === 'start' && startTaskMissing(args)) return failure('--task is required');
     const raw = await client.callTool({
       name: `${action}_work`,
-      arguments: toolArguments(action, json, flags, kind),
+      arguments: args,
     });
     // The in-memory transport hands objects over unserialized; a stdio client
     // would only ever see the JSON form.
@@ -365,6 +374,12 @@ function collectList(value: string, previous: string[] | undefined): string[] {
 function parseVersion(value: string): number {
   if (!/^[1-9]\d*$/u.test(value)) throw new InvalidArgumentError('Expected a positive integer.');
   return Number(value);
+}
+
+function flagSpec(action: WorkAction, name: FlagName): FlagSpec {
+  const flag = FLAGS[name];
+  if (action === 'start' && name === 'task') return { ...flag, help: 'Required task id' };
+  return flag;
 }
 
 function addFlag(command: Command, flag: FlagSpec): void {
@@ -416,7 +431,7 @@ export function registerWorkCommand(program: Command, telemetry?: TelemetryRecor
       .option('--json <file|->', 'Tool arguments as a JSON object in a UTF-8 file, or - for stdin')
       .option('--agent <id>', 'Agent id; defaults to CONCORD_AGENT_ID, then to the current session')
       .option('--kind <kind>', 'Agent kind; defaults to CONCORD_AGENT_KIND');
-    for (const name of ACTION_FLAGS[action]) addFlag(command, FLAGS[name]);
+    for (const name of ACTION_FLAGS[action]) addFlag(command, flagSpec(action, name));
     command.action(async (options) => {
       const startedAt = performance.now();
       const { json, ...flags } = commandOptionsSchema.parse(options);
