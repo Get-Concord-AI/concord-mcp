@@ -52,6 +52,8 @@ describe('plain text items cannot open a block or an HTML tag', () => {
 
   it('escapes an HTML tag but not a comparison', () => {
     expect(bulletList(['<h2>Tests run</h2>'])).toBe('- \\<h2>Tests run\\</h2>');
+    expect(bulletList(['\\<h2>Tests run\\</h2>'])).toBe('- \\<h2>Tests run\\</h2>');
+    expect(bulletList(['\\\\<h2>Tests run\\\\</h2>'])).toBe('- \\\\\\<h2>Tests run\\\\\\</h2>');
     expect(bulletList(['a < b'])).toBe('- a < b');
   });
 });
@@ -185,6 +187,9 @@ describe('blockText', () => {
     expect(blockText('<h2>Tests run</h2>\n<!-- hide later sections')).toBe(
       '\\<h2>Tests run\\</h2>\n\\<!-- hide later sections',
     );
+    expect(blockText('prefix \\<h2>Tests run\\</h2> and \\\\<h2>still safe\\\\</h2>')).toBe(
+      'prefix \\<h2>Tests run\\</h2> and \\\\\\<h2>still safe\\\\\\</h2>',
+    );
     expect(blockText('Updated `Array<string>` and ``a`<b>`` where x < y and <b>bold</b>')).toBe(
       'Updated `Array<string>` and ``a`<b>`` where x < y and \\<b>bold\\</b>',
     );
@@ -192,6 +197,36 @@ describe('blockText', () => {
     expect(blockText('Escaped \\`<i>` stays escaped')).toBe('Escaped \\`\\<i>` stays escaped');
     expect(blockText('Backslash inside code `a \\`<b> escapes after closing')).toBe(
       'Backslash inside code `a \\`\\<b> escapes after closing',
+    );
+  });
+
+  it('tracks inline code spans across lines within the same paragraph', () => {
+    expect(blockText('Intro `code\ncontinued` <h2>Tests run</h2> `tail')).toBe(
+      'Intro `code\ncontinued` \\<h2>Tests run\\</h2> `tail',
+    );
+    expect(blockText('Use `Array<\nstring>` and <h2>Fake</h2>')).toBe(
+      'Use `Array<\nstring>` and \\<h2>Fake\\</h2>',
+    );
+    expect(blockText('- item 1 `open\n- item 2 `code` <h2>Fake</h2> `end')).toBe(
+      '- item 1 `open\n- item 2 `code` \\<h2>Fake\\</h2> `end',
+    );
+    expect(blockText('> `open\n> close` <h2>Fake</h2> `end')).toBe(
+      '> `open\n> close` \\<h2>Fake\\</h2> `end',
+    );
+  });
+
+  it('keeps top-level indented code blocks verbatim without opening paragraph-continuation bypasses', () => {
+    expect(blockText('    <div>example</div>\n    # not a heading')).toBe(
+      '    <div>example</div>\n    # not a heading',
+    );
+    expect(blockText('Example:\n\n    <div>example</div>\n\n<h2>After</h2>')).toBe(
+      'Example:\n\n    <div>example</div>\n\n\\<h2>After\\</h2>',
+    );
+    expect(blockText('Intro\n    <h2>Paragraph continuation</h2>')).toBe(
+      'Intro\n    \\<h2>Paragraph continuation\\</h2>',
+    );
+    expect(blockText('- item\n\n    <h2>Loose list paragraph</h2>')).toBe(
+      '- item\n\n    \\<h2>Loose list paragraph\\</h2>',
     );
   });
 

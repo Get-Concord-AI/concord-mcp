@@ -18,9 +18,24 @@ export function singleLine(value: string): string {
     .join(' ');
 }
 
-/** Keep an HTML tag in agent text from being rendered as markup. */
+function oddLeadingBackslashes(text: string, index: number): boolean {
+  let count = 0;
+  for (let cursor = index - 1; cursor >= 0 && text[cursor] === '\\'; cursor -= 1) {
+    count += 1;
+  }
+  return count % 2 === 1;
+}
+
+/**
+ * Keep an HTML tag in agent text from being rendered as markup. When an odd
+ * number of backslashes already precedes `<`, CommonMark already treats the `<`
+ * as escaped; prepending another backslash would pair them into a literal
+ * backslash and reactivate the tag.
+ */
 function escapeTags(value: string): string {
-  return value.replace(/<(?=[A-Za-z/!?])/g, '\\<');
+  return value.replace(/<(?=[A-Za-z/!?])/g, (match, offset: number, source: string) =>
+    oddLeadingBackslashes(source, offset) ? match : `\\${match}`,
+  );
 }
 
 /**
@@ -45,40 +60,49 @@ export function plainText(value: string): string {
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const HEADING_LINE = /^( {0,3})(#{1,6})(?=\s|$)/u;
 const UNDERLINE_LINE = /^( {0,3})([=-])(?=\2*\s*$)/u;
+const BLANK_LINE = /^[ \t]*$/u;
+const INDENTED_CODE_LINE = /^(?: {4}| {0,3}\t)/u;
+const LIST_ITEM_START = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/u;
+const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u;
 
 interface BacktickRun {
   readonly start: number;
   readonly end: number;
 }
 
-function oddLeadingBackslashes(line: string, index: number): boolean {
-  let count = 0;
-  for (let cursor = index - 1; cursor >= 0 && line[cursor] === '\\'; cursor -= 1) {
-    count += 1;
+function stripBlockquotes(line: string): { depth: number; content: string } {
+  let depth = 0;
+  let content = line;
+  for (;;) {
+    const match = /^ {0,3}> ?/u.exec(content);
+    if (match === null) break;
+    depth += 1;
+    content = content.slice(match[0].length);
   }
-  return count % 2 === 1;
+  return { depth, content };
 }
 
 /**
- * Escape HTML tags on a non-fenced line outside matched inline code spans.
- * Indexed by backtick-run length so adversarial inputs stay linear in length,
- * honoring CommonMark's rule that an escaped leading backtick cannot open a
- * code span while backslashes inside a code span are literal.
+ * Escape HTML tags in a paragraph outside matched inline code spans (including
+ * multiline code spans within the same paragraph). Indexed by backtick-run
+ * length so adversarial inputs stay linear in length, honoring CommonMark's
+ * rule that an escaped leading backtick cannot open a code span while
+ * backslashes inside a code span are literal.
  */
-function escapeTagsOutsideCode(line: string): string {
-  if (!line.includes('<')) return line;
-  if (!line.includes('`')) return escapeTags(line);
+function escapeTagsOutsideCode(text: string): string {
+  if (!text.includes('<')) return text;
+  if (!text.includes('`')) return escapeTags(text);
 
   const runs: BacktickRun[] = [];
   const closersByLength = new Map<number, number[]>();
   let index = 0;
-  while (index < line.length) {
-    if (line[index] !== '`') {
+  while (index < text.length) {
+    if (text[index] !== '`') {
       index += 1;
       continue;
     }
     const start = index;
-    while (index < line.length && line[index] === '`') index += 1;
+    while (index < text.length && text[index] === '`') index += 1;
     const runIndex = runs.length;
     runs.push({ start, end: index });
     const length = index - start;
@@ -94,7 +118,7 @@ function escapeTagsOutsideCode(line: string): string {
   for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
     const run = runs[runIndex];
     if (run === undefined || run.start < cursor) continue;
-    const escapedFirst = oddLeadingBackslashes(line, run.start);
+    const escapedFirst = oddLeadingBackslashes(text, run.start);
     const openStart = escapedFirst ? run.start + 1 : run.start;
     const openLength = run.end - openStart;
     if (openLength === 0) continue;
@@ -113,13 +137,13 @@ function escapeTagsOutsideCode(line: string): string {
     const closer = runs[closerRunIndex];
     if (closer === undefined) continue;
 
-    output += escapeTags(line.slice(cursor, openStart));
-    output += line.slice(openStart, closer.end);
+    output += escapeTags(text.slice(cursor, openStart));
+    output += text.slice(openStart, closer.end);
     cursor = closer.end;
     runIndex = closerRunIndex;
   }
 
-  output += escapeTags(line.slice(cursor));
+  output += escapeTags(text.slice(cursor));
   return output;
 }
 
@@ -127,12 +151,24 @@ function escapeTagsOutsideCode(line: string): string {
  * Multi-line agent text that keeps its lines, lists and code, but cannot open a
  * section of the artifact or hide later sections: headings, heading underlines,
  * and raw HTML tags/comments outside code are escaped, and a code fence the
- * text leaves open is closed. Lines inside a fence are code and are kept
- * verbatim.
+ * text leaves open is closed. Fenced and top-level indented code blocks are
+ * kept verbatim.
  */
 export function blockText(value: string): string {
   let fence: { char: string; length: number } | undefined;
-  const lines = value.split(/\r\n|[\r\n\u2028\u2029]/u).map((line) => {
+  const output: string[] = [];
+  const paragraph: string[] = [];
+  let paragraphQuoteDepth = 0;
+  let inList = false;
+
+  const flushParagraph = (): void => {
+    if (paragraph.length === 0) return;
+    output.push(escapeTagsOutsideCode(paragraph.join('\n')));
+    paragraph.length = 0;
+    paragraphQuoteDepth = 0;
+  };
+
+  for (const line of value.split(/\r\n|[\r\n\u2028\u2029]/u)) {
     const match = FENCE_OPEN.exec(line);
     const marker = match?.[1];
     const rest = match?.[2] ?? '';
@@ -143,19 +179,57 @@ export function blockText(value: string): string {
         marker.length >= fence.length &&
         rest.trim() === '';
       if (closes) fence = undefined;
-      return line;
+      output.push(line);
+      continue;
     }
     // CommonMark §4.5: a backtick fence info string cannot contain backticks.
     if (marker !== undefined && !(marker.startsWith('`') && rest.includes('`'))) {
+      flushParagraph();
+      inList = false;
       fence = { char: marker.charAt(0), length: marker.length };
-      return line;
+      output.push(line);
+      continue;
     }
-    return escapeTagsOutsideCode(
-      line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2'),
-    );
-  });
-  if (fence !== undefined) lines.push(fence.char.repeat(fence.length));
-  return lines.join('\n');
+    if (BLANK_LINE.test(line)) {
+      flushParagraph();
+      output.push(line);
+      continue;
+    }
+    // CommonMark §4.4: top-level indented code blocks cannot interrupt a paragraph
+    // (and loose-list continuations can be indented 4 spaces without being code).
+    if (paragraph.length === 0 && !inList && INDENTED_CODE_LINE.test(line)) {
+      output.push(line);
+      continue;
+    }
+
+    const safeLine = line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
+    const { depth: quoteDepth, content } = stripBlockquotes(safeLine);
+    if (quoteDepth === 0 && LIST_ITEM_START.test(safeLine)) {
+      inList = true;
+    } else if (quoteDepth > 0 || !INDENTED_CODE_LINE.test(safeLine)) {
+      inList = false;
+    }
+
+    if ((quoteDepth > 0 && BLANK_LINE.test(content)) || THEMATIC_BREAK.test(content)) {
+      flushParagraph();
+      output.push(safeLine);
+      continue;
+    }
+    if (
+      paragraph.length > 0 &&
+      (quoteDepth > paragraphQuoteDepth || LIST_ITEM_START.test(content))
+    ) {
+      flushParagraph();
+    }
+    if (paragraph.length === 0) {
+      paragraphQuoteDepth = quoteDepth;
+    }
+    paragraph.push(safeLine);
+  }
+
+  flushParagraph();
+  if (fence !== undefined) output.push(fence.char.repeat(fence.length));
+  return output.join('\n');
 }
 
 /** Wrap text in an inline code span that no backtick inside it can close early. */

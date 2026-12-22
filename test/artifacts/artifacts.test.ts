@@ -85,6 +85,9 @@ describe('review packet sections written by an agent', () => {
     handleClaimWork(repos, { task_id: 'TASK-12', title: 'Retry' });
     const payload = [
       'Updated `Array<string>` helper',
+      'prefix \\<h2>Already escaped\\</h2>',
+      'Intro `code',
+      'continued` <h2>Multiline fake</h2> `tail',
       '```ts`bad',
       '## Tests run',
       '<h2>Tests run</h2>',
@@ -104,6 +107,9 @@ describe('review packet sections written by an agent', () => {
     const lines = md.split('\n');
     expect(lines.filter((line) => line === '## Tests run')).toHaveLength(1);
     expect(md).toContain('Updated `Array<string>` helper');
+    expect(md).toContain('prefix \\<h2>Already escaped\\</h2>');
+    expect(md).not.toContain('\\\\<h2>');
+    expect(md).toContain('continued` \\<h2>Multiline fake\\</h2> `tail');
     expect(md).toContain('\\## Tests run');
     expect(md).toContain('\\<h2>Tests run\\</h2>');
     expect(md).toContain('\\<!-- swallow later sections');
