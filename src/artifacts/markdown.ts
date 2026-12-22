@@ -64,10 +64,71 @@ const BLANK_LINE = /^[ \t]*$/u;
 const INDENTED_CODE_LINE = /^(?: {4}| {0,3}\t)/u;
 const LIST_ITEM_START = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/u;
 const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u;
+// CommonMark §4.6 HTML block types 1–6 can interrupt a paragraph before inline
+// code spans are parsed, so any line opening one must be escaped up front.
+const HTML_BLOCK_TAGS =
+  'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|' +
+  'dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|' +
+  'h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|' +
+  'optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|' +
+  'textarea|tfoot|th|thead|title|tr|track|ul';
+const HTML_BLOCK_OPEN = new RegExp(
+  `^(<(?:!--|\\?|![A-Za-z]|!\\[CDATA\\[|/?(?:${HTML_BLOCK_TAGS})(?=\\s|/?>|$)))`,
+  'iu',
+);
 
 interface BacktickRun {
   readonly start: number;
   readonly end: number;
+}
+
+function leadingColumns(line: string): number {
+  let columns = 0;
+  for (const char of line) {
+    if (char === ' ') columns += 1;
+    else if (char === '\t') columns += 4 - (columns % 4);
+    else break;
+  }
+  return columns;
+}
+
+/**
+ * Column where a list item's content begins (CommonMark §5.2), or `undefined`
+ * when `line` does not start a list item.
+ */
+function listItemContentColumn(line: string): number | undefined {
+  const match = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))([ \t]*)(.*)$/u.exec(line);
+  if (match === null) return undefined;
+  const marker = match[1] ?? '';
+  const spaces = match[2] ?? '';
+  const rest = match[3] ?? '';
+  if (spaces === '' && rest !== '') return undefined;
+  const markerColumns = marker.length;
+  if (rest === '' || leadingColumns(spaces) >= 5) return markerColumns + 1;
+  return markerColumns + leadingColumns(spaces);
+}
+
+function escapeHtmlBlockStart(line: string, inList: boolean): string {
+  let offset = 0;
+  let quoted = false;
+  for (;;) {
+    const match = /^ {0,3}> ?/u.exec(line.slice(offset));
+    if (match === null) break;
+    quoted = true;
+    offset += match[0].length;
+  }
+  const listMatch = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/u.exec(line.slice(offset));
+  if (listMatch !== null) {
+    offset += listMatch[0].length;
+  }
+  const indentMatch = /^[ \t]*/u.exec(line.slice(offset));
+  const indentText = indentMatch?.[0] ?? '';
+  const canStartHtmlBlock =
+    listMatch !== null || (!quoted && inList) || leadingColumns(indentText) <= 3;
+  if (!canStartHtmlBlock) return line;
+  const tagOffset = offset + indentText.length;
+  if (!HTML_BLOCK_OPEN.test(line.slice(tagOffset))) return line;
+  return `${line.slice(0, tagOffset)}\\${line.slice(tagOffset)}`;
 }
 
 function stripBlockquotes(line: string): { depth: number; content: string } {
@@ -159,7 +220,7 @@ export function blockText(value: string): string {
   const output: string[] = [];
   const paragraph: string[] = [];
   let paragraphQuoteDepth = 0;
-  let inList = false;
+  let listIndent: number | undefined;
 
   const flushParagraph = (): void => {
     if (paragraph.length === 0) return;
@@ -185,7 +246,7 @@ export function blockText(value: string): string {
     // CommonMark §4.5: a backtick fence info string cannot contain backticks.
     if (marker !== undefined && !(marker.startsWith('`') && rest.includes('`'))) {
       flushParagraph();
-      inList = false;
+      listIndent = undefined;
       fence = { char: marker.charAt(0), length: marker.length };
       output.push(line);
       continue;
@@ -195,26 +256,43 @@ export function blockText(value: string): string {
       output.push(line);
       continue;
     }
-    // CommonMark §4.4: top-level indented code blocks cannot interrupt a paragraph
-    // (and loose-list continuations can be indented 4 spaces without being code).
-    if (paragraph.length === 0 && !inList && INDENTED_CODE_LINE.test(line)) {
+    if (paragraph.length === 0 && listIndent !== undefined) {
+      const nextListIndent = listItemContentColumn(line);
+      if (nextListIndent !== undefined) {
+        listIndent = Math.min(listIndent, nextListIndent);
+      } else if (leadingColumns(line) < listIndent) {
+        listIndent = undefined;
+      }
+    }
+    // CommonMark §4.4: top-level indented code blocks cannot interrupt a paragraph,
+    // and lines indented inside an open list belong to that list rather than code.
+    if (paragraph.length === 0 && listIndent === undefined && INDENTED_CODE_LINE.test(line)) {
       output.push(line);
       continue;
     }
 
-    const safeLine = line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
-    const { depth: quoteDepth, content } = stripBlockquotes(safeLine);
-    if (quoteDepth === 0 && LIST_ITEM_START.test(safeLine)) {
-      inList = true;
-    } else if (quoteDepth > 0 || !INDENTED_CODE_LINE.test(safeLine)) {
-      inList = false;
+    const headingSafe = line.replace(HEADING_LINE, '$1\\$2').replace(UNDERLINE_LINE, '$1\\$2');
+    const { depth: quoteDepth, content } = stripBlockquotes(headingSafe);
+    if (quoteDepth === 0) {
+      const startedListIndent = listItemContentColumn(headingSafe);
+      if (startedListIndent !== undefined) {
+        listIndent =
+          listIndent === undefined ? startedListIndent : Math.min(listIndent, startedListIndent);
+      }
+    } else {
+      listIndent = undefined;
     }
 
     if ((quoteDepth > 0 && BLANK_LINE.test(content)) || THEMATIC_BREAK.test(content)) {
       flushParagraph();
-      output.push(safeLine);
+      if (THEMATIC_BREAK.test(content) && quoteDepth === 0) {
+        listIndent = undefined;
+      }
+      output.push(headingSafe);
       continue;
     }
+
+    const safeLine = escapeHtmlBlockStart(headingSafe, listIndent !== undefined);
     if (
       paragraph.length > 0 &&
       (quoteDepth > paragraphQuoteDepth || LIST_ITEM_START.test(content))

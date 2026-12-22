@@ -213,6 +213,11 @@ describe('blockText', () => {
     expect(blockText('> `open\n> close` <h2>Fake</h2> `end')).toBe(
       '> `open\n> close` \\<h2>Fake\\</h2> `end',
     );
+    expect(blockText('Intro `code\n<!-- hide `')).toBe('Intro `code\n\\<!-- hide `');
+    expect(blockText('Intro `code\n<!-- a ` <h2>Fake</h2> ` b')).toBe(
+      'Intro `code\n\\<!-- a ` \\<h2>Fake\\</h2> ` b',
+    );
+    expect(blockText('Use `Array\n<string>` here')).toBe('Use `Array\n<string>` here');
   });
 
   it('keeps top-level indented code blocks verbatim without opening paragraph-continuation bypasses', () => {
@@ -227,6 +232,11 @@ describe('blockText', () => {
     );
     expect(blockText('- item\n\n    <h2>Loose list paragraph</h2>')).toBe(
       '- item\n\n    \\<h2>Loose list paragraph\\</h2>',
+    );
+    expect(blockText('- item\n  note\n\n    <!-- hide')).toBe('- item\n  note\n\n    \\<!-- hide');
+    expect(blockText('- item\nlazy\n\n    <!-- hide')).toBe('- item\nlazy\n\n    \\<!-- hide');
+    expect(blockText('- item\n\nNormal paragraph.\n\n    <div>code after list</div>')).toBe(
+      '- item\n\nNormal paragraph.\n\n    <div>code after list</div>',
     );
   });
 
