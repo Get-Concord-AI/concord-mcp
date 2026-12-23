@@ -256,6 +256,43 @@ describe('concord check', () => {
     }
   });
 
+  it('flags a checked root path against an active task claiming the absolute checkout root', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'concord-check-abs-root-'));
+    const checkout = join(parent, 'repo');
+    const sibling = join(parent, 'other');
+    const normalizedRoot = checkout.replaceAll('\\', '/');
+    const checkoutRepos: Repositories = { ...repos, checkoutRoot: checkout };
+
+    try {
+      handleClaimWork(checkoutRepos, {
+        task_id: 'T-ABS-ROOT',
+        title: 'Absolute root',
+        expected_files: [checkout, `${checkout}/`],
+      });
+      handleClaimWork(checkoutRepos, {
+        task_id: 'T-OUT',
+        title: 'Outside',
+        expected_files: [join(sibling, 'notes.md')],
+      });
+
+      expect(
+        checkFileOverlaps(checkoutRepos, ['.'], undefined, { platform: process.platform }),
+      ).toEqual([
+        {
+          taskId: 'T-ABS-ROOT',
+          title: 'Absolute root',
+          reasons: [`same file(s): ${normalizedRoot}`],
+          kinds: ['same_file'],
+        },
+      ]);
+      expect(
+        checkFileOverlaps(checkoutRepos, ['.'], 'T-ABS-ROOT', { platform: process.platform }),
+      ).toEqual([]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
   it('renders a usage hint when no files are given', () => {
     expect(renderCheck([], [])).toContain('Usage: concord check');
   });

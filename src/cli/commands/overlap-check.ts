@@ -50,12 +50,17 @@ export function checkFileOverlaps(
     ),
   };
 
+  const isCheckoutRoot = (entry: string): boolean =>
+    checkingRoot && pathOptions.pathsFromCheckout?.get(entry) === '';
+
   const warnings: OverlapWarning[] = [];
   for (const task of otherClaims) {
     const claimedEntries = task.expectedFiles
       .map(normalizeClaimEntry)
       .filter((entry) => entry !== '');
-    const shared = claimedEntries.filter((entry) => byKey.has(claimKey(entry)));
+    const shared = claimedEntries.filter(
+      (entry) => byKey.has(claimKey(entry)) || isCheckoutRoot(entry),
+    );
     const sharedKeys = new Set(shared.map(claimKey));
     const covered = wanted.filter(
       (file) =>
