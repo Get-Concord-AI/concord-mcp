@@ -129,7 +129,8 @@ export function isRootClaim(entry: string): boolean {
   return entry.trim() !== '' && normalizePath(entry) === '';
 }
 
-function normalizeClaimEntry(entry: string): string {
+/** Normalize a declared claim entry, preserving root claims as `.`. */
+export function normalizeClaimEntry(entry: string): string {
   return isRootClaim(entry) ? '.' : normalizePath(entry);
 }
 

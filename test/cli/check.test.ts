@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { checkFileOverlaps, renderCheck } from '../../src/cli/commands/check.js';
@@ -152,6 +156,104 @@ describe('concord check', () => {
         kinds: ['same_file'],
       },
     ]);
+  });
+
+  it.each(ROOT_CLAIMS)('flags checked root path %j against an active root claim', (root) => {
+    handleClaimWork(repos, { task_id: 'T1', title: 'Owns repo', expected_files: ['./'] });
+
+    expect(checkFileOverlaps(repos, [root])).toEqual([
+      {
+        taskId: 'T1',
+        title: 'Owns repo',
+        reasons: ['same file(s): .'],
+        kinds: ['same_file'],
+      },
+    ]);
+  });
+
+  it.each(ROOT_CLAIMS)('flags checked root path %j against an active file claim', (root) => {
+    handleClaimWork(repos, {
+      task_id: 'T1',
+      title: 'Owns page',
+      expected_files: ['src/app/page.tsx'],
+    });
+
+    expect(checkFileOverlaps(repos, [root])).toEqual([
+      {
+        taskId: 'T1',
+        title: 'Owns page',
+        reasons: ['directory claim covers file(s): . -> src/app/page.tsx'],
+        kinds: ['same_file'],
+      },
+    ]);
+  });
+
+  it('excludes your own root claim when checking a root path with --task', () => {
+    handleClaimWork(repos, { task_id: 'MINE', title: 'Mine', expected_files: ['.'] });
+
+    expect(checkFileOverlaps(repos, ['.'], 'MINE')).toEqual([]);
+    expect(checkFileOverlaps(repos, ['.'])).toHaveLength(1);
+  });
+
+  it('ignores blank inputs and outside claims when checking a root path', () => {
+    handleClaimWork(repos, {
+      task_id: 'T1',
+      title: 'Outside and blank',
+      expected_files: ['', ' \t ', '..', '../other/file.ts'],
+    });
+
+    expect(checkFileOverlaps(repos, ['.'])).toEqual([]);
+    expect(checkFileOverlaps(repos, ['', ' \t '])).toEqual([]);
+  });
+
+  it('does not duplicate a file matched both directly and by a checked root path', () => {
+    handleClaimWork(repos, {
+      task_id: 'T1',
+      title: 'Owns page',
+      expected_files: ['src/app/page.tsx'],
+    });
+
+    expect(checkFileOverlaps(repos, ['.', 'src/app/page.tsx'])).toEqual([
+      {
+        taskId: 'T1',
+        title: 'Owns page',
+        reasons: ['same file(s): src/app/page.tsx'],
+        kinds: ['same_file'],
+      },
+    ]);
+  });
+
+  it('scopes a checked root path to the checkout for absolute file claims', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'concord-check-root-'));
+    const checkout = join(parent, 'repo');
+    const sibling = join(parent, 'other');
+    const insideFile = join(checkout, 'src', 'app.ts');
+    const outsideFile = join(sibling, 'notes.md');
+    const checkoutRepos: Repositories = { ...repos, checkoutRoot: checkout };
+
+    try {
+      handleClaimWork(checkoutRepos, {
+        task_id: 'T-IN',
+        title: 'Inside',
+        expected_files: [insideFile],
+      });
+      handleClaimWork(checkoutRepos, {
+        task_id: 'T-OUT',
+        title: 'Outside',
+        expected_files: [outsideFile],
+      });
+
+      const overlaps = checkFileOverlaps(checkoutRepos, ['.'], undefined, {
+        platform: process.platform,
+      });
+      expect(overlaps).toHaveLength(1);
+      expect(overlaps[0]?.taskId).toBe('T-IN');
+      expect(overlaps[0]?.reasons).toEqual([
+        `directory claim covers file(s): . -> ${insideFile.replaceAll('\\', '/')}`,
+      ]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   it('renders a usage hint when no files are given', () => {
