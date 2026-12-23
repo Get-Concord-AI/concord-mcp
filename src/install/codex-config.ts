@@ -11,6 +11,7 @@ import {
   tomlLines,
   type TomlAssignment,
   type TomlLine,
+  withoutTomlComment,
 } from './toml-lines.js';
 
 /** The TOML table Codex reads Concord's server definition from. */
@@ -171,14 +172,14 @@ function readStringArray(
   const oneLine = tomlStringArray(opening);
   if (oneLine !== undefined || !opening.startsWith('[')) return { args: oneLine, span: 1 };
 
-  const parts = [opening];
+  const parts = [withoutTomlComment(opening)];
   let span = 1;
   for (
     let index = header + 1 + at + 1;
     index < lines.length && lines[index]?.inValue === true;
     index += 1
   ) {
-    parts.push(lines[index]?.text.trim() ?? '');
+    parts.push(withoutTomlComment(lines[index]?.text ?? '').trim());
     span += 1;
   }
   return { args: tomlStringArray(parts.join(' ')), span };

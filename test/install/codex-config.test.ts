@@ -534,4 +534,33 @@ describe("removeCodexMcpServer with the user's own server", () => {
     expect(removeCodexMcpServer(source)).toBe(source);
     expect(upsertCodexMcpServer(source)).toBe(source);
   });
+
+  it.each([
+    ['after an element', ['args = [', '  "-y",', '  "@concord-ai/concord-mcp", # pinned', ']']],
+    ['after the opening [', ['args = [ # runner', '  "-y",', '  "@concord-ai/concord-mcp",', ']']],
+    [
+      'on its own line',
+      ['args = [', '  # runner flag', '  "-y",', '  "@concord-ai/concord-mcp",', ']'],
+    ],
+    [
+      'after a quoted #',
+      ['args = [', '  "@concord-ai/concord-mcp",', '  "keep#hash", # pinned', ']'],
+    ],
+  ])('reads a multiline args array with a comment %s', (_name, args) => {
+    const source = [
+      '[mcp_servers.concord]',
+      'command = "npx"',
+      ...args,
+      '',
+      '# terminal',
+      '[tui]',
+      'x = 1 # mine',
+      '',
+    ].join('\n');
+    const rest = '# terminal\n[tui]\nx = 1 # mine\n';
+    expect(upsertCodexMcpServer(source)).toBe(
+      `[mcp_servers.concord]\ncommand = "concord-mcp"\n\n${rest}`,
+    );
+    expect(removeCodexMcpServer(source)).toBe(rest);
+  });
 });
