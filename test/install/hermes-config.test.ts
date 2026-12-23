@@ -272,6 +272,23 @@ describe('Hermes MCP config', () => {
     });
   });
 
+  it("keeps the user's own hooks as written when it adds one to their list", () => {
+    const { env, path } = fixture();
+    // Hermes reads with PyYAML, where a bare `off` is a boolean and a quoted one is not.
+    const hooks = [
+      '    - command: mine.sh # my hook',
+      '      env: { FLAG: "off", COUNT: 1_000 }',
+      '    - command: mine.sh # the same hook to a reader that has no `off`',
+      '      env: { FLAG: off, COUNT: 1_000 }',
+    ].join('\n');
+    const source = `limit: 1_000\nhooks:\n  pre_llm_call:\n${hooks}\n`;
+    seed(path, source);
+    installHermesMcpConfig(env);
+    expect(readFileSync(path, 'utf8')).toContain(`${source}    - `);
+    uninstallHermesMcpConfig(env);
+    expect(readFileSync(path, 'utf8')).toBe(`${source}mcp_servers: {}\n`);
+  });
+
   it('is not installed without its hook', () => {
     const { env, path } = fixture();
     installHermesMcpConfig(env);

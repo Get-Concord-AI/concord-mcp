@@ -2,11 +2,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import { load } from 'js-yaml';
-import { isAlias, isMap, isNode, isScalar, parseDocument, visit, type Document } from 'yaml';
+import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit, type Document } from 'yaml';
 import { z } from 'zod';
 
 export type YamlValue =
-  string | number | boolean | null | YamlValue[] | { [key: string]: YamlValue };
+  | string
+  | number
+  | boolean
+  | null
+  | YamlValue[]
+  | { [key: string]: YamlValue };
 /** Everything `load` returns; `z.number()` alone refuses `.inf` and `.nan`. */
 export const yamlValueSchema: z.ZodType<YamlValue> = z.lazy(() =>
   z.union([
@@ -71,8 +76,17 @@ function applyChanges(
     const at = [...path, key];
     const previous = yamlMappingSchema.safeParse(before[key]);
     const next = yamlMappingSchema.safeParse(value);
-    if (previous.success && next.success && isMap(document.getIn(at, true))) {
+    const node = document.getIn(at, true);
+    const items = before[key];
+    if (previous.success && next.success && isMap(node)) {
       applyChanges(document, at, previous.data, next.data);
+    } else if (isSeq(node) && Array.isArray(items) && Array.isArray(value)) {
+      // An item that did not change keeps its node, so its quotes and comments stay too.
+      const unused = items.map((item, index) => ({ item, node: node.items[index] }));
+      node.items = value.map((item) => {
+        const kept = unused.findIndex((candidate) => isDeepStrictEqual(candidate.item, item));
+        return kept === -1 ? document.createNode(item) : unused.splice(kept, 1)[0]?.node;
+      });
     } else {
       document.setIn(at, document.createNode(value));
     }
