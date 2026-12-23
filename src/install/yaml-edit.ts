@@ -6,12 +6,7 @@ import { isAlias, isMap, isNode, isScalar, isSeq, parseDocument, visit, type Doc
 import { z } from 'zod';
 
 export type YamlValue =
-  | string
-  | number
-  | boolean
-  | null
-  | YamlValue[]
-  | { [key: string]: YamlValue };
+  string | number | boolean | null | YamlValue[] | { [key: string]: YamlValue };
 /** Everything `load` returns; `z.number()` alone refuses `.inf` and `.nan`. */
 export const yamlValueSchema: z.ZodType<YamlValue> = z.lazy(() =>
   z.union([
