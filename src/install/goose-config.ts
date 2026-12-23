@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
-import { dump, load } from 'js-yaml';
+import { load } from 'js-yaml';
 
 import { concordServerLaunch } from './server-launch.js';
+import { editYamlFile, isBlankYaml } from './yaml-edit.js';
 import { userHome } from '../config/paths.js';
 import { agentKindEnv } from './mcp-config.js';
 
@@ -25,14 +26,16 @@ type UnknownRecord = z.infer<typeof looseObjectSchema>;
 
 function readConfig(path: string): UnknownRecord {
   if (!existsSync(path)) return {};
-  const parsed: unknown = load(readFileSync(path, 'utf8'));
+  const source = readFileSync(path, 'utf8');
+  if (isBlankYaml(source)) return {};
+  const parsed: unknown = load(source);
   if (parsed === null || parsed === undefined) return {};
   return looseObjectSchema.parse(parsed);
 }
 
 function writeConfig(path: string, config: UnknownRecord): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, dump(config, { lineWidth: 100, noRefs: true }), { mode: 0o600 });
+  writeFileSync(path, editYamlFile(path, config), { mode: 0o600 });
 }
 
 export function gooseConfigInstalled(env: NodeJS.ProcessEnv = process.env): boolean {
