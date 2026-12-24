@@ -48,7 +48,11 @@ export interface Conversation {
 
 export type Intent =
   | { kind: 'load-tools' }
-  | { kind: 'concord'; operation: 'start_work' | 'update_work'; input: JsonObject }
+  | {
+      kind: 'concord';
+      operation: 'start_work' | 'update_work' | 'transfer_work' | 'finish_work';
+      input: JsonObject;
+    }
   | { kind: 'monitor'; command: string }
   | { kind: 'shell'; command: string }
   | { kind: 'tool'; name: string; input: JsonObject }
