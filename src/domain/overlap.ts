@@ -175,11 +175,9 @@ function containedPairs(
   b: readonly string[],
   options: OverlapPathOptions,
 ): string[] {
-  const left = [...new Set(claimEntries(a))];
-  const right = [...new Set(claimEntries(b))];
   const pairs = new Set<string>();
-  for (const x of left) {
-    for (const y of right) {
+  for (const x of a) {
+    for (const y of b) {
       if (containsPath(x, y, options)) {
         pairs.add(`${x} -> ${y}`);
       } else if (containsPath(y, x, options)) {
@@ -229,9 +227,28 @@ function isParentChild(candidate: OverlapSurface, task: TaskRecord): boolean {
   return candidate.parentTaskId === task.taskId || task.parentTaskId === candidate.taskId;
 }
 
+/** Prepared only for the lifetime of a single overlap scan. */
+interface PreparedSurface {
+  files: string[];
+  dirs: string[];
+  modules: string[];
+  domains: string[];
+  riskTags: string[];
+}
+
+function prepare(surface: OverlapSurface): PreparedSurface {
+  return {
+    files: [...new Set(claimEntries(surface.expectedFiles))],
+    dirs: directories(surface.expectedFiles),
+    modules: tokensOf(surface.modules),
+    domains: tokensOf(surface.domains),
+    riskTags: tokensOf(surface.riskTags),
+  };
+}
+
 function detailsFor(
-  candidate: OverlapSurface,
-  existing: OverlapSurface,
+  candidate: PreparedSurface,
+  existing: PreparedSurface,
   options: OverlapPathOptions,
 ): { reasons: string[]; kinds: OverlapKind[] } {
   const reasons: string[] = [];
@@ -239,16 +256,12 @@ function detailsFor(
 
   // Root claims normalize to `.` here (not `''`), so two whole-repo claims
   // collide as the same entry.
-  const sameFiles = sharedPaths(
-    claimEntries(candidate.expectedFiles),
-    claimEntries(existing.expectedFiles),
-    options.platform,
-  );
+  const sameFiles = sharedPaths(candidate.files, existing.files, options.platform);
   if (sameFiles.length > 0) {
     reasons.push(`same file(s): ${sameFiles.join(', ')}`);
   }
 
-  const nested = containedPairs(candidate.expectedFiles, existing.expectedFiles, options);
+  const nested = containedPairs(candidate.files, existing.files, options);
   if (nested.length > 0) {
     reasons.push(`directory claim covers file(s): ${nested.join(', ')}`);
   }
@@ -256,33 +269,26 @@ function detailsFor(
   if (sameFiles.length > 0 || nested.length > 0) {
     kinds.push('same_file');
   } else {
-    const sameDirs = sharedPaths(
-      directories(candidate.expectedFiles),
-      directories(existing.expectedFiles),
-      options.platform,
-    );
+    const sameDirs = sharedPaths(candidate.dirs, existing.dirs, options.platform);
     if (sameDirs.length > 0) {
       reasons.push(`same directory: ${sameDirs.join(', ')}`);
       kinds.push('same_directory');
     }
   }
 
-  const sameModules = sortedIntersection(tokensOf(candidate.modules), tokensOf(existing.modules));
+  const sameModules = sortedIntersection(candidate.modules, existing.modules);
   if (sameModules.length > 0) {
     reasons.push(`shared module(s): ${sameModules.join(', ')}`);
     kinds.push('shared_module');
   }
 
-  const sameDomains = sortedIntersection(tokensOf(candidate.domains), tokensOf(existing.domains));
+  const sameDomains = sortedIntersection(candidate.domains, existing.domains);
   if (sameDomains.length > 0) {
     reasons.push(`shared domain(s): ${sameDomains.join(', ')}`);
     kinds.push('shared_domain');
   }
 
-  const sameRiskTags = sortedIntersection(
-    tokensOf(candidate.riskTags),
-    tokensOf(existing.riskTags),
-  );
+  const sameRiskTags = sortedIntersection(candidate.riskTags, existing.riskTags);
   if (sameRiskTags.length > 0) {
     reasons.push(`shared risk tag(s): ${sameRiskTags.join(', ')}`);
     kinds.push('shared_risk_tag');
@@ -306,15 +312,45 @@ export function detectOverlaps(
   options: OverlapPathOptions = {},
 ): OverlapWarning[] {
   const warnings: OverlapWarning[] = [];
+  const preparedCandidate = prepare(candidate);
   for (let index = startIndex; index < existing.length; index += 1) {
     const task = existing[index];
     if (task === undefined || task.taskId === candidate.taskId || isParentChild(candidate, task)) {
       continue;
     }
-    const { reasons, kinds } = detailsFor(candidate, surfaceOf(task), options);
+    const { reasons, kinds } = detailsFor(preparedCandidate, prepare(surfaceOf(task)), options);
     if (reasons.length > 0) {
       warnings.push({ taskId: task.taskId, title: task.title, reasons, kinds });
     }
   }
   return warnings;
+}
+
+/** Compare every pair in a workspace snapshot, preparing each task just once. */
+export function detectWorkspaceOverlaps(
+  tasks: readonly TaskRecord[],
+  options: OverlapPathOptions = {},
+): { a: string; b: string; reasons: string[] }[] {
+  const pairs: { a: string; b: string; reasons: string[] }[] = [];
+  const prepared = tasks.map((task) => prepare(surfaceOf(task)));
+  for (let i = 0; i < tasks.length; i += 1) {
+    const candidate = tasks[i];
+    const left = prepared[i];
+    if (candidate === undefined || left === undefined) continue;
+    for (let j = i + 1; j < tasks.length; j += 1) {
+      const task = tasks[j];
+      const right = prepared[j];
+      if (
+        task === undefined ||
+        right === undefined ||
+        task.taskId === candidate.taskId ||
+        isParentChild(candidate, task)
+      ) {
+        continue;
+      }
+      const { reasons } = detailsFor(left, right, options);
+      if (reasons.length > 0) pairs.push({ a: candidate.taskId, b: task.taskId, reasons });
+    }
+  }
+  return pairs;
 }
