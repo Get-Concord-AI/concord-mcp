@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 
-import type { AgentIdentity, OpenCodeRequestIdentityMetadata } from '../domain/identity.js';
+import type { AgentIdentity, RequestIdentityMetadata } from '../domain/identity.js';
 import { assertKeySafeUrl } from './client.js';
 import { bearerFor, type Bearer } from './tokens.js';
 import { cloudTargetFor, linkedMachine } from './target.js';
@@ -25,7 +25,7 @@ export interface CloudSession {
   readonly identity: AgentIdentity | undefined;
   /** Resolves harness session identity supplied only on MCP requests. */
   readonly requestIdentity?: (
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
   ) => AgentIdentity | undefined;
 }
 
@@ -38,9 +38,7 @@ export function cloudSessionFor(
   env: NodeJS.ProcessEnv,
   identity: AgentIdentity | undefined,
   checkoutRoot: string = repoRoot,
-  requestIdentity?: (
-    meta: OpenCodeRequestIdentityMetadata | undefined,
-  ) => AgentIdentity | undefined,
+  requestIdentity?: (meta: RequestIdentityMetadata | undefined) => AgentIdentity | undefined,
 ): CloudSession | undefined {
   const machine = linkedMachine(env);
   const target = cloudTargetFor(repoRoot, env);

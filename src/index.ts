@@ -7,9 +7,10 @@ import { LINKED_MACHINE_MESSAGE, linkedMachine } from './cloud/target.js';
 import { recordWakeAddress } from './cloud/wake-address.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from './config/paths.js';
 import {
-  resolveOpenCodeRequestIdentity,
+  resolveRequestIdentity,
   resolveServerIdentity,
-  type OpenCodeRequestIdentityMetadata,
+  type AgentIdentity,
+  type RequestIdentityMetadata,
 } from './domain/identity.js';
 import { keepSessionVersion, recordActiveSessionVersion } from './config/session-diagnostics.js';
 import { VERSION } from './version.js';
@@ -22,14 +23,16 @@ async function main(): Promise<void> {
   const identity = resolveServerIdentity(process.env);
   if (identity !== undefined) keepSessionVersion(identity.agentId);
   // OpenCode passes its session id on each MCP request, not in the environment.
-  const requestIdentity =
-    process.env['CONCORD_AGENT_KIND']?.trim() === 'opencode'
-      ? (meta: OpenCodeRequestIdentityMetadata | undefined) => {
-          const opened = resolveOpenCodeRequestIdentity(meta);
-          if (opened !== undefined) recordActiveSessionVersion(opened.agentId);
-          return opened;
-        }
-      : undefined;
+  // Codex passes its thread id on `_meta.threadId` and scrubs the environment,
+  // so the same callback covers both. A thread id wins; without one, only an
+  // OpenCode server still reads `ai.opencode/sessionID`.
+  const requestIdentity = (
+    meta: RequestIdentityMetadata | undefined,
+  ): AgentIdentity | undefined => {
+    const resolved = resolveRequestIdentity(meta, process.env['CONCORD_AGENT_KIND']?.trim());
+    if (resolved !== undefined) recordActiveSessionVersion(resolved.agentId);
+    return resolved;
+  };
 
   // A machine linked to Concord Cloud works through it everywhere: no local
   // database, and no telemetry from this package for operations that are not local.
@@ -89,7 +92,7 @@ async function main(): Promise<void> {
   const server = createServer(workspaceManager.current().repos, {
     workspaceManager,
     ...(identity === undefined ? {} : { identity }),
-    ...(requestIdentity === undefined ? {} : { requestIdentity }),
+    requestIdentity,
     getAvailableUpdate: updateCheck.getAvailableUpdate,
     getAdapterNotice: adapterCheck.getNotice,
     ...(telemetry === undefined ? {} : { telemetry }),
