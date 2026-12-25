@@ -9,10 +9,10 @@ import type { AvailableUpdate } from '../update-notifier.js';
 import { receiverActive } from '../domain/delivery.js';
 import { harnessConfigFor } from '../domain/harness-config.js';
 import {
-  parseOpenCodeRequestIdentityMetadata,
+  parseRequestIdentityMetadata,
   resolveActorId,
   type AgentIdentity,
-  type OpenCodeRequestIdentityMetadata,
+  type RequestIdentityMetadata,
 } from '../domain/identity.js';
 import { liveSession } from './live-session.js';
 import { appendMessageNote, messageNoteCaller, type MessageNoteCaller } from './message-note.js';
@@ -453,9 +453,7 @@ export function registerWorkflowTools(
   dispatcher: AgentMessageDispatcher = new SocketAgentMessageDispatcher(),
   telemetry?: TelemetryRecorder,
   getAdapterNotice?: () => AdapterNotice | undefined,
-  requestIdentity?: (
-    meta: OpenCodeRequestIdentityMetadata | undefined,
-  ) => AgentIdentity | undefined,
+  requestIdentity?: (meta: RequestIdentityMetadata | undefined) => AgentIdentity | undefined,
   ancestors?: () => number[],
 ): void {
   interface WorkflowToolResponse {
@@ -471,7 +469,7 @@ export function registerWorkflowTools(
   const withReceiverAdvisory = <T extends WorkflowToolResponse>(
     result: T,
     callRepos: Repositories,
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
   ): T => {
     const agentId = sessionForRequest(callRepos, meta)?.agentId;
     if (agentId === undefined) return result;
@@ -572,7 +570,7 @@ export function registerWorkflowTools(
   const withSessionAdvisories = <T extends WorkflowToolResponse>(
     result: T,
     callRepos: Repositories = repos,
-    meta?: OpenCodeRequestIdentityMetadata,
+    meta?: RequestIdentityMetadata,
     caller?: MessageNoteCaller,
   ): T => {
     const advised = withAdapterAdvisory(
@@ -584,7 +582,7 @@ export function registerWorkflowTools(
   /** Run a tool body; an error it throws still carries the caller's advisories and messages. */
   const guarded = async <T extends WorkflowToolResponse>(
     callRepos: Repositories,
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
     caller: MessageNoteCaller | undefined,
     body: () => T | Promise<T>,
   ): Promise<T | ToolErrorResult> => {
@@ -599,7 +597,7 @@ export function registerWorkflowTools(
   const withActor = <T extends { agent_id?: string | undefined }>(
     callRepos: Repositories,
     args: T,
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
   ): WithActor<T> => ({
     ...args,
     agent_id: resolveActorId(
@@ -620,7 +618,7 @@ export function registerWorkflowTools(
     },
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-      const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
+      const requestMeta = parseRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
         const requestSession = sessionForRequest(repos, requestMeta);
@@ -697,7 +695,7 @@ export function registerWorkflowTools(
     },
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-      const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
+      const requestMeta = parseRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
         const result = handleInspectWork(
@@ -726,7 +724,7 @@ export function registerWorkflowTools(
     },
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-      const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
+      const requestMeta = parseRequestIdentityMetadata(extra._meta);
       // Delivery awaits, and the client's folder may become the active workspace meanwhile:
       // the whole call stays with the workspace it started in.
       const callRepos = workspace?.repos ?? repos;
@@ -883,7 +881,7 @@ export function registerWorkflowTools(
     },
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-      const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
+      const requestMeta = parseRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
         const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
@@ -926,7 +924,7 @@ export function registerWorkflowTools(
     },
     (args, extra) => {
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
-      const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
+      const requestMeta = parseRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
         const result = handleFinishWork(repos, withActor(repos, args, requestMeta));

@@ -34,6 +34,8 @@ export interface SessionSource {
  * environment (`HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `TMPDIR`,
  * `USER` — no session id, not even `PWD`) and passes its session id on stdin to
  * hooks instead. Codex therefore resolves through `hookPayload`, never here.
+ * Its MCP client stamps the same thread on `_meta.threadId` of each tool call;
+ * that path is `resolveCodexRequestIdentity`, not a session source.
  * Vibe is absent for the same reason: its MCP children get a scrubbed
  * environment and hooks carry `session_id` on stdin.
  */
@@ -84,12 +86,52 @@ const openCodeRequestMetaSchema = z
 
 export type OpenCodeRequestIdentityMetadata = z.infer<typeof openCodeRequestMetaSchema>;
 
+/**
+ * Codex stamps the exec thread on `_meta.threadId`. `windowId`, `turn_id`,
+ * `sessionId` and a nested `progressToken` are not that field.
+ */
+const codexRequestMetaSchema = z
+  .object({
+    threadId: z.string().trim().min(1),
+  })
+  .transform(({ threadId }) => ({ threadId }));
+
+export type CodexRequestIdentityMetadata = z.infer<typeof codexRequestMetaSchema>;
+
+/** Fields a harness may put on one MCP request. Absent fields were not usable. */
+export interface RequestIdentityMetadata {
+  readonly sessionId?: string;
+  readonly threadId?: string;
+}
+
 /** Parse the OpenCode V2 session metadata at the MCP request boundary. */
 export function parseOpenCodeRequestIdentityMetadata(
   input: unknown,
 ): OpenCodeRequestIdentityMetadata | undefined {
   const parsed = openCodeRequestMetaSchema.safeParse(input);
   return parsed.success ? parsed.data : undefined;
+}
+
+/** Parse `_meta.threadId` only. Any other Codex field is ignored. */
+export function parseCodexRequestIdentityMetadata(
+  input: unknown,
+): CodexRequestIdentityMetadata | undefined {
+  const parsed = codexRequestMetaSchema.safeParse(input);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * OpenCode session id and Codex thread id from the same `_meta` object.
+ * Either field may be missing or malformed without dropping the other.
+ */
+export function parseRequestIdentityMetadata(input: unknown): RequestIdentityMetadata | undefined {
+  const sessionId = parseOpenCodeRequestIdentityMetadata(input)?.sessionId;
+  const threadId = parseCodexRequestIdentityMetadata(input)?.threadId;
+  if (sessionId === undefined && threadId === undefined) return undefined;
+  return {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(threadId === undefined ? {} : { threadId }),
+  };
 }
 
 /**
@@ -109,14 +151,55 @@ export function agentIdForSession(kind: string, sessionId: string): string {
  * the server process environment or the model-visible tool arguments.
  */
 export function resolveOpenCodeRequestIdentity(
-  meta: OpenCodeRequestIdentityMetadata | undefined,
+  meta: RequestIdentityMetadata | undefined,
 ): AgentIdentity | undefined {
-  if (meta === undefined) return undefined;
+  const sessionId = meta?.sessionId;
+  if (sessionId === undefined) return undefined;
   return {
-    agentId: agentIdForSession('opencode', meta.sessionId),
+    agentId: agentIdForSession('opencode', sessionId),
     kind: 'opencode',
     origin: 'session',
   };
+}
+
+/**
+ * Codex identity for one tool call. The thread id is hashed the same way as
+ * every other session id. No thread id means no identity: the caller keeps
+ * the supplied `agent_id` fallback.
+ */
+export function resolveCodexRequestIdentity(
+  meta: RequestIdentityMetadata | undefined,
+): AgentIdentity | undefined {
+  const threadId = meta?.threadId;
+  if (threadId === undefined) return undefined;
+  return {
+    agentId: agentIdForSession('codex', threadId),
+    kind: 'codex',
+    origin: 'session',
+  };
+}
+
+/**
+ * Who this MCP request is.
+ *
+ * Codex setup writes `command = "concord-mcp"` and no `CONCORD_AGENT_KIND`,
+ * and codex-cli scrubs the MCP environment, so a real Codex server has no
+ * kind. `_meta.threadId` is read only then, or when the kind is `codex`.
+ * Any other kind ignores that field, so a non-Codex client cannot be turned
+ * into `codex:<hash>`. With no thread id, only an OpenCode server still
+ * reads `ai.opencode/sessionID`.
+ */
+export function resolveRequestIdentity(
+  meta: RequestIdentityMetadata | undefined,
+  kind: string | undefined,
+): AgentIdentity | undefined {
+  const clientKind = kind?.trim();
+  if (clientKind === undefined || clientKind === '' || clientKind === 'codex') {
+    const codex = resolveCodexRequestIdentity(meta);
+    if (codex !== undefined) return codex;
+  }
+  if (clientKind !== 'opencode') return undefined;
+  return resolveOpenCodeRequestIdentity(meta);
 }
 
 /** An operator-chosen identity remains authoritative for every request. */
@@ -309,9 +392,10 @@ export const UNRESOLVED_IDENTITY_MESSAGE =
  * Which agent a tool call is acting as.
  *
  * A resolved session identity always beats a supplied one: a model must not be
- * able to act as — or send messages as — another agent by passing its id. The
- * supplied id is honoured only where Concord genuinely cannot see the session,
- * which today means Codex, whose hooks tell the model the id to pass back.
+ * able to act as, or send messages as, another agent by passing its id. The
+ * supplied id is honoured only where Concord cannot see the session. Codex
+ * reveals its thread as `_meta.threadId`; without that field, the id its hook
+ * told the model remains the fallback.
  */
 export function resolveActorId(
   session: AgentIdentity | undefined,
