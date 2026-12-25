@@ -107,7 +107,7 @@ describe('resolveCodexRequestIdentity', () => {
     expect(resolveRequestIdentity(parsed, undefined)).toBeUndefined();
   });
 
-  it('lets a real thread id win over an OpenCode session id on the same meta', () => {
+  it('lets a thread id win over an OpenCode session id only for Codex', () => {
     const sessionId = 'ses_private_opencode_session';
     const parsed = parseRequestIdentityMetadata({
       ...decoys,
@@ -116,8 +116,26 @@ describe('resolveCodexRequestIdentity', () => {
     });
 
     expect(parsed).toEqual({ sessionId, threadId: secondThread });
-    expect(resolveRequestIdentity(parsed, 'opencode')?.agentId).toBe(
+    expect(resolveRequestIdentity(parsed, undefined)?.agentId).toBe(
       agentIdForSession('codex', secondThread),
     );
+    expect(resolveRequestIdentity(parsed, 'codex')?.agentId).toBe(
+      agentIdForSession('codex', secondThread),
+    );
+    expect(resolveRequestIdentity(parsed, 'opencode')).toEqual({
+      agentId: agentIdForSession('opencode', sessionId),
+      kind: 'opencode',
+      origin: 'session',
+    });
+  });
+
+  it('does not resolve a non-Codex client as codex when threadId is present', () => {
+    const parsed = parseRequestIdentityMetadata({ ...decoys, threadId: firstThread });
+
+    for (const kind of ['opencode', 'claude-code', 'grok', 'antigravity']) {
+      const resolved = resolveRequestIdentity(parsed, kind);
+      expect(resolved?.kind).not.toBe('codex');
+      expect(resolved?.agentId ?? '').not.toMatch(/^codex:/u);
+    }
   });
 });

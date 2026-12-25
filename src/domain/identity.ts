@@ -180,17 +180,25 @@ export function resolveCodexRequestIdentity(
 }
 
 /**
- * Who this MCP request is. A Codex `_meta.threadId` wins, including over an
- * OpenCode session id on the same object. With no thread id, only an OpenCode
- * server still reads `ai.opencode/sessionID`.
+ * Who this MCP request is.
+ *
+ * Codex setup writes `command = "concord-mcp"` and no `CONCORD_AGENT_KIND`,
+ * and codex-cli scrubs the MCP environment, so a real Codex server has no
+ * kind. `_meta.threadId` is read only then, or when the kind is `codex`.
+ * Any other kind ignores that field, so a non-Codex client cannot be turned
+ * into `codex:<hash>`. With no thread id, only an OpenCode server still
+ * reads `ai.opencode/sessionID`.
  */
 export function resolveRequestIdentity(
   meta: RequestIdentityMetadata | undefined,
   kind: string | undefined,
 ): AgentIdentity | undefined {
-  const codex = resolveCodexRequestIdentity(meta);
-  if (codex !== undefined) return codex;
-  if (kind !== 'opencode') return undefined;
+  const clientKind = kind?.trim();
+  if (clientKind === undefined || clientKind === '' || clientKind === 'codex') {
+    const codex = resolveCodexRequestIdentity(meta);
+    if (codex !== undefined) return codex;
+  }
+  if (clientKind !== 'opencode') return undefined;
   return resolveOpenCodeRequestIdentity(meta);
 }
 

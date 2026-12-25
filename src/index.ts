@@ -24,7 +24,8 @@ async function main(): Promise<void> {
   if (identity !== undefined) keepSessionVersion(identity.agentId);
   // OpenCode passes its session id on each MCP request, not in the environment.
   // Codex passes its thread id on `_meta.threadId` and scrubs the environment,
-  // so the same callback covers both. A thread id wins; without one, only an
+  // and setup does not set CONCORD_AGENT_KIND, so a missing kind still reads
+  // that field. Any other kind ignores it. Without a thread id, only an
   // OpenCode server still reads `ai.opencode/sessionID`.
   const requestIdentity = (
     meta: RequestIdentityMetadata | undefined,
