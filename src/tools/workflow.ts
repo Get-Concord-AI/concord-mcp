@@ -1,25 +1,21 @@
 import { inspectWorkResponse } from './inspect-work-response.js';
 import { handleInspectWork } from './inspect-work.js';
+import type { WorkflowToolsOptions } from './workflow-options.js';
 import { describeReceipt, toReceipt } from '../domain/receipts.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { Repositories, TaskRecord } from '../db/index.js';
-import type { AdapterNotice } from '../adapter-check.js';
-import type { AvailableUpdate } from '../update-notifier.js';
 import { receiverActive } from '../domain/delivery.js';
 import { harnessConfigFor } from '../domain/harness-config.js';
 import {
   parseOpenCodeRequestIdentityMetadata,
   resolveActorId,
-  type AgentIdentity,
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { liveSession } from './live-session.js';
 import { appendMessageNote, messageNoteCaller, type MessageNoteCaller } from './message-note.js';
 import { toolErrorResult, type ToolErrorResult } from './tool-error.js';
 import { recordTaskTransition, taskFlowId } from '../telemetry/task-transitions.js';
-import type { TelemetryRecorder } from '../telemetry/events.js';
-import type { WorkspaceContext } from '../workspaces/manager.js';
 import { SocketAgentMessageDispatcher } from '../relay/socket-dispatcher.js';
 import {
   finishWorkInputShape,
@@ -61,7 +57,6 @@ import {
 } from './agent-messages.js';
 import {
   selectToolWorkspace,
-  type SelectWorkspace,
   workspaceStructured,
   withWorkspaceText,
 } from './workspace-routing.js';
@@ -445,19 +440,19 @@ function transferFields(result: TransferWorkResult): Record<string, unknown> {
 export function registerWorkflowTools(
   server: McpServer,
   repos: Repositories,
-  /** Runs after each write, given the workspace a call pinned across an await. */
-  onWrite?: (workspace?: WorkspaceContext) => void,
-  selectWorkspace?: SelectWorkspace,
-  session?: AgentIdentity,
-  getAvailableUpdate?: () => AvailableUpdate | undefined,
-  dispatcher: AgentMessageDispatcher = new SocketAgentMessageDispatcher(),
-  telemetry?: TelemetryRecorder,
-  getAdapterNotice?: () => AdapterNotice | undefined,
-  requestIdentity?: (
-    meta: OpenCodeRequestIdentityMetadata | undefined,
-  ) => AgentIdentity | undefined,
-  ancestors?: () => number[],
+  options: WorkflowToolsOptions = {},
 ): void {
+  const {
+    onWrite,
+    selectWorkspace,
+    session,
+    getAvailableUpdate,
+    dispatcher = new SocketAgentMessageDispatcher(),
+    telemetry,
+    getAdapterNotice,
+    requestIdentity,
+    ancestors,
+  } = options;
   interface WorkflowToolResponse {
     content: { type: 'text'; text: string }[];
     structuredContent?: Record<string, unknown>;
