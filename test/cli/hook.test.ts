@@ -257,7 +257,7 @@ describe('Antigravity hook handlers', () => {
     injectSteps: z.array(
       z.object({
         ephemeralMessage: z.string().optional(),
-        systemMessage: z.string().optional(),
+        systemMessage: z.object({ systemMessage: z.string() }).optional(),
         userMessage: z.string().optional(),
       }),
     ),
@@ -282,20 +282,23 @@ describe('Antigravity hook handlers', () => {
 
       const output = injectStepsSchema.parse(JSON.parse(result.output));
       expect(output.injectSteps).toHaveLength(1);
-      expect(output.injectSteps[0]?.systemMessage).toContain(result.agentId);
-      expect(output.injectSteps[0]?.systemMessage).toContain('agent_id');
-      expect(output.injectSteps[0]?.systemMessage).toContain('cannot see your session');
-      expect(output.injectSteps[0]?.systemMessage).toContain(
+      expect(output.injectSteps[0]?.systemMessage?.systemMessage).toContain(result.agentId);
+      expect(output.injectSteps[0]?.systemMessage?.systemMessage).toContain('agent_id');
+      expect(output.injectSteps[0]?.systemMessage?.systemMessage).toContain(
+        'cannot see your session',
+      );
+      expect(output.injectSteps[0]?.systemMessage?.systemMessage).toContain(
         'write call (start_work, update_work, transfer_work, finish_work)',
       );
-      expect(output.injectSteps[0]?.systemMessage).not.toContain('inspect_work');
+      expect(output.injectSteps[0]?.systemMessage?.systemMessage).not.toContain('inspect_work');
     });
 
     it('tells the agent to start its idle monitor with its own id filled in', () => {
       const payload = JSON.stringify({ conversationId: 'conv-test-123' });
       const result = handleAntigravitySessionStart(repos, payload);
       const message =
-        injectStepsSchema.parse(JSON.parse(result.output)).injectSteps[0]?.systemMessage ?? '';
+        injectStepsSchema.parse(JSON.parse(result.output)).injectSteps[0]?.systemMessage
+          ?.systemMessage ?? '';
 
       expect(message).toContain(
         `\`concord inbox watch --agent ${result.agentId ?? ''} --provider antigravity --once\``,
