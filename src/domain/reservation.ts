@@ -21,6 +21,14 @@ const IDLE_MS = 15 * MINUTE_MS;
  */
 const SILENT_WORK_MS = 60 * MINUTE_MS;
 
+/**
+ * How long an agent's work keeps the files of a task it does not itself touch.
+ * Agents leave tasks open and carry on with the next one, so only the task
+ * touched last is taken to be what they are doing. The cloud judges alike.
+ */
+const LAST_TOUCHED_MS = 72 * 60 * MINUTE_MS;
+const OTHER_TASKS_MS = 4 * 60 * MINUTE_MS;
+
 /** What is known of an agent's activity; `turn` is absent for a harness without hooks. */
 export interface Activity {
   readonly turn: RecordedTurn | undefined;
@@ -57,10 +65,14 @@ export function reservesScope(
   task: TaskRecord,
   holder: AgentRecord | undefined,
   turn: RecordedTurn | undefined,
+  /** Whether it is the task its holder touched last, of all it ever held. */
+  lastTouched: boolean,
   now: number,
 ): boolean {
   if (!CLAIMED_STATUSES.has(task.status)) return false;
   if (task.leaseExpiresAt !== null) return !isLeaseExpired(task.leaseExpiresAt, now);
+  const keptFor = lastTouched ? LAST_TOUCHED_MS : OTHER_TASKS_MS;
+  if (now >= Date.parse(task.updatedAt) + keptFor) return false;
   const calledAt = Math.max(
     Date.parse(task.updatedAt),
     holder?.activityAt == null ? 0 : Date.parse(holder.activityAt),

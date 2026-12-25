@@ -1,3 +1,5 @@
+import { setTimeout as setTimeoutAsync } from 'node:timers/promises';
+
 import type { AgentIdentity } from '../domain/identity.js';
 import { isWorking } from '../domain/reservation.js';
 import { leaveNotice, readTurn, recordTurn } from '../config/session-activity.js';
@@ -25,8 +27,12 @@ import {
 const LOOK_EVERY_MS = 15_000;
 /** Pause after a failed renewal. A reservation outlives several of them. */
 const RETRY_MS = 30_000;
+/** An API that could not expire reservations may have been updated since. */
+const UPDATED_API_MS = 60 * 60_000;
 /** The client is closing and will not wait long, so neither does the release. */
 const RELEASE_TIMEOUT_MS = 2_000;
+/** Of which this much for a renewal under way, which would undo the release. */
+const LAST_RENEWAL_MS = 1_000;
 
 /** Calls that reserve files, and so are followed by a renewal at once. */
 const RESERVING_TOOLS = new Set(['start_work', 'transfer_work']);
@@ -37,7 +43,12 @@ interface Kept extends Agent {
   calledAt: number;
   /** When to renew next; undefined while there is nothing to keep. */
   dueAt: number | undefined;
-  renewing: boolean;
+  /** The renewal under way. */
+  renewing: Promise<void> | undefined;
+  /** How often it started work; a renewal under way may be too early to see the last. */
+  starts: number;
+  /** Whether this process ever kept the agent's files, and so may free them. */
+  served: boolean;
   /** Losses already told, by file and holder. */
   readonly told: Set<string>;
 }
@@ -72,22 +83,38 @@ export function keepReservations(
 ): ReservationKeeper {
   const agents = new Map<string, Kept>();
   let supported: Promise<boolean> | undefined;
+  const closing = new AbortController();
 
   /** An API from before reservations expired needs no renewals, and would refuse them. */
   const isSupported = (): Promise<boolean> => {
     supported ??= fetchMeta(runtime.apiUrl, runtime.fetch).then((meta) =>
       meta.capabilities.includes(FILE_RESERVATIONS),
     );
-    supported.catch(() => {
-      supported = undefined;
-    });
-    return supported;
+    const asked = supported;
+    asked.then(
+      (yes) => {
+        if (!yes) supported = undefined;
+      },
+      () => {
+        supported = undefined;
+      },
+    );
+    return asked;
   };
 
   const track = ({ agentId, kind }: Agent): Kept => {
     const known = agents.get(agentId);
     if (known !== undefined) return known;
-    const kept = { agentId, kind, calledAt: 0, dueAt: 0, renewing: false, told: new Set<string>() };
+    const kept: Kept = {
+      agentId,
+      kind,
+      calledAt: 0,
+      dueAt: 0,
+      renewing: undefined,
+      starts: 0,
+      served: false,
+      told: new Set(),
+    };
     agents.set(agentId, kept);
     return kept;
   };
@@ -101,14 +128,15 @@ export function keepReservations(
     if (news.length > 0) leaveNotice(kept.agentId, lostNotice(news), env);
   };
 
-  const renew = async (kept: Kept): Promise<void> => {
-    if (kept.renewing) return;
-    kept.renewing = true;
+  const renewOnce = async (kept: Kept): Promise<void> => {
+    const { starts } = kept;
     try {
       if (!(await isSupported())) {
-        kept.dueAt = undefined;
+        kept.dueAt = now() + UPDATED_API_MS;
         return;
       }
+      if (closing.signal.aborted) return;
+      kept.served = true;
       const { files, lost, renewAfterSeconds } = await asCloudAgent(
         runtime,
         { agentKey: kept.agentId, kind: kept.kind },
@@ -116,14 +144,36 @@ export function keepReservations(
       );
       tellLost(kept, lost);
       kept.dueAt = files + lost.length > 0 ? now() + renewAfterSeconds * 1000 : undefined;
+      if (kept.starts !== starts) kept.dueAt = 0;
+      // The session's hook freed the files meanwhile, and this took them back.
+      if (hasEnded(kept)) await release(runtime, kept.agentId);
     } catch {
       kept.dueAt = now() + RETRY_MS;
-    } finally {
-      kept.renewing = false;
     }
   };
 
+  const hasEnded = ({ agentId, calledAt }: Kept): boolean => {
+    const turn = readTurn(agentId, env);
+    return turn?.state === 'ended' && turn.at >= calledAt;
+  };
+
+  const renew = async (kept: Kept): Promise<void> => {
+    kept.renewing ??= renewOnce(kept).finally(() => {
+      kept.renewing = undefined;
+    });
+    await kept.renewing;
+  };
+
+  /**
+   * An id the operator chose may be shared by several windows. This one closing
+   * must not free what another is working on; idle files expire by themselves.
+   */
+  const sharedAndWorking = (agentId: string): boolean =>
+    agentId === env['CONCORD_AGENT_ID']?.trim() &&
+    isWorking({ turn: readTurn(agentId, env), calledAt: 0 }, now());
+
   const look = async (): Promise<void> => {
+    if (closing.signal.aborted) return;
     await Promise.all(
       [...agents.values()]
         .filter(
@@ -145,14 +195,27 @@ export function keepReservations(
     called(agent, tool) {
       const kept = track(agent);
       kept.calledAt = now();
-      if (RESERVING_TOOLS.has(tool)) kept.dueAt ??= 0;
+      kept.served = true;
+      if (RESERVING_TOOLS.has(tool)) {
+        kept.dueAt ??= 0;
+        kept.starts += 1;
+      }
       void look();
     },
     look,
     async close() {
       clearInterval(timer);
-      const closing = { ...runtime, deadline: Date.now() + RELEASE_TIMEOUT_MS };
-      await Promise.all([...agents.keys()].map((agentId) => release(closing, agentId)));
+      closing.abort();
+      const inTime = { ...runtime, deadline: Date.now() + RELEASE_TIMEOUT_MS };
+      await Promise.race([
+        Promise.all([...agents.values()].flatMap(({ renewing }) => renewing ?? [])),
+        setTimeoutAsync(LAST_RENEWAL_MS, undefined, { ref: false }),
+      ]);
+      await Promise.all(
+        [...agents.values()]
+          .filter((kept) => kept.served && !sharedAndWorking(kept.agentId))
+          .map((kept) => release(inTime, kept.agentId)),
+      );
     },
   };
 }

@@ -27,6 +27,9 @@ function closeWithClient(close: () => Promise<void>): void {
   const closeOnce = (): Promise<void> => (closing ??= close().catch(() => undefined));
   process.stdin.once('end', () => void closeOnce());
   process.stdin.once('close', () => void closeOnce());
+  // An answer written to a client that just quit fails here, and unhandled would
+  // end the process before it has let go of anything.
+  process.stdout.on('error', () => void closeOnce());
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.once(signal, () => {
       const exit = (): void => process.exit(0);

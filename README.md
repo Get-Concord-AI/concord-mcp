@@ -301,7 +301,9 @@ an agent abandoned. Concord tells work from an idle window by the harness's own
 hooks: files stay reserved through a turn, for 15 minutes after it, and through
 a single command that runs for up to an hour. A harness without hooks counts as
 working for an hour after each Concord call. Work marked `review_ready` reserves
-nothing; whoever starts on the same files next is told of it.
+nothing; whoever starts on the same files next is told of it. A task left open
+while its agent works on another lets go of its files after four hours;
+`start_work` reserves them again.
 
 For live agent-to-agent communication, run `concord setup`, then restart existing
 client sessions once. A prompt uses `update_work` with `operation: "prompt"`, the

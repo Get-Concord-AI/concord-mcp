@@ -296,4 +296,23 @@ describe('files an agent stopped working on', () => {
     pass(14 * 24 * 60);
     expect(next().pendingReviews).toEqual([]);
   });
+
+  it('lets go of a task its agent left open once it works on another', () => {
+    pass(5 * 60);
+    handleClaimWork(repos, {
+      task_id: 'CURRENT',
+      title: 'Current',
+      agent_id: 'codex:holder',
+      expected_files: ['lib/other.ts'],
+    });
+    recordTurn('codex:holder', 'working');
+
+    expect(next().overlaps).toEqual([]);
+    const onCurrent = handleClaimWork(repos, {
+      task_id: 'THIRD',
+      title: 'Third',
+      expected_files: ['lib/other.ts'],
+    });
+    expect(onCurrent.overlaps.map((overlap) => overlap.taskId)).toContain('CURRENT');
+  });
 });

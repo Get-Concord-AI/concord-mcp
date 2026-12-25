@@ -20,7 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   while it works, about every five minutes, without the model's help. It stops
   when the turn ends, so files an agent abandoned are free within 15 minutes, and
   frees them at once when the session or its client closes. An agent that comes
-  back is told which of its files were taken meanwhile.
+  back is told which of its files were taken meanwhile. A task it left open while
+  working on another lets go of its files after four hours.
 - `start_work` mentions work awaiting review that touched the same files. It is a
   warning only.
 

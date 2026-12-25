@@ -207,4 +207,90 @@ describe('keepReservations', () => {
     await keeper.look();
     expect(count('PUT')).toBe(1);
   });
+
+  describe('renewals that overlap something else', () => {
+    /** Holds every PUT until told to answer it. */
+    let answerPut: () => void;
+    let asked: number;
+    const order: string[] = [];
+
+    beforeEach(() => {
+      order.length = 0;
+      asked = 0;
+      const plain = runtime.fetch;
+      const held = new Promise<void>((resolve) => (answerPut = resolve));
+      runtime = {
+        ...runtime,
+        fetch: async (input, init) => {
+          const method = init?.method ?? 'GET';
+          if (method === 'PUT') {
+            asked += 1;
+            await held;
+          }
+          const response = await plain(input, init);
+          if (method === 'PUT' || method === 'DELETE') order.push(method);
+          return response;
+        },
+      };
+      keeper = keepReservations(runtime, AGENT, env, () => clock);
+      turn('working');
+    });
+
+    it('renews again for work started while one that saw nothing was under way', async () => {
+      answer = renewed(0);
+      const early = keeper.look();
+      keeper.called(AGENT, 'start_work');
+      answerPut();
+      await early;
+      answer = renewed(1);
+      await keeper.look();
+      expect(count('PUT')).toBe(2);
+    });
+
+    it('frees the files after it, not before, when the client closes', async () => {
+      const last = keeper.look();
+      await expect.poll(() => asked).toBe(1);
+      const closed = keeper.close();
+      answerPut();
+      await Promise.all([last, closed]);
+      expect(order).toEqual(['PUT', 'DELETE']);
+    });
+
+    it('frees them again when the session ended meanwhile', async () => {
+      const last = keeper.look();
+      turn('ended');
+      answerPut();
+      await last;
+      expect(order).toEqual(['PUT', 'DELETE']);
+    });
+  });
+
+  it('frees nothing on closing when it never kept anything', async () => {
+    await startWork();
+    const idle = keepReservations(runtime, AGENT, env, () => clock);
+    await idle.close();
+    expect(count('DELETE')).toBe(0);
+  });
+
+  it('leaves files alone that another window with the same chosen id is working on', async () => {
+    env = { ...env, CONCORD_AGENT_ID: AGENT.agentId };
+    keeper = keepReservations(runtime, undefined, env, () => clock);
+    await startWork();
+    turn('working');
+    await keeper.close();
+    expect(count('DELETE')).toBe(0);
+  });
+
+  it('starts renewing within the hour once the API it runs against can', async () => {
+    capabilities = [];
+    turn('working');
+    keeper.called(AGENT, 'start_work');
+    await expect.poll(() => cloud.requests.length).toBe(1);
+    await keeper.look();
+    capabilities = ['file-reservations'];
+    await pass(30);
+    turn('working');
+    await pass(30);
+    expect(count('PUT')).toBe(1);
+  });
 });
