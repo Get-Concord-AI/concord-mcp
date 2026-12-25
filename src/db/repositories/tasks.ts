@@ -41,6 +41,7 @@ export interface TaskRepository {
   touchActivity(taskId: string): TaskRecord | undefined;
   updateStatus(taskId: string, status: TaskStatus): TaskRecord | undefined;
   updateScope(taskId: string, scope: TaskScope): TaskRecord | undefined;
+  setParentTaskId(taskId: string, parentTaskId: string): TaskRecord | undefined;
   transition(input: TaskTransition): TaskRecord | undefined;
 }
 
@@ -90,6 +91,11 @@ export function createTaskRepository(
        domains = @domains, risk_tags = @risk_tags,
        version = version + 1, updated_at = @updated_at
      WHERE project = @project AND task_id = @task_id`,
+  );
+  const setParentTaskIdStmt = db.prepare(
+    `UPDATE tasks SET parent_task_id = @parent_task_id,
+       version = version + 1, updated_at = @updated_at
+     WHERE project = @project AND task_id = @task_id AND parent_task_id IS NULL`,
   );
   const transitionStmt = db.prepare(
     `UPDATE tasks
@@ -178,6 +184,15 @@ export function createTaskRepository(
         modules: serializeStringArray(scope.modules),
         domains: serializeStringArray(scope.domains),
         risk_tags: serializeStringArray(scope.riskTags),
+        updated_at: new Date().toISOString(),
+      });
+      return get(taskId);
+    },
+    setParentTaskId(taskId, parentTaskId) {
+      setParentTaskIdStmt.run({
+        project,
+        task_id: taskId,
+        parent_task_id: parentTaskId,
         updated_at: new Date().toISOString(),
       });
       return get(taskId);
