@@ -219,6 +219,9 @@ export function handleReleaseTask(
 ): TaskLifecycleResult {
   const actor = registeredAgent(repos, input.agent_id);
   const task = taskAtVersion(repos, input.task_id, input.expected_version);
+  if (task.status === 'closed' || task.status === 'complete') {
+    throw new Error(`Task ${task.taskId} is ${task.status}; reopen it before releasing.`);
+  }
   const decliningAssignment = task.status === 'assigned' && task.assignedAgentId === actor.agentId;
   if (!decliningAssignment) {
     requireOwner(task, actor);
