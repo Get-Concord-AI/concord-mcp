@@ -321,6 +321,9 @@ export function handleTransferWork(
     case 'decline': {
       const task = taskOrThrow(repos, input.task_id);
       if (task.status === 'assigned') {
+        if (task.assignedAgentId !== common.agent_id) {
+          throw new Error(`Task ${task.taskId} is not assigned to ${common.agent_id}.`);
+        }
         return handleReleaseTask(repos, { ...common, reason: input.reason });
       }
       if (task.status !== 'handoff_offered') {
