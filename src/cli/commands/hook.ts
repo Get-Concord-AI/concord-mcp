@@ -218,7 +218,7 @@ export function handleAntigravitySessionStart(
   return {
     agentId,
     output: JSON.stringify({
-      injectSteps: [{ systemMessage: msg }],
+      injectSteps: [{ systemMessage: { systemMessage: msg } }],
     }),
   };
 }
