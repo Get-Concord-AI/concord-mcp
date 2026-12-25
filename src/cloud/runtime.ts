@@ -357,6 +357,12 @@ const messageSchema = z.object({
 type CloudMessage = z.infer<typeof messageSchema>;
 
 /**
+ * Who is draining. A harness runs a hook because its agent is working, which
+ * the cloud takes as such; a monitor runs for as long as the window is open.
+ */
+export type DrainVia = 'hook' | 'monitor';
+
+/**
  * Takes the agent's pending messages, waiting up to `waitSeconds` for one.
  * Exactly once per `drainKey`: a retry with the same key replays its batch.
  */
@@ -364,6 +370,7 @@ export async function drainCloud(
   runtime: CloudRuntime,
   agent: CloudAgentRef,
   drainKey: string,
+  via: DrainVia,
   waitSeconds = 0,
   signal?: AbortSignal,
 ): Promise<readonly CloudMessage[]> {
@@ -373,11 +380,41 @@ export async function drainCloud(
     'POST',
     '/v1/messages/drain',
     z.object({ messages: z.array(messageSchema) }),
-    { agentId: agent.agentId, drainKey, waitSeconds: wait },
+    { agentId: agent.agentId, drainKey, waitSeconds: wait, via },
     wait,
     signal,
   );
   return messages;
+}
+
+const renewalSchema = z.object({
+  /** How many files are reserved for the agent after this renewal. */
+  files: z.number(),
+  /** Files its tasks declare that another task now holds. */
+  lost: z.array(
+    z.object({
+      file: z.string(),
+      taskKey: z.string(),
+      heldByTaskKey: z.string(),
+      heldByAgentKey: z.string().nullable(),
+    }),
+  ),
+  /** When to renew next: the organization chooses how long a reservation lasts. */
+  renewAfterSeconds: z.number().positive(),
+});
+export type Renewal = z.infer<typeof renewalSchema>;
+
+/** Keeps the agent's files reserved. Only for an agent that is working now. */
+export function renewReservations(runtime: CloudRuntime, agent: CloudAgentRef): Promise<Renewal> {
+  return call(runtime, 'PUT', `/v1/agents/${agent.agentId}/reservations`, renewalSchema);
+}
+
+/** Frees the agent's files at once, for a session that has ended. Its tasks are untouched. */
+export async function releaseReservations(
+  runtime: CloudRuntime,
+  agent: CloudAgentRef,
+): Promise<void> {
+  await call(runtime, 'DELETE', `/v1/agents/${agent.agentId}/reservations`, empty);
 }
 
 const agentSchema = z.object({

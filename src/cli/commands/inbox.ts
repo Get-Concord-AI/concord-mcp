@@ -6,6 +6,7 @@ import type { Command } from '@commander-js/extra-typings';
 
 import { claimReminder, hasCloudClaim, hasLocalClaim, REMINDER_FORMATS } from './claim-reminder.js';
 import { resolveRepoRoot, workspaceIdForRoot } from '../../config/paths.js';
+import { recordTurn, takeNotice } from '../../config/session-activity.js';
 import { CONCORD_GLOBAL_INSTRUCTIONS } from '../../install/instructions.js';
 import type { ClaimOptions, Repositories } from '../../db/index.js';
 import { isSqliteBusy } from '../../db/sqlite-errors.js';
@@ -19,7 +20,7 @@ import {
 } from '../../domain/delivery.js';
 import { grokMonitorNudge } from '../../domain/grok-monitor.js';
 import { harnessConfigFor } from '../../domain/harness-config.js';
-import { hookSessionId, resolveSessionId } from '../../domain/identity.js';
+import { hookSessionId, resolveIdentity, resolveSessionId } from '../../domain/identity.js';
 import { sessionKey } from '../../domain/receipts.js';
 import { toDeliverable, type DeliverableMessage } from '../../domain/pull-inbox.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
@@ -29,6 +30,7 @@ import { monitorInstanceId, resolveLiveAgent } from '../live-identity.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { launchDetachedConcord } from '../detached-host.js';
 import { codexThreadHostable } from '../embedding-host.js';
+import { endsTurn } from './hook-turn.js';
 import { observeInboxHook, payloadPinnedEnv, workspaceExists } from './inbox-hook.js';
 import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
 import {
@@ -123,11 +125,16 @@ export function drainInbox(
   agentId: string,
   provider: string,
   capability: EndpointCapability = capabilityFor(provider),
-  options: ClaimOptions = {},
+  /** `ending`: the turn is over, unless a message handed over here keeps it going. */
+  options: ClaimOptions & { readonly ending?: boolean } = {},
 ): DeliverableMessage[] {
   registerPullEndpoint(repos, agentId, provider, Date.now(), capability);
   const claimed = repos.agentMessages.claimPendingForRecipient(agentId, provider, options);
   repos.agents.heartbeat(agentId);
+  // A monitor runs while the session sits idle, so only a hook speaks for the turn.
+  if (options.via !== 'monitor') {
+    recordTurn(agentId, options.ending === true && claimed.length === 0 ? 'idle' : 'working');
+  }
   return claimed.map(toDeliverable);
 }
 
@@ -570,13 +577,21 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (!DRAIN_FORMATS.includes(options.format)) {
         throw new Error(`Unknown --format: ${options.format}`);
       }
+      if (access.kind === 'unusable') {
+        if (options.format !== 'pre-tool-use') reportCloudFailure(access.reason);
+        return;
+      }
       // The pre-question drain is local-only for now (#208): on a linked
       // machine it could only see still-queued messages, could not keep its
       // one-deny allowance, and would cost every question a remote round trip.
       // Messages arrive after the user answers, as they did before the drain.
-      if (access.kind !== 'local' && options.format === 'pre-tool-use') return;
-      if (access.kind === 'unusable') {
-        reportCloudFailure(access.reason);
+      if (access.kind === 'cloud' && options.format === 'pre-tool-use') {
+        const payload = options.fromHook === true ? await readHookPayload() : undefined;
+        const waiting =
+          options.agent ??
+          resolveIdentity(process.env, { kind: options.provider, hookPayload: payload })?.agentId;
+        // Until its user answers, the agent is not working.
+        if (waiting !== undefined) recordTurn(waiting, 'idle');
         return;
       }
       // Hook formats only ever run as hooks, whose stdin always ends, so the
@@ -594,7 +609,14 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       // whichever subagent ran a tool, and its activity proves nothing about
       // what the parent's model saw (#216). The cloud drain registers and
       // advertises the agent it is given, so the check must precede it too.
-      if (hookPayload !== undefined && isSubagentHook(parseObservedHook(hookPayload))) return;
+      const hook = hookPayload === undefined ? undefined : parseObservedHook(hookPayload);
+      if (isSubagentHook(hook)) {
+        // It does prove the session is working, while its own model waits.
+        const parent = options.agent ?? resolveIdentity(process.env, identityOptions)?.agentId;
+        if (parent !== undefined) recordTurn(parent, 'working');
+        return;
+      }
+      const ending = endsTurn(options.format, hook);
       // The receiver lookup runs only on a Grok Stop, never on the per-tool-call hook path.
       const monitorNudge = (agent: string, receiverIsActive: () => boolean): string | undefined =>
         grokStop && hookPayload !== undefined
@@ -605,18 +627,19 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         const agentId = resolveInboxOwner(options.agent, process.env, identityOptions);
         let messages: DeliverableMessage[];
         try {
-          messages = await drainFromCloud(access.runtime, agentId, options.provider);
+          messages = await drainFromCloud(access.runtime, agentId, options.provider, ending);
         } catch (error) {
           reportCloudFailure(error instanceof Error ? error.message : String(error));
           return;
         }
         const reminder = REMINDER_FORMATS.includes(options.format)
-          ? await claimReminder(
+          ? (takeNotice(agentId) ??
+            (await claimReminder(
               hookPayload,
               currentSession(options.provider, hookPayload),
               options.provider,
               () => hasCloudClaim(access.runtime, agentId),
-            )
+            )))
           : undefined;
         if (messages.length > 0 || reminder !== undefined) {
           writeMessages(options.format, messages, reminder);
@@ -668,6 +691,9 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         recordDeliveredMessages(telemetry, claimed);
         if (held.length > 0 || claimed.length > 0) {
           writeMessages(options.format, [...held, ...claimed]);
+        } else {
+          // The question goes ahead: the agent now waits for its user.
+          recordTurn(agentId, 'idle');
         }
         return;
       }
@@ -679,6 +705,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
         {
           session: drifted ? null : currentSession(options.provider, hookPayload),
           via: isMonitor ? 'monitor' : 'hook',
+          ending,
         },
       );
       if (isMonitor)

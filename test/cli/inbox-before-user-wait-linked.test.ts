@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
+import { readTurn } from '../../src/config/session-activity.js';
 import { registerInboxCommand } from '../../src/cli/commands/inbox.js';
 import { fakeCloud, ok } from '../cloud/fake-cloud.js';
 
@@ -81,6 +82,8 @@ describe('the pre-question drain on a linked machine', () => {
 
     expect(stdout).toEqual([]);
     expect(cloud.requests).toEqual([]);
+    // Waiting for its user, the agent stops holding its files.
+    expect(readTurn(AGENT)?.state).toBe('idle');
   });
 
   it('still drains through the cloud for every other format', async () => {
@@ -90,5 +93,6 @@ describe('the pre-question drain on a linked machine', () => {
       'POST /v1/messages/drain',
     );
     expect(stdout.join('')).toContain('stop, I am editing that file');
+    expect(readTurn(AGENT)?.state).toBe('working');
   });
 });

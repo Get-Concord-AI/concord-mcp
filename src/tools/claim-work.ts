@@ -1,13 +1,20 @@
 import type { Repositories, TaskRecord } from '../db/index.js';
 import { assessClaimBreadth } from '../domain/decomposition.js';
 import type { ClaimWorkInput } from '../domain/operations.js';
-import { CLAIMED_STATUSES, detectOverlaps, type OverlapWarning } from '../domain/overlap.js';
+import { detectOverlaps, type OverlapWarning } from '../domain/overlap.js';
+import { isPendingReview } from '../domain/reservation.js';
 import { resolvePathsFromCheckout } from '../workspaces/overlap-paths.js';
+import { tasksReservingScope } from './reserving-tasks.js';
 
 export interface ClaimWorkResult {
   task: TaskRecord;
   alreadyClaimed: boolean;
   overlaps: OverlapWarning[];
+  /**
+   * Finished work awaiting review that touched the same files. It reserves
+   * nothing, but a change made on top of it may conflict when it merges.
+   */
+  pendingReviews: OverlapWarning[];
   /**
    * How many other active tasks the overlap check compared against. Overlap
    * detection is point-in-time: an empty `overlaps` only means nothing conflicts
@@ -27,6 +34,19 @@ export interface ClaimWorkResult {
    * claim or when nothing new was declared.
    */
   scopeAdded: string[];
+}
+
+/** The most pending reviews worth reading before starting. */
+const MAX_PENDING_REVIEWS = 5;
+
+/** A warning, never a refusal, worded as Concord Cloud words it. */
+export function pendingReviewText(reviews: readonly OverlapWarning[]): string {
+  if (reviews.length === 0) return '';
+  const each = reviews.map((review) => `${review.taskId} (${review.reasons.join('; ')})`);
+  return (
+    ` Not blocked, but ${String(reviews.length)} task(s) awaiting review also change these files, ` +
+    `so your changes may conflict: ${each.join('; ')}.`
+  );
 }
 
 /** Union of two label lists, de-duplicated, existing entries first. */
@@ -79,20 +99,25 @@ export function handleClaimWork(repos: Repositories, input: ClaimWorkInput): Cla
     riskTags: existing ? mergeUnique(existing.riskTags, inputRiskTags) : inputRiskTags,
   };
 
-  const activeOthers = repos.tasks
-    .list()
-    .filter((task) => task.taskId !== input.task_id && CLAIMED_STATUSES.has(task.status));
+  const others = repos.tasks.list().filter((task) => task.taskId !== input.task_id);
+  const activeOthers = tasksReservingScope(repos, others);
+  const inReview = others
+    .filter((task) => isPendingReview(task, Date.now()))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const pathsFromCheckout = resolvePathsFromCheckout(repos.checkoutRoot, [
     scope.expectedFiles,
-    ...activeOthers.map((task) => task.expectedFiles),
+    ...[...activeOthers, ...inReview].map((task) => task.expectedFiles),
   ]);
+  const overlapsWith = (tasks: readonly TaskRecord[]): OverlapWarning[] =>
+    detectOverlaps({ taskId: input.task_id, parentTaskId, ...scope }, tasks, 0, {
+      platform: process.platform,
+      pathsFromCheckout,
+    });
 
-  const overlaps = detectOverlaps(
-    { taskId: input.task_id, parentTaskId, ...scope },
-    activeOthers,
-    0,
-    { platform: process.platform, pathsFromCheckout },
-  );
+  const overlaps = overlapsWith(activeOthers);
+  const pendingReviews = overlapsWith(inReview)
+    .filter(({ kinds }) => kinds.includes('same_file'))
+    .slice(0, MAX_PENDING_REVIEWS);
 
   const scopeAdded = existing
     ? [
@@ -139,6 +164,7 @@ export function handleClaimWork(repos: Repositories, input: ClaimWorkInput): Cla
     task,
     alreadyClaimed: existing !== undefined,
     overlaps,
+    pendingReviews,
     checkedAgainst: activeOthers.length,
     breadthReasons: assessClaimBreadth(scope),
     scopeAdded,

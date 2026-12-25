@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import { presentRoster } from '../../artifacts/roster.js';
+import { endCloudSession } from '../../cloud/reservations.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
+import { recordTurn } from '../../config/session-activity.js';
 import type { Repositories } from '../../db/index.js';
 import { resolveIdentity, type AgentIdentity } from '../../domain/identity.js';
 import { ensureAgentRegistered } from '../../tools/register-agent.js';
@@ -89,6 +91,7 @@ export function handleLocalVibeHook(
       // a session that ended will never read what it was handed but did not
       // show, so those messages go back to the queue for the next session.
       observeHookEvent(repos, identity.agentId, rawJson);
+      recordTurn(identity.agentId, 'ended');
       endVibeSession(repos, identity.agentId);
       return NO_OUTPUT;
   }
@@ -96,8 +99,8 @@ export function handleLocalVibeHook(
 
 /**
  * The cloud has no endpoint disconnect: presence there lapses with
- * `last_seen`, and messages wait for the next session either way, so
- * session end is a no-op there.
+ * `last_seen`, and messages wait for the next session either way. A session's
+ * end frees the files it had reserved.
  */
 async function handleCloudVibeHook(
   runtime: CloudRuntime,
@@ -110,6 +113,7 @@ async function handleCloudVibeHook(
       await registerInCloud(runtime, identity.agentId, 'vibe', cwd);
       return vibeSessionStartOutput(identity.agentId, await cloudRoster(runtime, identity.agentId));
     case 'vibe-session-end':
+      await endCloudSession(runtime, identity.agentId);
       return NO_OUTPUT;
   }
 }

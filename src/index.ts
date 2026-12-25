@@ -14,6 +14,28 @@ import {
 import { keepSessionVersion, recordActiveSessionVersion } from './config/session-diagnostics.js';
 import { VERSION } from './version.js';
 
+/** How long a client's signal to stop may be held up by `close`. */
+const CLOSE_TIMEOUT_MS = 3_000;
+
+/**
+ * Runs `close` once the client is gone. The stdio transport does not say so
+ * itself: a client that quits or crashes closes this process's input, and one
+ * that is tidier sends a signal, after which nothing would end the process.
+ */
+function closeWithClient(close: () => Promise<void>): void {
+  let closing: Promise<void> | undefined;
+  const closeOnce = (): Promise<void> => (closing ??= close().catch(() => undefined));
+  process.stdin.once('end', () => void closeOnce());
+  process.stdin.once('close', () => void closeOnce());
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      const exit = (): void => process.exit(0);
+      setTimeout(exit, CLOSE_TIMEOUT_MS);
+      void closeOnce().then(exit);
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const repoRoot = resolveRepoRoot(process.cwd(), process.env);
   // One server process per session, with the session id in its environment, so
@@ -46,6 +68,7 @@ async function main(): Promise<void> {
     recordWakeAddress(process.env, identity);
     const proxy = createCloudProxyServer(cloud, connectCloud);
     await proxy.connect(new StdioServerTransport());
+    closeWithClient(() => proxy.close());
     return;
   }
 

@@ -1,3 +1,4 @@
+import { recordTurn } from '../../config/session-activity.js';
 import { recordHookFailure, recordSessionVersion } from '../../config/session-diagnostics.js';
 import { readFileSync } from 'node:fs';
 
@@ -286,6 +287,7 @@ export function handleAntigravityStop(repos: Repositories, rawJson: string): { o
   const agentId = agentIdForSession('antigravity', sessionId);
   const messages = observeThenDrain(repos, agentId, rawJson, sessionId);
   if (messages.length === 0) {
+    recordTurn(agentId, 'idle');
     return { output: JSON.stringify({}) };
   }
   return {

@@ -1,12 +1,12 @@
 import type { Repositories } from '../../db/index.js';
 import {
-  CLAIMED_STATUSES,
   entryCoversFile,
   normalizePath,
   pathKey,
   type OverlapPathOptions,
   type OverlapWarning,
 } from '../../domain/overlap.js';
+import { tasksReservingScope } from '../../tools/reserving-tasks.js';
 import { resolvePathsFromCheckout } from '../../workspaces/overlap-paths.js';
 
 /**
@@ -35,9 +35,10 @@ export function checkFileOverlaps(
     if (file !== '' && !byKey.has(key)) byKey.set(key, file);
   }
   const wanted = [...byKey.values()];
-  const otherClaims = repos.tasks
-    .list()
-    .filter((task) => CLAIMED_STATUSES.has(task.status) && task.taskId !== selfTaskId);
+  const otherClaims = tasksReservingScope(
+    repos,
+    repos.tasks.list().filter((task) => task.taskId !== selfTaskId),
+  );
   const pathsFromCheckout = resolvePathsFromCheckout(
     repos.checkoutRoot,
     otherClaims.map((task) => task.expectedFiles),

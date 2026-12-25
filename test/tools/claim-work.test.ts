@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { recordTurn } from '../../src/config/session-activity.js';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
-import { handleClaimWork } from '../../src/tools/claim-work.js';
+import { handleClaimWork, pendingReviewText } from '../../src/tools/claim-work.js';
 import { handleRegisterAgent } from '../../src/tools/register-agent.js';
 
 describe('handleClaimWork', () => {
@@ -207,5 +208,92 @@ describe('handleClaimWork', () => {
       modules: ['app-shell'],
     });
     expect(child.overlaps.some((overlap) => overlap.taskId === 'OTHER')).toBe(true);
+  });
+});
+
+describe('files an agent stopped working on', () => {
+  const MINUTE = 60_000;
+  const FILE = { expected_files: ['src/shared.ts'] };
+  let repos: Repositories;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    repos = createRepositories(openDatabase(':memory:'));
+    handleRegisterAgent(repos, { agent_id: 'codex:holder', kind: 'codex' });
+    handleClaimWork(repos, {
+      task_id: 'HELD',
+      title: 'Held',
+      agent_id: 'codex:holder',
+      ...FILE,
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const pass = (minutes: number): void => {
+    vi.setSystemTime(Date.now() + minutes * MINUTE);
+  };
+  const next = () => handleClaimWork(repos, { task_id: 'NEXT', title: 'Next', ...FILE });
+
+  it('warns while the turn runs, and until 15 minutes after it ends', () => {
+    pass(50);
+    recordTurn('codex:holder', 'working');
+    pass(50);
+    expect(next().overlaps).toHaveLength(1);
+
+    recordTurn('codex:holder', 'idle');
+    pass(14);
+    expect(next().overlaps).toHaveLength(1);
+    pass(1);
+    expect(next().overlaps).toEqual([]);
+    expect(repos.tasks.get('HELD')).toMatchObject({ status: 'active', agentId: 'codex:holder' });
+  });
+
+  it('frees them at once when the session ends', () => {
+    pass(1);
+    recordTurn('codex:holder', 'ended');
+    expect(next().overlaps).toEqual([]);
+  });
+
+  it('keeps them for as long as a lease set on purpose says', () => {
+    const held = repos.tasks.get('HELD');
+    if (held === undefined) throw new Error('no task');
+    repos.tasks.transition({
+      taskId: held.taskId,
+      expectedVersion: held.version,
+      status: held.status,
+      agentId: held.agentId,
+      assignedAgentId: held.assignedAgentId,
+      leaseExpiresAt: new Date(Date.now() + 180 * MINUTE).toISOString(),
+    });
+    recordTurn('codex:holder', 'ended');
+    pass(179);
+    expect(next().overlaps).toHaveLength(1);
+    pass(1);
+    expect(next().overlaps).toEqual([]);
+  });
+
+  it('mentions work awaiting review without counting it as an overlap', () => {
+    const held = repos.tasks.get('HELD');
+    if (held === undefined) throw new Error('no task');
+    repos.tasks.transition({
+      taskId: held.taskId,
+      expectedVersion: held.version,
+      status: 'review_ready',
+      agentId: held.agentId,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+    });
+
+    const claimed = next();
+    expect(claimed.overlaps).toEqual([]);
+    expect(claimed.pendingReviews.map((review) => review.taskId)).toEqual(['HELD']);
+    expect(pendingReviewText(claimed.pendingReviews)).toContain(
+      'HELD (same file(s): src/shared.ts)',
+    );
+
+    pass(14 * 24 * 60);
+    expect(next().pendingReviews).toEqual([]);
   });
 });

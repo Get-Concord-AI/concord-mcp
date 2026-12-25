@@ -3,7 +3,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   CallToolRequestSchema,
+  CallToolResultSchema,
   ListToolsRequestSchema,
+  type CallToolRequest,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { existsSync, statSync } from 'node:fs';
@@ -18,12 +20,15 @@ import {
 } from '../config/paths.js';
 import {
   identityForRequest,
+  kindOf,
   parseOpenCodeRequestIdentityMetadata,
   type OpenCodeRequestIdentityMetadata,
 } from '../domain/identity.js';
 import { CONCORD_SERVER_INSTRUCTIONS } from '../install/instructions.js';
 import { VERSION } from '../version.js';
+import { takeNotice } from '../config/session-activity.js';
 import { HttpClientTransport } from './http-transport.js';
+import { keepReservations, type ReservationKeeper } from './reservations.js';
 import { repoRelative, type CloudSession } from './session.js';
 import { cloudProjectKeyForRoot } from './target.js';
 import { messageToWakeFor, stillWaiting, wakeRecipient, type WakeDeps } from './wake.js';
@@ -93,6 +98,19 @@ export async function connectCloud(session: CloudSession, fetchImpl?: FetchLike)
   const client = new Client({ name: 'concord-mcp', version: VERSION });
   await client.connect(transport);
   return client;
+}
+
+/** Which agent a call acts as, by the arguments sent; undefined for a read that does not say. */
+function callerOf(
+  tool: string,
+  sent: ToolArguments,
+  session: CloudSession,
+): { readonly agentId: string; readonly kind: string } | undefined {
+  // An agent a read names is the one read about, not the one reading.
+  const agentId = WRITE_TOOLS.has(tool) ? sent['agent_id'] : session.identity?.agentId;
+  if (typeof agentId !== 'string') return undefined;
+  const kind = agentId === session.identity?.agentId ? session.identity.kind : kindOf(agentId);
+  return { agentId, kind };
 }
 
 function failure(reason: string): CallToolResult {
@@ -184,6 +202,8 @@ export function createCloudProxyServer(
   env: NodeJS.ProcessEnv = process.env,
   /** Told of each message sent, to wake a recipient whose app has closed it. */
   wake: typeof wakeRecipient = wakeRecipient,
+  /** Keeps the files of the agents served here reserved while they work. */
+  keeper: ReservationKeeper = keepReservations({ ...session, fetch }, session.identity, env),
 ): McpServer {
   const server = new McpServer(
     { name: 'concord-mcp', version: VERSION },
@@ -232,8 +252,12 @@ export function createCloudProxyServer(
     );
   };
   const closeMcpServer = server.close.bind(server);
+  // Calls being answered. One may be reserving files, so they end before a release.
+  const calls = new Set<Promise<CallToolResult>>();
   server.close = async (): Promise<void> => {
     try {
+      await Promise.allSettled(calls);
+      await keeper.close();
       await closeMcpServer();
     } finally {
       await closeClients();
@@ -254,7 +278,7 @@ export function createCloudProxyServer(
     withClient(session.projectKey, (client) => client.listTools()),
   );
 
-  server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const answer = async (request: CallToolRequest): Promise<CallToolResult> => {
     try {
       const { name } = request.params;
       const args = toolArguments.parse(request.params.arguments ?? {});
@@ -265,17 +289,23 @@ export function createCloudProxyServer(
           content: [{ type: 'text', text: 'denied' in route ? route.denied : route.error }],
         };
       }
-      const result = await withClient(route.projectKey, (client) =>
-        client.callTool({
-          name,
-          arguments: forwardedArguments(
-            name,
-            args,
-            { ...session, repoRoot: route.repoRoot, checkoutRoot: route.checkoutRoot },
-            parseOpenCodeRequestIdentityMetadata(request.params._meta),
-          ),
-        }),
+      const sending = forwardedArguments(
+        name,
+        args,
+        { ...session, repoRoot: route.repoRoot, checkoutRoot: route.checkoutRoot },
+        parseOpenCodeRequestIdentityMetadata(request.params._meta),
       );
+      const result = CallToolResultSchema.parse(
+        await withClient(route.projectKey, (client) =>
+          client.callTool({ name, arguments: sending }),
+        ),
+      );
+      const caller = callerOf(name, sending, session);
+      if (caller !== undefined) {
+        if (result.isError !== true) keeper.called(caller, name);
+        const notice = takeNotice(caller.agentId, env);
+        if (notice !== undefined) result.content.push({ type: 'text', text: notice });
+      }
       const sent = name === 'update_work' && messageToWakeFor(result.structuredContent);
       // Not awaited: the message is sent, and its sender has work to do.
       if (sent) wake(sent, wakeDeps(route.projectKey)).catch(() => undefined);
@@ -283,6 +313,13 @@ export function createCloudProxyServer(
     } catch (error) {
       return failure(error instanceof Error ? error.message : String(error));
     }
+  };
+
+  server.server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const call = answer(request);
+    calls.add(call);
+    void call.finally(() => calls.delete(call));
+    return call;
   });
 
   return server;

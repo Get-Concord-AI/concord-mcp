@@ -21,6 +21,7 @@ import {
   watchInbox,
 } from '../../src/cli/commands/inbox.js';
 import { claimWaiter, defaultWaiterDir } from '../../src/cli/commands/inbox-rewake.js';
+import { readTurn } from '../../src/config/session-activity.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -655,6 +656,24 @@ describe('observeInboxHook', () => {
     );
 
     expect(waiter.superseded()).toBe(true);
+    expect(readTurn(agentId, env)?.state).toBe('ended');
+  });
+
+  it.each([
+    ['UserPromptSubmit', {}, 'working'],
+    ['Stop', {}, 'idle'],
+    ['SessionStart', { source: 'resume' }, 'idle'],
+    ['SessionStart', { source: 'compact' }, undefined],
+    ['Notification', { notification_type: 'permission_prompt' }, undefined],
+    ['UserPromptSubmit', { agent_id: 'subagent' }, undefined],
+  ])('records what %s %j says of the turn', async (event, extra, expected) => {
+    const home = tempHome();
+    const env = { HOME: home, USERPROFILE: home };
+    const payload = { hook_event_name: event, session_id: 's-turn', ...extra };
+
+    await observeInboxHook(JSON.stringify(payload), { provider: 'claude-code' }, env, foreignCwd());
+
+    expect(readTurn(agentIdForSession('claude-code', 's-turn'), env)?.state).toBe(expected);
   });
 
   it('supersedes the waiter when the conversation clears, since the post-clear session is a new agent', async () => {

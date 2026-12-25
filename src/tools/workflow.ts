@@ -32,7 +32,7 @@ import {
   updateWorkInputShape,
   type UpdateWorkInput,
 } from '../domain/schemas.js';
-import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
+import { handleClaimWork, type ClaimWorkResult, pendingReviewText } from './claim-work.js';
 import {
   expireHandoffIfDue,
   handleAcceptHandoff,
@@ -654,7 +654,8 @@ export function registerWorkflowTools(
                 type: 'text',
                 text: withWorkspaceText(
                   `Started ${task.taskId}; status ${task.status}, version ${String(task.version)}, ` +
-                    `${String(result.claim.overlaps.length)} overlap(s).`,
+                    `${String(result.claim.overlaps.length)} overlap(s).` +
+                    pendingReviewText(result.claim.pendingReviews),
                   workspace,
                 ),
               },
@@ -667,6 +668,11 @@ export function registerWorkflowTools(
                 task_id: overlap.taskId,
                 title: overlap.title,
                 reasons: overlap.reasons,
+              })),
+              pending_reviews: result.claim.pendingReviews.map((review) => ({
+                task_id: review.taskId,
+                title: review.title,
+                reasons: review.reasons,
               })),
               breadth_reasons: result.claim.breadthReasons,
             },

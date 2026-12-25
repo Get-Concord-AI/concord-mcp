@@ -296,6 +296,13 @@ reported status) — and flags **stale claims**: work whose owning agent has gon
 away without handing off, an assignment nobody accepted, or in-progress work
 with no owning agent at all.
 
+Files are reserved only while their agent works, so nobody has to release what
+an agent abandoned. Concord tells work from an idle window by the harness's own
+hooks: files stay reserved through a turn, for 15 minutes after it, and through
+a single command that runs for up to an hour. A harness without hooks counts as
+working for an hour after each Concord call. Work marked `review_ready` reserves
+nothing; whoever starts on the same files next is told of it.
+
 For live agent-to-agent communication, run `concord setup`, then restart existing
 client sessions once. A prompt uses `update_work` with `operation: "prompt"`, the
 target `to_agent_id`, content, and an `idempotency_key`; a reply uses

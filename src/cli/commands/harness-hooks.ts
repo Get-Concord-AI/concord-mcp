@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { presentRoster } from '../../artifacts/roster.js';
+import { endCloudSession } from '../../cloud/reservations.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
+import { recordTurn } from '../../config/session-activity.js';
 import type { Repositories } from '../../db/index.js';
 import { resolveIdentity, resolveSessionId, type AgentIdentity } from '../../domain/identity.js';
 import {
@@ -234,6 +236,7 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         return promptSubmitOutput(drained);
       }
       case events.sessionEnd:
+        recordTurn(identity.agentId, 'ended', env);
         endSession(repos, identity.agentId);
         return NO_OUTPUT;
       default:
@@ -241,7 +244,10 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
           return busyTurnOutput('post-tool-use', drainInbox(repos, identity.agentId, spec.kind));
         }
         if (spec.busyTurnEvents === true && event === stopEvent) {
-          return busyTurnOutput('stop', drainInbox(repos, identity.agentId, spec.kind));
+          return busyTurnOutput(
+            'stop',
+            drainInbox(repos, identity.agentId, spec.kind, undefined, { ending: true }),
+          );
         }
         return NO_OUTPUT;
     }
@@ -249,8 +255,8 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
 
   /**
    * The cloud has no endpoint disconnect: presence there lapses with
-   * `last_seen`, and messages wait for the next session either way, so
-   * session end is a no-op.
+   * `last_seen`, and messages wait for the next session either way. A session's
+   * end frees the files it had reserved.
    */
   async function handleCloudHook(
     runtime: CloudRuntime,
@@ -278,6 +284,7 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
         return promptSubmitOutput(drained);
       }
       case events.sessionEnd:
+        await endCloudSession(runtime, identity.agentId, env);
         return NO_OUTPUT;
       default:
         if (spec.busyTurnEvents === true && event === postToolUseEvent) {
@@ -287,7 +294,10 @@ export function createHarnessHooks(spec: HarnessHookSpec): HarnessHooks {
           );
         }
         if (spec.busyTurnEvents === true && event === stopEvent) {
-          return busyTurnOutput('stop', await drainFromCloud(runtime, identity.agentId, spec.kind));
+          return busyTurnOutput(
+            'stop',
+            await drainFromCloud(runtime, identity.agentId, spec.kind, true),
+          );
         }
         return NO_OUTPUT;
     }

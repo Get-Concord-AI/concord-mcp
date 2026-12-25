@@ -242,7 +242,7 @@ export async function handleCloudAntigravityStop(
   }
   const agentId = agentIdForSession('antigravity', sessionId);
   try {
-    const messages = await drainFromCloud(runtime, agentId, 'antigravity');
+    const messages = await drainFromCloud(runtime, agentId, 'antigravity', true);
     if (messages.length === 0) {
       return { output: JSON.stringify({}) };
     }

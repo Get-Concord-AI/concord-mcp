@@ -20,6 +20,9 @@ export const REQUIRED_CAPABILITIES = [
   'message-drain-wait',
 ] as const;
 
+/** Offered by an API whose file reservations expire unless the runtime renews them. */
+export const FILE_RESERVATIONS = 'file-reservations';
+
 const cliLoginSchema = z.object({
   authorizationEndpoint: z.url(),
   tokenEndpoint: z.url(),

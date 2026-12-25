@@ -118,10 +118,16 @@ describe('cloud runtime', () => {
       runtimeWith(cloud.fetch),
       { agentId: 'a-uuid', machineId: 'm-uuid' },
       'k1',
+      'monitor',
       60,
     );
 
-    expect(cloud.requests[0]?.body).toEqual({ agentId: 'a-uuid', drainKey: 'k1', waitSeconds: 25 });
+    expect(cloud.requests[0]?.body).toEqual({
+      agentId: 'a-uuid',
+      drainKey: 'k1',
+      waitSeconds: 25,
+      via: 'monitor',
+    });
   });
 
   it('reports a refusal with its status', async () => {
@@ -129,7 +135,12 @@ describe('cloud runtime', () => {
       ['POST /v1/messages/drain', () => ({ status: 403, json: { error: 'no' } })],
     ]);
 
-    const failure = drainCloud(runtimeWith(cloud.fetch), { agentId: 'a', machineId: 'm' }, 'k');
+    const failure = drainCloud(
+      runtimeWith(cloud.fetch),
+      { agentId: 'a', machineId: 'm' },
+      'k',
+      'hook',
+    );
 
     await expect(failure).rejects.toMatchObject({ status: 403 });
   });
@@ -182,7 +193,7 @@ describe('cloud runtime', () => {
   it('asks for a whole number of seconds the cloud accepts', async () => {
     const cloud = fakeCloud([['POST /v1/messages/drain', () => ok({ messages: [] })]]);
 
-    await drainCloud(runtimeWith(cloud.fetch), { agentId: 'a', machineId: 'm' }, 'k', 2.7);
+    await drainCloud(runtimeWith(cloud.fetch), { agentId: 'a', machineId: 'm' }, 'k', 'hook', 2.7);
 
     expect(cloud.requests[0]?.body).toMatchObject({ waitSeconds: 2 });
   });

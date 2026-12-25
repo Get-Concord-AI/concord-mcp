@@ -1,11 +1,14 @@
 import { existsSync } from 'node:fs';
 
+import { endCloudSession } from '../../cloud/reservations.js';
+import { recordTurn } from '../../config/session-activity.js';
 import { recordHookFailure } from '../../config/session-diagnostics.js';
 import { resolveRepoRoot } from '../../config/paths.js';
 import { resolveStore } from '../../workspaces/store.js';
 import { resolveAgentId } from '../agent-identity.js';
 import { cloudAccess, HOOK_TIMEOUT_MS } from './cloud-inbox.js';
-import { eventName, isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
+import { turnFromHook } from './hook-turn.js';
+import { isSubagentHook, observeHookEvent, parseObservedHook } from './inbox-observe.js';
 import { defaultWaiterDir, supersedeWaiter } from './inbox-rewake.js';
 
 /**
@@ -64,17 +67,16 @@ export async function observeInboxHook(
   // and drain batches into stderr nothing reads. Only the session's own end
   // counts: a subagent's says nothing about the session's waiter.
   const earlyHook = parseObservedHook(payload);
-  if (
-    earlyHook !== undefined &&
-    eventName(earlyHook) === 'SessionEnd' &&
-    !isSubagentHook(earlyHook)
-  ) {
+  const turn =
+    earlyHook === undefined || isSubagentHook(earlyHook) ? undefined : turnFromHook(earlyHook);
+  if (turn !== undefined) {
     try {
       const agentId = resolveAgentId(options.agent, env, {
         kind: options.provider,
         hookPayload: payload,
       });
-      supersedeWaiter(agentId, defaultWaiterDir(env));
+      recordTurn(agentId, turn, env);
+      if (turn === 'ended') supersedeWaiter(agentId, defaultWaiterDir(env));
     } catch {
       // Never fail the hook: a waiter left armed expires with its lease.
     }
@@ -83,11 +85,16 @@ export async function observeInboxHook(
     // Vibe's payload names its real project; repo-root resolution follows it.
     const pinnedEnv = payloadPinnedEnv(payload, options.provider, env);
     const access = cloudAccess(cwd, { timeoutMs: HOOK_TIMEOUT_MS }, pinnedEnv);
-    if (access.kind !== 'local' || !workspaceExists(cwd, pinnedEnv)) return;
+    if (access.kind === 'unusable') return;
+    if (access.kind === 'cloud' ? turn !== 'ended' : !workspaceExists(cwd, pinnedEnv)) return;
     const agentId = resolveAgentId(options.agent, env, {
       kind: options.provider,
       hookPayload: payload,
     });
+    if (access.kind === 'cloud') {
+      await endCloudSession(access.runtime, agentId, env);
+      return;
+    }
     const context = await import('../context.js');
     observeHookEvent(context.openContext(cwd, pinnedEnv).repos, agentId, payload, options.provider);
   } catch (error) {

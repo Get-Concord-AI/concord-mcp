@@ -295,7 +295,7 @@ export function liveSessionIdentity(
 }
 
 /** The client prefix of an agent id, for ids supplied whole by an operator. */
-function kindOf(agentId: string): string {
+export function kindOf(agentId: string): string {
   const separator = agentId.indexOf(':');
   return separator === -1 ? 'unknown' : agentId.slice(0, separator);
 }

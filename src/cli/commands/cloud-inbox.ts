@@ -19,9 +19,11 @@ import {
   updateAgentState,
   type CloudAgentRef,
   type CloudRuntime,
+  type DrainVia,
 } from '../../cloud/runtime.js';
 import { linkedMachine } from '../../cloud/target.js';
 import { resolveCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
+import { recordTurn } from '../../config/session-activity.js';
 import { capabilityFor, encodeCapabilities, monitorCapabilityFor } from '../../domain/delivery.js';
 import type { DeliverableMessage } from '../../domain/pull-inbox.js';
 import type { AncestorProcess } from '../../parent-chain.js';
@@ -199,6 +201,7 @@ async function drainTicket(
   runtime: CloudRuntime,
   agent: CloudAgentRef,
   agentKey: string,
+  via: DrainVia,
   waitSeconds: number,
   signal?: AbortSignal,
 ): Promise<TicketDrain> {
@@ -210,12 +213,13 @@ async function drainTicket(
       runtime,
       agent,
       ticket.key,
+      via,
       ticket.replay ? 0 : waitSeconds,
       signal,
     );
   } catch (error) {
     if (signal?.aborted === true || !(error instanceof Error) || !transient(error)) throw error;
-    messages = await drainCloud(runtime, agent, ticket.key, 0, signal);
+    messages = await drainCloud(runtime, agent, ticket.key, via, 0, signal);
   }
   ticket.finish();
   const batch = toDeliverables(messages);
@@ -236,26 +240,35 @@ function drainOnce(
   runtime: CloudRuntime,
   agent: CloudAgentRef,
   agentKey: string,
-  waitSeconds: number,
+  via: DrainVia,
+  waitSeconds = 0,
   signal?: AbortSignal,
 ): Promise<DeliverableMessage[]> {
-  return drainPastReplays(() => drainTicket(runtime, agent, agentKey, waitSeconds, signal));
+  return drainPastReplays(() => drainTicket(runtime, agent, agentKey, via, waitSeconds, signal));
 }
 
-/** Takes every message waiting for the session, as a hook does after a tool call. */
-export function drainFromCloud(
+/**
+ * Takes every message waiting for the session, as a hook does after a tool
+ * call. `ending` is for a hook that runs as the turn ends: the agent is idle
+ * from here on, unless a message it is handed keeps the turn going.
+ */
+export async function drainFromCloud(
   runtime: CloudRuntime,
   agentKey: string,
   provider: string,
+  ending = false,
 ): Promise<DeliverableMessage[]> {
-  return asCloudAgent(
+  recordTurn(agentKey, ending ? 'idle' : 'working');
+  const messages = await asCloudAgent(
     runtime,
     { agentKey, kind: provider },
-    (agent) => drainOnce(runtime, agent, agentKey, 0),
+    (agent) => drainOnce(runtime, agent, agentKey, 'hook'),
     // Registered here because session start could not: advertise it too, as
     // every local drain does.
     (agent) => advertise(runtime, agent, agentKey, provider, false),
   );
+  if (ending && messages.length > 0) recordTurn(agentKey, 'working');
+  return messages;
 }
 
 /**
@@ -303,6 +316,7 @@ export function drainFromCloudCapped(
   capBytes: number,
   measure: (message: DeliverableMessage) => number,
 ): Promise<DeliverableMessage[]> {
+  recordTurn(agentKey, 'working');
   return asCloudAgent(
     runtime,
     { agentKey, kind: provider },
@@ -311,10 +325,10 @@ export function drainFromCloudCapped(
         const ticket = takeDrainKey(runtime, agentKey);
         let raw: Awaited<ReturnType<typeof drainCloud>>;
         try {
-          raw = await drainCloud(runtime, agent, ticket.key, 0);
+          raw = await drainCloud(runtime, agent, ticket.key, 'hook');
         } catch (error) {
           if (!(error instanceof Error) || !transient(error)) throw error;
-          raw = await drainCloud(runtime, agent, ticket.key, 0);
+          raw = await drainCloud(runtime, agent, ticket.key, 'hook');
         }
         const batch = toDeliverables(raw);
         const markerPath = shownIdsPath(runtime, agentKey, ticket.key);
@@ -441,7 +455,14 @@ export async function watchCloud(
             watchingUntil: Date.now() + RECEIVER_TTL_SECONDS * 1000,
           });
         }
-        const messages = await drainOnce(runtime, agent, agentKey, MAX_WAIT_SECONDS, stop.signal);
+        const messages = await drainOnce(
+          runtime,
+          agent,
+          agentKey,
+          'monitor',
+          MAX_WAIT_SECONDS,
+          stop.signal,
+        );
         if (messages.length > 0) await emit(messages, stop.signal);
         if (once && messages.length > 0) return;
       } catch (error) {

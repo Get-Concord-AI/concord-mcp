@@ -266,7 +266,10 @@ function vibeChunkTexts(dir: string): (string | undefined)[] {
  * the replacement Conductor routes it to (it disables the built-in and aliases
  * it to its own MCP tool, so the session never calls `AskUserQuestion`).
  */
-const ASK_USER_TOOLS: readonly string[] = ['AskUserQuestion', 'mcp__conductor__AskUserQuestion'];
+export const ASK_USER_TOOLS: readonly string[] = [
+  'AskUserQuestion',
+  'mcp__conductor__AskUserQuestion',
+];
 /** The most of a transcript read per hook: unread messages are recent. */
 const TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024;
 /**

@@ -156,6 +156,15 @@ async function main() {
   }
 
   if (mode === 'session-end') {
+    // Frees the files this session had reserved, rather than leaving them to expire.
+    runConcord(
+      root,
+      ['inbox', 'observe', '--agent', agentId, '--provider', 'cursor'],
+      true,
+      // Only that it ended: naming the session would also hand back its messages,
+      // which a resumed conversation would then be shown twice.
+      JSON.stringify({ hook_event_name: 'session_end' }),
+    );
     writeResult({});
     return;
   }

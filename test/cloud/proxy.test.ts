@@ -16,8 +16,10 @@ import {
   forwardedArguments,
   type CloudSession,
 } from '../../src/cloud/proxy.js';
+import type { ReservationKeeper } from '../../src/cloud/reservations.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
 import { machineProjectKey } from '../../src/cloud/target.js';
+import { leaveNotice } from '../../src/config/session-activity.js';
 import { writeUserConfig } from '../../src/config/user-config.js';
 import { workspaceIdForRoot } from '../../src/config/paths.js';
 import {
@@ -232,6 +234,49 @@ describe('the cloud proxy', () => {
       'x-concord-project': 'github.com/acme/app',
       'x-concord-machine': 'machine-1',
     });
+  });
+
+  it('reports each write to the reservation keeper, shows its notice, and closes it last', async () => {
+    const events: string[] = [];
+    const keeper: ReservationKeeper = {
+      called: (agent, tool) => events.push(`${agent.agentId} ${agent.kind} ${tool}`),
+      look: () => Promise.resolve(),
+      close: () => {
+        events.push('closed');
+        return Promise.resolve();
+      },
+    };
+    // Codex's session is known only by the agent_id its model passes.
+    const unnamed = { ...session, identity: undefined };
+    const proxy = createCloudProxyServer(
+      unnamed,
+      () => connectCloud(unnamed),
+      process.env,
+      undefined,
+      keeper,
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await proxy.connect(serverSide);
+    const harness = new Client({ name: 'harness', version: '0.0.0' });
+    await harness.connect(clientSide);
+    leaveNotice('codex:cccc3333', 'src/a.ts was taken');
+
+    const read = await harness.callTool({
+      name: 'inspect_work',
+      arguments: { agent_id: 'codex:cccc3333' },
+    });
+    expect(JSON.stringify(read.content)).not.toContain('was taken');
+    const written = await harness.callTool({
+      name: 'start_work',
+      arguments: { agent_id: 'codex:cccc3333' },
+    });
+    expect(written.content).toEqual([
+      { type: 'text', text: 'started' },
+      { type: 'text', text: 'src/a.ts was taken' },
+    ]);
+
+    await proxy.close();
+    expect(events).toEqual(['codex:cccc3333 codex start_work', 'closed']);
   });
 
   it('forwards request-scoped OpenCode identity without persisting its raw session ID', async () => {

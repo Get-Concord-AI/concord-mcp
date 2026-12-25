@@ -16,6 +16,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when that call fails. At most five ride on one result. A caller Concord cannot identify from its
   session is told only how many wait for the `agent_id` it named
   ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
+- Linked to Concord Cloud, the MCP server now keeps an agent's files reserved
+  while it works, about every five minutes, without the model's help. It stops
+  when the turn ends, so files an agent abandoned are free within 15 minutes, and
+  frees them at once when the session or its client closes. An agent that comes
+  back is told which of its files were taken meanwhile.
+- `start_work` mentions work awaiting review that touched the same files. It is a
+  warning only.
+
+### Fixed
+
+- An open window no longer counts as an agent at work. An idle inbox monitor kept
+  its agent's claims alive for as long as it ran.
+- Without Concord Cloud, `start_work`, `concord check` and the edit guard no
+  longer report the files of an agent that vanished: they stop counting 15 minutes
+  after its turn ends, 60 minutes after its last sign of work if it crashed, and at
+  once when its session ends. A lease set on the task still decides instead. The
+  task itself is unchanged and still shown as stale.
 
 ## [0.29.1] - 2026-12-16
 

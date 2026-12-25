@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { presentRoster } from '../../artifacts/roster.js';
 import type { CloudRuntime } from '../../cloud/runtime.js';
 import { listCloudAgents } from '../../cloud/runtime.js';
+import { recordTurn } from '../../config/session-activity.js';
 import type { Repositories } from '../../db/index.js';
 import {
   hookSessionId,
@@ -273,7 +274,10 @@ export async function copilotAgentStop(
   const agentId = agentIdFor(rawJson, context.env);
   if (agentId === undefined) return '{}';
   const messages = await waiting(context, agentId, rawJson);
-  if (messages.length === 0) return '{}';
+  if (messages.length === 0) {
+    recordTurn(agentId, 'idle', context.env);
+    return '{}';
+  }
   return JSON.stringify({
     decision: 'block',
     reason: `New Concord message(s) arrived before this turn ended.\n\n${renderInboxBody(messages)}`,
