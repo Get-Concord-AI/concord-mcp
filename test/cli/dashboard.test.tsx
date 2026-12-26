@@ -261,7 +261,7 @@ describe('dashboard snapshot', () => {
     'keeps the selected task visible in a long list at %i columns',
     async (width) => {
       for (let index = 1; index <= 20; index++) {
-        handleClaimWork(repos, { task_id: `TASK-${String(index)}`, title: 'Work' });
+        handleClaimWork(repos, { task_id: `TASK-${String(index)}`, title: 'Work\nsecond line' });
       }
       const snapshot = buildDashboardSnapshot('/work/concord-demo', repos);
       const view = render(

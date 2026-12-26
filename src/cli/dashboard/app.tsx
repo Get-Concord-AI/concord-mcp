@@ -198,7 +198,7 @@ function Tasks({
         <Text color={selected ? 'cyan' : 'white'} wrap="truncate-end">
           {selected ? '›' : ' '} {item.task.taskId} · {item.task.status} ·{' '}
           {item.task.agentId ?? item.task.assignedAgentId ?? item.task.agent ?? 'unassigned'} · v
-          {item.task.version} · {item.task.title}
+          {item.task.version} · {item.task.title.replace(/\s+/g, ' ')}
         </Text>
       </Box>
     );
