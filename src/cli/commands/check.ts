@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
+
 import type { Command } from '@commander-js/extra-typings';
 
 import { linkedMachine } from '../../cloud/target.js';
+import { resolveCheckoutRoot } from '../../config/paths.js';
 import type { OverlapWarning } from '../../domain/overlap.js';
 import { checkFileOverlaps } from './overlap-check.js';
 
@@ -23,6 +26,28 @@ export function renderCheck(files: readonly string[], overlaps: readonly Overlap
   return lines.join('\n');
 }
 
+/** Read the selected worktree's index, even when Concord shares its store with the primary checkout. */
+function stagedFiles(): string[] | undefined {
+  // NUL preserves path boundaries. Disabling rename detection checks both the old and new paths.
+  const result = spawnSync(
+    'git',
+    ['diff', '--cached', '--name-only', '-z', '--no-renames', '--no-relative', '--'],
+    {
+      cwd: resolveCheckoutRoot(process.cwd(), process.env),
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.error || result.status !== 0) {
+    const reason = result.error?.message ?? result.stderr.trim().split('\n').find(Boolean);
+    process.stderr.write(`Cannot read staged files: ${reason ?? 'git diff failed'}\n`);
+    process.exitCode = 1;
+    return undefined;
+  }
+  return result.stdout.split('\0').filter(Boolean);
+}
+
 export function registerCheckCommand(program: Command): void {
   program
     .command('check [files...]')
@@ -30,7 +55,8 @@ export function registerCheckCommand(program: Command): void {
       'Check whether files you are about to edit overlap another active task (for hooks/CI)',
     )
     .option('-t, --task <id>', "your own task id, so its own claim isn't flagged as an overlap")
-    .action(async (files, options) => {
+    .option('--staged', 'check paths staged for commit in the selected Git worktree')
+    .action(async (paths, options) => {
       // Never a failure: hooks wrap this as `concord check … || exit 2`, and a
       // linked machine must not have every edit denied. The cloud reports
       // overlaps from start_work instead.
@@ -41,15 +67,31 @@ export function registerCheckCommand(program: Command): void {
         );
         return;
       }
-      const { openContext } = await import('../context.js');
-      const overlaps = checkFileOverlaps(openContext(process.cwd()).repos, files, options.task, {
-        platform: process.platform,
-      });
-      process.stdout.write(`${renderCheck(files, overlaps)}\n`);
-      if (overlaps.length > 0) {
-        // Non-zero so a hook/CI can block. Claude Code PreToolUse hooks treat
-        // exit code 2 as "deny"; wrap as `concord check ... || exit 2` there.
+      if (options.staged && paths.length > 0) {
+        process.stderr.write('Use either --staged or explicit file paths.\n');
         process.exitCode = 1;
+        return;
+      }
+      const files = options.staged ? stagedFiles() : paths;
+      if (files === undefined) return;
+      if (options.staged && files.length === 0) {
+        process.stdout.write('No staged files to check.\n');
+        return;
+      }
+      const { openContext } = await import('../context.js');
+      const { repos } = openContext(process.cwd());
+      try {
+        const overlaps = checkFileOverlaps(repos, files, options.task, {
+          platform: process.platform,
+        });
+        process.stdout.write(`${renderCheck(files, overlaps)}\n`);
+        if (overlaps.length > 0) {
+          // Non-zero so a hook/CI can block. Claude Code PreToolUse hooks treat
+          // exit code 2 as "deny"; wrap as `concord check ... || exit 2` there.
+          process.exitCode = 1;
+        }
+      } finally {
+        repos.db.close();
       }
     });
 }
