@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import type { Command } from '@commander-js/extra-typings';
 
 import { linkedMachine } from '../../cloud/target.js';
-import { resolveCheckoutRoot } from '../../config/paths.js';
+import { findRepoRoot, resolveCheckoutRoot, resolveRepoRoot } from '../../config/paths.js';
 import type { OverlapWarning } from '../../domain/overlap.js';
 import { checkFileOverlaps } from './overlap-check.js';
 
@@ -26,14 +26,23 @@ export function renderCheck(files: readonly string[], overlaps: readonly Overlap
   return lines.join('\n');
 }
 
+// A harness may keep pointing at the primary checkout after a cd into a linked
+// worktree. Use the current index within that workspace, unless explicitly pinned.
+function stagedCheckEnv(cwd: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (env['CONCORD_REPO_ROOT']?.trim()) return env;
+  if (!env['CLAUDE_PROJECT_DIR'] && !env['DEVIN_PROJECT_DIR']) return env;
+  if (findRepoRoot(cwd) !== resolveRepoRoot(cwd, env)) return env;
+  return { ...env, CLAUDE_PROJECT_DIR: undefined, DEVIN_PROJECT_DIR: undefined };
+}
+
 /** Read the selected worktree's index, even when Concord shares its store with the primary checkout. */
-function stagedFiles(): string[] | undefined {
+function stagedFiles(checkoutRoot: string): string[] | undefined {
   // NUL preserves path boundaries. Disabling rename detection checks both the old and new paths.
   const result = spawnSync(
     'git',
     ['diff', '--cached', '--name-only', '-z', '--no-renames', '--no-relative', '--'],
     {
-      cwd: resolveCheckoutRoot(process.cwd(), process.env),
+      cwd: checkoutRoot,
       encoding: 'utf8',
       windowsHide: true,
       maxBuffer: 16 * 1024 * 1024,
@@ -72,14 +81,16 @@ export function registerCheckCommand(program: Command): void {
         process.exitCode = 1;
         return;
       }
-      const files = options.staged ? stagedFiles() : paths;
+      const cwd = process.cwd();
+      const env = options.staged ? stagedCheckEnv(cwd, process.env) : process.env;
+      const files = options.staged ? stagedFiles(resolveCheckoutRoot(cwd, env)) : paths;
       if (files === undefined) return;
       if (options.staged && files.length === 0) {
         process.stdout.write('No staged files to check.\n');
         return;
       }
       const { openContext } = await import('../context.js');
-      const { repos } = openContext(process.cwd());
+      const { repos } = openContext(cwd, env);
       try {
         const overlaps = checkFileOverlaps(repos, files, options.task, {
           platform: process.platform,

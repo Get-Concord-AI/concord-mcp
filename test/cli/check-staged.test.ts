@@ -15,6 +15,21 @@ function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 10_000 });
 }
 
+function addWorktree(repo: string, linked: string): void {
+  git(
+    repo,
+    '-c',
+    'user.email=test@example.test',
+    '-c',
+    'user.name=Test',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'init',
+  );
+  git(repo, 'worktree', 'add', '-q', linked);
+}
+
 async function check(...args: string[]): Promise<string> {
   const program = new Command();
   registerCheckCommand(program);
@@ -46,6 +61,7 @@ describe('concord check --staged', () => {
 
   afterEach(() => {
     process.exitCode = undefined;
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
@@ -64,17 +80,7 @@ describe('concord check --staged', () => {
     writeFileSync(join(repo, 'old name.ts'), 'original');
     writeFileSync(join(repo, 'other.ts'), 'original');
     git(repo, 'add', '.');
-    git(
-      repo,
-      '-c',
-      'user.email=test@example.test',
-      '-c',
-      'user.name=Test',
-      'commit',
-      '-qm',
-      'init',
-    );
-    git(repo, 'worktree', 'add', '-q', linked);
+    addWorktree(repo, linked);
     git(linked, 'mv', 'old name.ts', 'new name.ts');
     writeFileSync(join(linked, 'other.ts'), 'unstaged');
 
@@ -95,6 +101,44 @@ describe('concord check --staged', () => {
     expect(output).toContain('same file(s): new name.ts, old name.ts');
     expect(output).not.toContain('other.ts');
     expect(process.exitCode).toBe(1);
+  });
+
+  it.each(['CLAUDE_PROJECT_DIR', 'DEVIN_PROJECT_DIR'])(
+    'checks the current worktree when %s points to its primary checkout',
+    async (variable) => {
+      const linked = join(root, 'linked');
+      addWorktree(repo, linked);
+      const src = join(linked, 'src');
+      mkdirSync(src);
+      writeFileSync(join(src, 'page.ts'), 'changed');
+      git(linked, 'add', 'src/page.ts');
+      const { repos } = openContext(repo);
+      try {
+        handleClaimWork(repos, { task_id: 'T1', title: 'Page', expected_files: ['src/page.ts'] });
+      } finally {
+        repos.db.close();
+      }
+
+      vi.spyOn(process, 'cwd').mockReturnValue(src);
+      vi.stubEnv('CLAUDE_PROJECT_DIR', undefined);
+      vi.stubEnv('DEVIN_PROJECT_DIR', undefined);
+      vi.stubEnv(variable, repo);
+      // --repo and --workspace both set CONCORD_REPO_ROOT.
+      expect(await check()).toContain('No staged files');
+      vi.stubEnv('CONCORD_REPO_ROOT', undefined);
+      expect(await check()).toContain('same file(s): src/page.ts');
+      expect(process.exitCode).toBe(1);
+    },
+  );
+
+  it('keeps a project selection from outside its repository', async () => {
+    writeFileSync(join(repo, 'page.ts'), 'new');
+    git(repo, 'add', 'page.ts');
+    vi.spyOn(process, 'cwd').mockReturnValue(root);
+    vi.stubEnv('CONCORD_REPO_ROOT', undefined);
+    vi.stubEnv('DEVIN_PROJECT_DIR', undefined);
+    vi.stubEnv('CLAUDE_PROJECT_DIR', repo);
+    expect(await check()).toContain('OK: none of the 1 file(s)');
   });
 
   it('rejects explicit paths with --staged', async () => {

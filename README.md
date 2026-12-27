@@ -384,6 +384,9 @@ concord --workspace ws_... status       # select an id returned by a Concord ope
 
 For a local Git pre-commit hook, run `concord check --staged` to check the
 current worktree's staged paths, including deletions and both sides of a rename.
+If Claude Code or Devin points to another worktree of the same repository,
+`--staged` uses the current worktree. An explicit `--repo`, `--workspace`, or
+`CONCORD_REPO_ROOT` still takes precedence.
 Add `--task <id>` to exclude your own claim. An empty index diff succeeds.
 If Git cannot list the staged paths, the command exits with status `1`.
 On a machine linked to Concord Cloud, `concord check` prints a notice and
