@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { stripBom } from '../config/text.js';
 import { userHome } from '../config/paths.js';
 
 /** Cursor's global lifecycle hooks, which run the relay extension's hook script. */
@@ -32,7 +33,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function readJsonObject(path: string): Record<string, unknown> {
   if (!existsSync(path)) return {};
-  const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  const parsed: unknown = JSON.parse(stripBom(readFileSync(path, 'utf8')));
   if (!isRecord(parsed)) throw new Error(`${path} must contain a JSON object.`);
   return parsed;
 }

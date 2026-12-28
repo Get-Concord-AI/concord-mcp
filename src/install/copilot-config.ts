@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { stripBom } from '../config/text.js';
 import { userHome } from '../config/paths.js';
 import { CONCORD_SERVER_COMMAND, CONCORD_SERVER_KEY } from './mcp-config.js';
 
@@ -82,7 +83,7 @@ function readConfig(path: string): UnknownRecord {
   if (!existsSync(path)) return {};
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8'));
+    raw = JSON.parse(stripBom(readFileSync(path, 'utf8')));
   } catch {
     throw new CopilotConfigParseError(path);
   }
@@ -163,7 +164,7 @@ export function copilotHooksInstalled(env: NodeJS.ProcessEnv = process.env): boo
   const path = copilotHooksFile(env);
   if (!existsSync(path)) return false;
   try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    const raw: unknown = JSON.parse(stripBom(readFileSync(path, 'utf8')));
     const parsed = hooksFileSchema.safeParse(raw);
     if (!parsed.success) return false;
     const { hooks } = parsed.data;

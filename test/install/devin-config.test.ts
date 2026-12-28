@@ -197,3 +197,16 @@ describe('Devin MCP config', () => {
     expect(upsertDevinMcpConfig(upgraded)).toBe(upgraded);
   });
 });
+
+describe('a hooks file saved with a byte order mark', () => {
+  it('is updated rather than rejected', () => {
+    const root = tempRoot();
+    mkdirSync(join(root, '.devin'));
+    writeFileSync(join(root, '.devin', 'hooks.v1.json'), '\uFEFF{}\n');
+
+    installDevinHooks(root);
+    expect(readFileSync(join(root, '.devin', 'hooks.v1.json'), 'utf8')).toContain(
+      'concord hook devin-session-start',
+    );
+  });
+});

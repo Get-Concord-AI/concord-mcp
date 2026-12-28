@@ -286,6 +286,14 @@ describe('Cline user configs', () => {
     expect(readMcp(mcpPath).mcpServers).not.toHaveProperty('concord');
   });
 
+  it('recognizes a BOM-prefixed config as managed', () => {
+    const { env } = fakeHome();
+    installClineUserConfigs(env);
+    const mcpPath = clineMcpSettingsPath(env);
+
+    expect(clineEntryIsManaged(`\uFEFF${readFileSync(mcpPath, 'utf8')}`)).toBe(true);
+  });
+
   it('uninstall removes only Concord-owned entries and hook files', () => {
     const { env } = fakeHome();
     installClineUserConfigs(env);

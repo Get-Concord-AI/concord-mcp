@@ -41,3 +41,12 @@ describe('upsertClaudeHooks', () => {
     expect(twice.split(SESSION_START_HOOK_COMMAND).length - 1).toBe(1);
   });
 });
+
+describe('a settings file saved with a byte order mark', () => {
+  it('is updated rather than rejected', () => {
+    const updated = upsertClaudeHooks('\uFEFF{}\n');
+
+    expect(updated).toContain('concord hook pre-tool-use');
+    expect(upsertClaudeHooks(updated)).toBe(updated);
+  });
+});

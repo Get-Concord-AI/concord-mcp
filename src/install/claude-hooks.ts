@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { stripBom } from '../config/text.js';
 /** Tools whose edits should be gated by the overlap check. */
 const MATCHER = 'Edit|Write|MultiEdit';
 /** The command Claude Code runs on each matched PreToolUse event. */
@@ -37,7 +38,7 @@ function withHook(existing: readonly unknown[], command: string, entry: unknown)
  */
 export function upsertClaudeHooks(existing: string | undefined): string {
   const source: unknown =
-    existing === undefined || existing.trim() === '' ? {} : JSON.parse(existing);
+    existing === undefined || existing.trim() === '' ? {} : JSON.parse(stripBom(existing));
   const settings = settingsSchema.parse(source);
   const hooks = settings.hooks ?? {};
 

@@ -106,3 +106,25 @@ it('cleans imported hooks during setup and only during doctor --fix', async () =
   expect(readFileSync(path, 'utf8')).toBe(damaged);
   // Not removed: Windows cannot delete the database doctor still holds open.
 });
+
+it('cleans imported hooks from a file saved with a byte order mark', () => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-hooks-bom-'));
+  try {
+    const path = join(home, 'hooks.json');
+    const cursor = {
+      type: 'command',
+      command:
+        'node "$HOME/.cursor/extensions/get-concord-ai.concord-relay/cursor-hook.mjs" session-start',
+    };
+    const other = { type: 'command', command: 'other-hook' };
+    const config = { hooks: { SessionStart: [{ hooks: [cursor, other] }] } };
+    writeFileSync(path, `\uFEFF${JSON.stringify(config)}`);
+
+    expect(removeImportedCursorHooks({ CODEX_HOME: home })).toBe(path);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      hooks: { SessionStart: [{ hooks: [other] }] },
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
