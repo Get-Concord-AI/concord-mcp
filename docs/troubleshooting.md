@@ -24,8 +24,10 @@ the file.
 
 - Restart the client after `concord setup`: MCP clients read their server list
   at start-up.
-- Run `concord doctor` and check the harness's adapter line; `concord doctor
---fix` re-points adapter links that point at an older install.
+- Run `concord doctor` and check the harness's adapter line.
+  `concord doctor --fix` repairs broken adapter links and links into temporary
+  folders. To replace a working link to an older install, run
+  `concord adapters install`.
 - Hooks are per client. `docs/<client>.md` lists the lifecycle events that
   client exposes and how to wire them. A client without hooks still works
   through the MCP tools, but it will not auto-register on session start.
