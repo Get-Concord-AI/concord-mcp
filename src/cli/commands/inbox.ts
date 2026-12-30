@@ -856,7 +856,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (options.format !== 'monitor' && options.format !== 'stop') {
         throw new Error(`Unknown --format: ${options.format}`);
       }
-      if (options.format === 'monitor') assertMonitorSupported(options.provider);
+      assertMonitorSupported(options.provider);
       const format = options.format;
       if (access.kind === 'cloud') {
         // Cloud keeps environment identity: session bindings are local.

@@ -783,6 +783,9 @@ describe('monitor mode rejects non-idle harnesses', () => {
       runInbox(['watch', '--agent', 'devin:test', '--provider', 'devin']),
     ).rejects.toThrow(/does not support idle inbox monitoring/u);
     await expect(
+      runInbox(['watch', '--agent', 'devin:test', '--provider', 'devin', '--format', 'stop']),
+    ).rejects.toThrow(/does not support idle inbox monitoring/u);
+    await expect(
       runInbox(['drain', '--agent', 'devin:test', '--provider', 'devin', '--format', 'monitor']),
     ).rejects.toThrow(/does not support idle inbox monitoring/u);
 
