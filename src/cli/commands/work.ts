@@ -13,6 +13,7 @@ import { writeArtifacts } from '../../artifacts/index.js';
 import { LINKED_MACHINE_MESSAGE, linkedMachine } from '../../cloud/target.js';
 import { resolveRepoRoot } from '../../config/paths.js';
 import { openRepositories, type Repositories } from '../../db/index.js';
+import { nonIdleMonitorProviders } from '../../domain/delivery.js';
 import {
   resolveIdentity,
   resolveServerIdentity,
@@ -319,7 +320,7 @@ export async function runWork(
     const identity = workIdentity(json, flags, kind, options.env);
     const workspaceManager = WorkspaceManager.fromEnvironment(repoRoot, options.env, {
       open: (databasePath, project) => {
-        const repos = openRepositories(databasePath, project);
+        const repos = openRepositories(databasePath, project, undefined, nonIdleMonitorProviders());
         opened.push(repos);
         return repos;
       },

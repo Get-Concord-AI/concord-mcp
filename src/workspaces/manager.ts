@@ -5,6 +5,7 @@ import {
   workspaceRootFromId,
 } from '../config/paths.js';
 import { openRepositories, type Repositories } from '../db/index.js';
+import { nonIdleMonitorProviders } from '../domain/delivery.js';
 import { resolveStore, type StoreLocation } from './store.js';
 
 export interface WorkspaceIdentity {
@@ -50,7 +51,11 @@ export class WorkspaceManager {
   #selections = 0;
 
   constructor(initialRoot: string, options: WorkspaceManagerOptions = {}) {
-    this.#open = options.open ?? openRepositories;
+    this.#open =
+      options.open ??
+      ((databaseFilename, project) => {
+        return openRepositories(databaseFilename, project, undefined, nonIdleMonitorProviders());
+      });
     this.#resolveStore = options.resolveStore ?? ((root) => resolveStore(root, process.env));
     this.#refuseOpen = options.refuseOpen ?? (() => undefined);
     this.#allowedRoots =

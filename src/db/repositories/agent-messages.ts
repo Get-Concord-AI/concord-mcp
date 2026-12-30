@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import type { ConcordDatabase } from '../connection.js';
 import { LOCAL_PROJECT } from '../project-scope-migration.js';
-import { nonIdleMonitorProviders } from '../../domain/delivery.js';
 import {
   parseAgentMessageEventRow,
   parseAgentMessageRow,
@@ -142,6 +141,7 @@ const rawListSchema = z.array(z.unknown());
 export function createAgentMessageRepository(
   db: ConcordDatabase,
   project: string = LOCAL_PROJECT,
+  nonIdleMonitorProviders: readonly string[] = [],
 ): AgentMessageRepository {
   const insertStmt = db.prepare(`
     INSERT INTO agent_messages (
@@ -246,7 +246,7 @@ export function createAgentMessageRepository(
   // Hook deliveries are left out: a hook puts the message straight into the
   // model's context, and a hook-only session's lease lapses whenever its model
   // thinks for a while between tool calls, so an expired lease proves nothing.
-  const nonIdleProviders = nonIdleMonitorProviders();
+  const nonIdleProviders = [...nonIdleMonitorProviders];
   const nonIdleClause =
     nonIdleProviders.length === 0
       ? ''

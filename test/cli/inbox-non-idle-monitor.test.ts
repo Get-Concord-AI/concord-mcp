@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { drainInbox, registerPullEndpoint } from '../../src/cli/commands/inbox.js';
-import { monitorCapabilityFor } from '../../src/domain/delivery.js';
+import { monitorCapabilityFor, nonIdleMonitorProviders } from '../../src/domain/delivery.js';
 import { handleSendAgentMessage } from '../../src/tools/agent-messages.js';
 
 function registerAgent(repos: Repositories, agentId: string, kind: string): void {
@@ -39,7 +39,7 @@ describe('non-idle monitor deliveries', () => {
   let repos: Repositories;
 
   beforeEach(() => {
-    repos = createRepositories(openDatabase(':memory:'));
+    repos = createRepositories(openDatabase(':memory:'), undefined, nonIdleMonitorProviders());
     registerAgent(repos, 'alpha', 'claude-code');
   });
 
