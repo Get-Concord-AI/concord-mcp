@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { nonIdleMonitorProviders, supportsMonitorDelivery } from '../../src/domain/delivery.js';
 import {
   HARNESS_CONFIGS,
   configuredMonitorCapabilityFor,
@@ -80,6 +81,28 @@ describe('harness configuration', () => {
     expect(HARNESS_CONFIGS.devin.installedDetail).toContain('after tool calls');
     expect(HARNESS_CONFIGS.devin.installedDetail).toContain('before stop');
     expect(HARNESS_CONFIGS.devin.installedDetail).toContain('cannot wake an idle session');
+  });
+
+  it('derives monitor delivery support from idle reachability in HARNESS_CONFIGS', () => {
+    expect(supportsMonitorDelivery('devin')).toBe(false);
+    expect(supportsMonitorDelivery('hermes')).toBe(false);
+    expect(supportsMonitorDelivery('antigravity')).toBe(true);
+    expect(supportsMonitorDelivery('grok')).toBe(true);
+    expect(supportsMonitorDelivery('claude-code')).toBe(true);
+    expect(supportsMonitorDelivery('custom-provider')).toBe(true);
+
+    const nonIdle = nonIdleMonitorProviders();
+    expect(nonIdle).toContain('devin');
+    for (const idleProvider of [
+      'antigravity',
+      'cursor',
+      'gemini',
+      'grok',
+      'claude-code',
+      'codex',
+    ]) {
+      expect(nonIdle).not.toContain(idleProvider);
+    }
   });
 
   it('renders guidance from the configured commands', () => {
