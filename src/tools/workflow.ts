@@ -32,6 +32,7 @@ import {
   updateWorkInputShape,
   type UpdateWorkInput,
 } from '../domain/schemas.js';
+import { acceptedOrThrow, ExpiredOfferError } from './expired-accept.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
   expireHandoffIfDue,
@@ -310,11 +311,14 @@ export function handleTransferWork(
     case 'accept': {
       const task = taskOrThrow(repos, input.task_id);
       if (task.status === 'assigned') {
-        return handleAcceptTask(repos, common);
+        return acceptedOrThrow(task, handleAcceptTask(repos, common));
       }
       if (task.status === 'handoff_offered') {
         const handoffId = pendingHandoffId(repos, input.task_id, input.handoff_id, input.action);
-        return handleAcceptHandoff(repos, { ...common, handoff_id: handoffId });
+        return acceptedOrThrow(
+          task,
+          handleAcceptHandoff(repos, { ...common, handoff_id: handoffId }),
+        );
       }
       throw new Error(`Task ${task.taskId} has no assignment or handoff to accept.`);
     }
@@ -886,7 +890,14 @@ export function registerWorkflowTools(
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
-        const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        let result: TransferWorkResult;
+        try {
+          result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        } catch (error) {
+          // The expiry was committed before the accept failed, so files and subscribers still change.
+          if (error instanceof ExpiredOfferError) onWrite?.(workspace);
+          throw error;
+        }
         recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
         onWrite?.(workspace);
         return withSessionAdvisories(
