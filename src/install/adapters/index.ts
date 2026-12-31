@@ -44,6 +44,7 @@ import { devinHooksInstalled } from '../devin-hooks.js';
 import { statusJunie } from './junie.js';
 import { installJunieHooks, removeJunieHooks } from '../junie-hooks.js';
 import { installJunieMcpConfig, uninstallJunieMcpConfig } from '../junie-config.js';
+import { installWarpAdapter, statusWarp, uninstallWarpAdapter } from './warp.js';
 import { installCodexHooks, installCodexMcpConfig, uninstallCodexConfig } from '../codex-config.js';
 import { uninstallHermesMcpConfig } from '../hermes-config.js';
 import {
@@ -675,6 +676,8 @@ export function statusAdapter(
       return statusAmp(executablePath(HARNESS_CONFIGS.amp.executable, env), env);
     case 'junie':
       return statusJunie(env);
+    case 'warp':
+      return statusWarp(executablePath(HARNESS_CONFIGS.warp.executable, env), env, repoRoot);
   }
 }
 
@@ -749,6 +752,11 @@ export function installAdapter(
     if (ampDetected(executablePath(HARNESS_CONFIGS.amp.executable, env), env)) {
       installAmpConfig(env);
     }
+    return;
+  }
+
+  if (harness === 'warp') {
+    installWarpAdapter(env);
     return;
   }
 
@@ -936,6 +944,11 @@ export function uninstallGlobalAdapters(env: NodeJS.ProcessEnv = process.env): A
     removeJunieHooks(env);
   } catch {
     // Malformed or unreadable hooks config is left untouched.
+  }
+  try {
+    uninstallWarpAdapter(env);
+  } catch {
+    // Malformed or unreadable Warp MCP config is left untouched.
   }
   const statePath = join(userHome(env), '.concord', 'adapters.json');
   if (existsSync(statePath)) rmSync(statePath);

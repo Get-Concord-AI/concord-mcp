@@ -20,6 +20,10 @@ describe('resolveIdentity', () => {
     expect(resolveActorId(undefined, 'amp:alpha', 'amp')).toBe('amp:alpha');
     expect(() => resolveActorId(undefined, undefined, 'amp')).toThrow('amp:<short name>');
   });
+  it('asks a Warp agent for a stable id because Warp publishes no session variable', () => {
+    expect(resolveActorId(undefined, 'warp:alpha', 'warp')).toBe('warp:alpha');
+    expect(() => resolveActorId(undefined, undefined, 'warp')).toThrow('warp:<short name>');
+  });
   it('binds the OpenHands server to the current conversation even inside another harness', () => {
     const env = {
       CONCORD_AGENT_KIND: 'openhands',
