@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import { anthropicConversation, anthropicRequestSchema, anthropicResponse } from './anthropic.js';
-import { decide, type Conversation } from './brain.js';
+import { decide, type Conversation, type Intent } from './brain.js';
 import { resolve, type Step } from './resolve.js';
 import { responsesConversation, responsesRequestSchema, responsesStream } from './responses.js';
 
@@ -30,6 +30,8 @@ export class FakeModel {
   readonly turns: ModelTurn[] = [];
   private counter = 0;
   private heldAsk: { reached: () => void; released: Promise<void> } | undefined;
+  /** Replaces the shared brain for one scenario. Other tests keep `decide`. */
+  private decider: ((conversation: Conversation) => Intent) | undefined;
 
   private constructor(private readonly server: Server) {}
 
@@ -77,6 +79,11 @@ export class FakeModel {
     return { composing, release };
   }
 
+  /** Scenario script. Unset uses the shared brain. */
+  useDecider(decider: (conversation: Conversation) => Intent): void {
+    this.decider = decider;
+  }
+
   /** Concord tool calls the model made, e.g. `update_work`, in order. */
   concordCalls(operation: string): Step[] {
     return this.turns
@@ -118,7 +125,7 @@ export class FakeModel {
     if (url.includes('/messages') && !url.includes('count_tokens')) {
       const parsed = anthropicRequestSchema.parse(JSON.parse(raw));
       const conversation = anthropicConversation(parsed);
-      const step = resolve(decide(conversation), conversation.tools);
+      const step = resolve((this.decider ?? decide)(conversation), conversation.tools);
       this.turns.push({ dialect: 'anthropic', conversation, step });
       const { contentType, body } = anthropicResponse(parsed, step, id);
       const send = (): void => {
@@ -138,7 +145,7 @@ export class FakeModel {
     if (url.includes('/responses')) {
       const parsed = responsesRequestSchema.parse(JSON.parse(raw));
       const conversation = responsesConversation(parsed);
-      const step = resolve(decide(conversation), conversation.tools);
+      const step = resolve((this.decider ?? decide)(conversation), conversation.tools);
       this.turns.push({ dialect: 'responses', conversation, step });
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.end(responsesStream(parsed, step, id));
