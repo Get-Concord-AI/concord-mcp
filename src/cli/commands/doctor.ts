@@ -184,11 +184,14 @@ export async function runDoctorCommand(
         ...preface,
         cloud.output,
         '',
+        'Workspace',
+        `  mcp configs  ${mcpSecurity.summary}`,
+        '',
         hookFailureSummary(env),
         '',
         renderAdapterReport(adapters),
       ].join('\n'),
-      healthy: cloud.healthy && adaptersHealthy,
+      healthy: cloud.healthy && adaptersHealthy && mcpSecurity.healthy,
     };
   }
 

@@ -254,6 +254,30 @@ describe('doctor on a linked machine', () => {
     expect(loads).toBe(1);
   });
 
+  it('surfaces project MCP config security findings and marks status unhealthy on a linked machine', async () => {
+    writeFileSync(
+      join(repo, '.mcp.json'),
+      JSON.stringify({
+        mcpServers: {
+          leaked: {
+            command: 'node',
+            args: ['server.js'],
+            env: {
+              OPENAI_API_KEY: 'sk-live-linked-cloud-secret-1234567890',
+            },
+          },
+        },
+      }),
+    );
+
+    const result = await runDoctorCommand(repo, env, {
+      isEphemeral: () => false,
+      fetch: cloud().fetch,
+    });
+    expect(result.healthy).toBe(false);
+    expect(result.output).toContain('mcp configs  ACG001 -> .mcp.json:');
+  });
+
   it('is what `concord doctor` runs on a linked machine', async () => {
     const result = await runDoctorCommand(repo, env, {
       isEphemeral: () => false,

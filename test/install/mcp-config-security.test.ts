@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { installMcpConfigs } from '../../src/install/mcp-config.js';
+import { MAX_SCAN_FILE_BYTES } from 'agent-config-guard';
+
 import { inspectMcpConfigSecurity } from '../../src/install/mcp-config-security.js';
 
 describe('inspectMcpConfigSecurity', () => {
@@ -102,5 +104,13 @@ describe('inspectMcpConfigSecurity', () => {
     const status = inspectMcpConfigSecurity(dir);
     expect(status.healthy).toBe(false);
     expect(status.summary).toBe('unreadable -> .mcp.json');
+  });
+
+  it('marks oversized MCP config files unscanned and unhealthy instead of skipping silently', () => {
+    writeFileSync(join(dir, '.mcp.json'), ' '.repeat(MAX_SCAN_FILE_BYTES + 16));
+
+    const status = inspectMcpConfigSecurity(dir);
+    expect(status.healthy).toBe(false);
+    expect(status.summary).toBe('unscanned (file too large) -> .mcp.json');
   });
 });

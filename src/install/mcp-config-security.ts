@@ -38,6 +38,7 @@ export function inspectMcpConfigSecurity(repoRoot: string): McpConfigSecuritySta
         continue;
       }
       if (info.size > MAX_SCAN_FILE_BYTES) {
+        unreadable.push(`unscanned (file too large) -> ${posixPath}`);
         continue;
       }
       files.push({
