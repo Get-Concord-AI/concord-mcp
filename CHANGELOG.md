@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-31
+
 ### Added
 
 - Concord's tool results now carry messages waiting for the caller, so an
@@ -16,6 +18,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   when that call fails. At most five ride on one result. A caller Concord cannot identify from its
   session is told only how many wait for the `agent_id` it named
   ([#532](https://github.com/Get-Concord-AI/concord-mcp/issues/532)).
+
+### Fixed
+
+- Accepting an expired assignment or handoff now returns an error and tells
+  the caller who owns the task. The expiry still updates the workspace files
+  and notifies subscribers
+  ([#546](https://github.com/Get-Concord-AI/concord-mcp/pull/546)).
+- `transfer_work` rejects leases and handoff expiry periods longer than 365 days
+  before making any changes to the task
+  ([#535](https://github.com/Get-Concord-AI/concord-mcp/pull/535)).
+- `concord work start` now explains when a task ID is missing. You can supply
+  it with `--task` or as `task_id` in JSON
+  ([#549](https://github.com/Get-Concord-AI/concord-mcp/pull/549)).
 
 ## [0.29.1] - 2026-12-16
 
