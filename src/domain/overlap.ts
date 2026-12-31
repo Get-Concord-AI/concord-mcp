@@ -73,11 +73,22 @@ function tokensOf(values: readonly string[]): string[] {
 
 /** Normalize a declared file path: drop a leading `./`, collapse `//`, resolve
  * `.`/`..` segments, and strip a trailing slash, so `./app/page.tsx` and
- * `app/page.tsx` compare equal. Case is kept; compare paths with `pathKey`. */
+ * `app/page.tsx` compare equal. Case is kept; compare paths with `pathKey`.
+ *
+ * The result is fixed: normalizing it again changes nothing. One pass is not
+ * enough for inputs whose removed prefix or suffix exposes another one —
+ * `src/ /` became `src/` and then `src`, and `./ ./x` became `./x` and then
+ * `x` — so the steps repeat until the value stops changing. A key that changed
+ * on a second pass would hide a match between two spellings of the same path.
+ */
 export function normalizePath(file: string): string {
-  const unified = file.trim().replaceAll('\\', '/');
-  const normalized = posix.normalize(unified).replace(/^\.\//, '').replace(/\/$/, '');
-  return normalized === '.' ? '' : normalized;
+  let value = file;
+  for (;;) {
+    const unified = value.trim().replaceAll('\\', '/');
+    const normalized = posix.normalize(unified).replace(/^\.\//, '').replace(/\/$/, '').trim();
+    if (normalized === value) return normalized === '.' ? '' : normalized;
+    value = normalized;
+  }
 }
 
 /** How declared paths are compared. `platform` picks case sensitivity: on
