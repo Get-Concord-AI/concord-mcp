@@ -258,6 +258,7 @@ describe('global harness adapters', () => {
       'harness-monitor',
       'harness-monitor',
       'harness-monitor',
+      'harness-monitor',
     ]);
   });
 
@@ -305,6 +306,30 @@ describe('global harness adapters', () => {
       status: 'not_detected',
     });
     expect(existsSync(join(home, '.config', 'amp'))).toBe(false);
+  });
+
+  it('registers Concord in crush.json for Crush 1.0+, skips older ones, and uninstalls', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-crush-adapter-'));
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    const env = { HOME: home, PATH: bin };
+    const config = join(home, '.config', 'crush', 'crush.json');
+    const crush = (report: ReturnType<typeof statusGlobalAdapters>) =>
+      report.find((entry) => entry.harness === 'crush');
+
+    writeFakeVersion(bin, 'crush', 'crush version v0.99.0');
+    expect(crush(installGlobalAdapters(import.meta.url, env, undefined, LASTING))?.status).toBe(
+      'unsupported_version',
+    );
+    expect(existsSync(config)).toBe(false);
+
+    writeFakeVersion(bin, 'crush', 'crush version v1.0.0');
+    expect(crush(installGlobalAdapters(import.meta.url, env, undefined, LASTING))).toMatchObject({
+      status: 'installed',
+      installedPath: config,
+    });
+    expect(crush(uninstallGlobalAdapters(env))?.status).toBe('action_required');
+    expect(parseJsoncObject(readFileSync(config, 'utf8'))).toEqual({ mcp: {} });
   });
 
   it('installs OpenClaw for an existing state directory without a CLI on PATH', () => {

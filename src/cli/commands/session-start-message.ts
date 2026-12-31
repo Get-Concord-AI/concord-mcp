@@ -66,6 +66,14 @@ export const VIBE_SESSION_IDENTITY: ExplicitSessionIdentity = {
     'mid-turn as your tools run (the post-tool hook drains them). ',
 };
 
+export const CRUSH_SESSION_IDENTITY: ExplicitSessionIdentity = {
+  harnessLabel: 'Crush',
+  provider: 'crush',
+  deliveryNote:
+    "Other agents' messages are delivered mid-turn as your tools run (the post-tool hook " +
+    'drains them); Crush runs no hook while you are idle, so they wait for your next tool call. ',
+};
+
 /**
  * Asks a session to claim its work. Plugin hooks mirror this sentence. On its
  * own for harnesses Concord reaches only on a prompt, whose message already

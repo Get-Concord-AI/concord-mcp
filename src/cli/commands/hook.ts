@@ -375,6 +375,13 @@ export function registerHookCommand(program: Command, telemetry?: TelemetryRecor
           return;
         }
       }
+      if (event.startsWith('crush-')) {
+        const { isCrushHookEvent, runCrushHook } = await import('./crush-hooks.js');
+        if (isCrushHookEvent(event)) {
+          process.stdout.write(`${await runCrushHook(event, readStdin())}\n`);
+          return;
+        }
+      }
       if (event.startsWith('vibe-')) {
         const { isVibeHookEvent, runVibeHook } = await import('./vibe-hooks.js');
         if (isVibeHookEvent(event)) {

@@ -31,6 +31,7 @@ describe('harness configuration', () => {
       'copilot-cli',
       'devin',
       'vibe',
+      'crush',
     ]);
   });
   it('defines every supported harness in one catalog', () => {

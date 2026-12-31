@@ -46,6 +46,15 @@ describe('applyGlobalMode', () => {
     applyGlobalMode(env, false);
     expect(existsSync(path) ? read(path).trim() : '').toBe('');
   });
+  it('writes and removes Crush global context under CRUSH_GLOBAL_CONFIG', () => {
+    const env = machine(['crush']);
+    env['CRUSH_GLOBAL_CONFIG'] = join(env.HOME, 'crush-config');
+    const path = join(env.HOME, 'crush-config', 'CRUSH.md');
+    applyGlobalMode(env, true);
+    expect(read(path)).toContain('start_work');
+    applyGlobalMode(env, false);
+    expect(existsSync(path) ? read(path).trim() : '').toBe('');
+  });
   it('preserves DeepSeek user instructions under DSH_HOME when global mode changes', () => {
     const env = machine(['dsh']);
     env['DSH_HOME'] = join(env.HOME, 'custom-dsh');
