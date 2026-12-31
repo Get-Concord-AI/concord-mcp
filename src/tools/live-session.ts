@@ -5,7 +5,7 @@ import {
   liveSessionIdentity,
   type AgentIdentity,
   type LiveSessionBinding,
-  type OpenCodeRequestIdentityMetadata,
+  type RequestIdentityMetadata,
 } from '../domain/identity.js';
 
 /** The one-time advisory produced when env and hook identities diverge. */
@@ -32,12 +32,12 @@ export interface LiveSessionDeps {
 export function liveSession(
   session: AgentIdentity | undefined,
   requestIdentity:
-    ((meta: OpenCodeRequestIdentityMetadata | undefined) => AgentIdentity | undefined) | undefined,
+    ((meta: RequestIdentityMetadata | undefined) => AgentIdentity | undefined) | undefined,
   deps: LiveSessionDeps = {},
 ): {
   sessionForRequest: (
     callRepos: Repositories,
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
   ) => AgentIdentity | undefined;
   /** The pending drift advisory, if one is owed — consumed once. */
   takeDriftAdvisory: () => DriftAdvisory | undefined;
@@ -71,7 +71,7 @@ export function liveSession(
 
   const sessionForRequest = (
     callRepos: Repositories,
-    meta: OpenCodeRequestIdentityMetadata | undefined,
+    meta: RequestIdentityMetadata | undefined,
   ): AgentIdentity | undefined => {
     const base = identityForRequest(session, requestIdentity?.(meta));
     const binding = bindingFor(callRepos);

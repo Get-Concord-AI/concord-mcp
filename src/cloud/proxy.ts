@@ -18,8 +18,8 @@ import {
 } from '../config/paths.js';
 import {
   identityForRequest,
-  parseOpenCodeRequestIdentityMetadata,
-  type OpenCodeRequestIdentityMetadata,
+  parseRequestIdentityMetadata,
+  type RequestIdentityMetadata,
 } from '../domain/identity.js';
 import { CONCORD_SERVER_INSTRUCTIONS } from '../install/instructions.js';
 import { VERSION } from '../version.js';
@@ -55,7 +55,7 @@ export function forwardedArguments(
   tool: string,
   args: ToolArguments,
   session: Pick<CloudSession, 'identity' | 'repoRoot' | 'checkoutRoot' | 'requestIdentity'>,
-  requestMeta?: OpenCodeRequestIdentityMetadata,
+  requestMeta?: RequestIdentityMetadata,
 ): ToolArguments {
   const forwarded: ToolArguments = {};
   for (const [name, value] of Object.entries(args)) {
@@ -272,7 +272,7 @@ export function createCloudProxyServer(
             name,
             args,
             { ...session, repoRoot: route.repoRoot, checkoutRoot: route.checkoutRoot },
-            parseOpenCodeRequestIdentityMetadata(request.params._meta),
+            parseRequestIdentityMetadata(request.params._meta),
           ),
         }),
       );
