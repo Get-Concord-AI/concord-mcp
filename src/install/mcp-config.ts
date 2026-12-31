@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import { stripBom } from '../config/text.js';
 import { inlineTableKeys, tomlHeader, tomlKeyPath, tomlLines } from './toml-lines.js';
 
 /** The key Concord registers itself under in an `mcpServers` map. */
@@ -89,7 +90,7 @@ export function upsertMcpServer(
   extraEnv?: Record<string, string>,
 ): string {
   const source: unknown =
-    existing === undefined || existing.trim() === '' ? {} : JSON.parse(existing);
+    existing === undefined || existing.trim() === '' ? {} : JSON.parse(stripBom(existing));
   const config = mcpConfigSchema.parse(source);
   const servers = config.mcpServers ?? {};
 
@@ -127,7 +128,9 @@ export function upsertMcpServer(
 export function hasMcpServer(existing: string): boolean {
   try {
     if (existing.trim() === '') return false;
-    return CONCORD_SERVER_KEY in (mcpConfigSchema.parse(JSON.parse(existing)).mcpServers ?? {});
+    return (
+      CONCORD_SERVER_KEY in (mcpConfigSchema.parse(JSON.parse(stripBom(existing))).mcpServers ?? {})
+    );
   } catch {
     return false;
   }
@@ -198,7 +201,7 @@ export function hasGrokMcpServer(existing: string): boolean {
 
 /** Remove Concord's entry from an `mcpServers` config string, keeping the rest. */
 export function removeMcpServer(existing: string): string {
-  const config = mcpConfigSchema.parse(JSON.parse(existing));
+  const config = mcpConfigSchema.parse(JSON.parse(stripBom(existing)));
   const servers = Object.fromEntries(
     Object.entries(config.mcpServers ?? {}).filter(([key]) => key !== CONCORD_SERVER_KEY),
   );
@@ -220,9 +223,11 @@ function hasUserMcpServer(existing: string): boolean {
 export function upsertGeminiSettings(existing: string | undefined, repoRoot?: string): string {
   const withServer = looseObjectSchema.parse(
     JSON.parse(
-      existing !== undefined && hasUserMcpServer(existing)
-        ? existing
-        : upsertMcpServer(existing, repoRoot, agentKindEnv('gemini')),
+      stripBom(
+        existing !== undefined && hasUserMcpServer(existing)
+          ? existing
+          : upsertMcpServer(existing, repoRoot, agentKindEnv('gemini')),
+      ),
     ),
   );
   const currentTools = looseObjectSchema.safeParse(withServer['tools']);
@@ -475,7 +480,7 @@ export function isConcordWrittenEntry(entry: unknown): boolean {
 export function isConcordServerOwned(existing: string): boolean {
   try {
     if (existing.trim() === '') return false;
-    const config = mcpConfigSchema.parse(JSON.parse(existing));
+    const config = mcpConfigSchema.parse(JSON.parse(stripBom(existing)));
     const entry = config.mcpServers?.[CONCORD_SERVER_KEY];
     return entry !== undefined && isConcordWrittenEntry(entry);
   } catch {
@@ -509,7 +514,7 @@ export function removeGlobalCursorConcord(env: NodeJS.ProcessEnv): string | unde
   const existing = readFileSync(path, 'utf8');
   let config: z.infer<typeof mcpConfigSchema>;
   try {
-    config = mcpConfigSchema.parse(JSON.parse(existing));
+    config = mcpConfigSchema.parse(JSON.parse(stripBom(existing)));
   } catch {
     throw new McpConfigParseError(path);
   }

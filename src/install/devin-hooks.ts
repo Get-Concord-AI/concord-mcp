@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { stripBom } from '../config/text.js';
 import { jsonValueSchema, type JsonObject, type JsonValue } from './json-value.js';
 
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd'] as const;
@@ -58,7 +59,7 @@ export function installDevinHooks(repoRoot: string): string {
   const relative = join('.devin', 'hooks.v1.json');
   const path = join(repoRoot, relative);
   const current = existsSync(path)
-    ? jsonValueSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+    ? jsonValueSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))))
     : {};
   if (!isJsonObject(current)) throw new Error(`${relative} must contain a JSON object.`);
   const hooks: JsonObject = { ...current };
@@ -83,7 +84,7 @@ export function devinHooksInstalled(repoRoot: string): boolean {
   const path = join(repoRoot, '.devin', 'hooks.v1.json');
   if (!existsSync(path)) return false;
   try {
-    const parsed = jsonValueSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    const parsed = jsonValueSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))));
     if (!isJsonObject(parsed)) return false;
     return EVENTS.every((event) => {
       const entries = parsed[event];
@@ -110,7 +111,7 @@ export function removeDevinHooks(repoRoot: string): string | undefined {
   const relative = join('.devin', 'hooks.v1.json');
   const path = join(repoRoot, relative);
   if (!existsSync(path)) return undefined;
-  const parsed = jsonValueSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  const parsed = jsonValueSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))));
   if (!isJsonObject(parsed)) return undefined;
   const hooks: JsonObject = { ...parsed };
   let changed = false;

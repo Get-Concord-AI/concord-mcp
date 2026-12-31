@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { stripBom } from '../config/text.js';
 import { codexHome } from './codex-config.js';
 import { isJsonObject } from './jsonc-edit.js';
 import { jsonObjectSchema, type JsonValue } from './json-value.js';
@@ -32,7 +33,7 @@ export function removeImportedCursorHooks(env: NodeJS.ProcessEnv): string | unde
 }
 
 function cleanImportedCursorHooks(path: string): string | undefined {
-  const config = jsonObjectSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  const config = jsonObjectSchema.parse(JSON.parse(stripBom(readFileSync(path, 'utf8'))));
   const hooks = config['hooks'];
   if (!isJsonObject(hooks)) return undefined;
   const original = JSON.stringify(config);

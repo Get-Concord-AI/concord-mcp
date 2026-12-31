@@ -171,3 +171,19 @@ describe('uninstallCopilotConfig', () => {
     expect(readFileSync(copilotConfigFile(env), 'utf8')).toBe('{ not json');
   });
 });
+
+describe('a config saved with a byte order mark', () => {
+  it('reads the MCP config and the hooks file instead of rejecting them', () => {
+    const env = scratchEnv();
+    writeFileSync(copilotConfigFile(env), '\uFEFF{}\n');
+    installCopilotMcpConfig(env);
+    expect(copilotConfigInstalled(env)).toBe(true);
+
+    installCopilotHooks(env);
+    const hooksPath = copilotHooksFile(env);
+    writeFileSync(hooksPath, `\uFEFF${readFileSync(hooksPath, 'utf8')}`);
+    expect(copilotHooksInstalled(env)).toBe(true);
+    installCopilotHooks(env);
+    expect(readFileSync(hooksPath, 'utf8').startsWith('\uFEFF')).toBe(false);
+  });
+});

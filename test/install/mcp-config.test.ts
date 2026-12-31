@@ -644,3 +644,37 @@ describe('grok ownership of a Concord array table', () => {
     ).toBe(false);
   });
 });
+
+describe('a config saved with a byte order mark', () => {
+  it('receives the server entry and stays usable', () => {
+    const updated = upsertMcpServer('\uFEFF{}\n');
+
+    expect(updated).toContain('concord-mcp');
+    expect(upsertMcpServer(updated)).toBe(updated);
+  });
+
+  it('keeps a user-owned concord server in Gemini settings', () => {
+    // This path reads the original text twice: hasUserMcpServer decides whether
+    // to tell the user's own server apart, and the parse that follows rebuilds
+    // the settings. A byte order mark used to fail the second one.
+    const user = JSON.stringify({
+      mcpServers: {
+        concord: {
+          command: 'my-custom-concord',
+          args: ['--custom-flag'],
+          env: { CUSTOM_VAR: '1' },
+        },
+      },
+    });
+    const updated = upsertGeminiSettings(`\uFEFF${user}\n`, '/tmp/project');
+    const parsed = z
+      .object({
+        mcpServers: z.object({ concord: z.object({ command: z.string() }) }),
+        experimental: z.object({ modelSteering: z.boolean() }),
+      })
+      .parse(JSON.parse(updated));
+
+    expect(parsed.mcpServers.concord.command).toBe('my-custom-concord');
+    expect(parsed.experimental.modelSteering).toBe(true);
+  });
+});
