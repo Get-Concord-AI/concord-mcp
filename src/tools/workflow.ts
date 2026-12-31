@@ -38,6 +38,8 @@ import {
 } from '../domain/schemas.js';
 import type { SecretKind } from '../domain/secret-scan.js';
 import { redactToolArguments, withRedactionNotice } from './secret-redaction.js';
+import { taskFields, transferFields } from './transfer-fields.js';
+import { acceptedOrThrow, ExpiredOfferError } from './expired-accept.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
   expireHandoffIfDue,
@@ -316,11 +318,14 @@ export function handleTransferWork(
     case 'accept': {
       const task = taskOrThrow(repos, input.task_id);
       if (task.status === 'assigned') {
-        return handleAcceptTask(repos, common);
+        return acceptedOrThrow(task, handleAcceptTask(repos, common));
       }
       if (task.status === 'handoff_offered') {
         const handoffId = pendingHandoffId(repos, input.task_id, input.handoff_id, input.action);
-        return handleAcceptHandoff(repos, { ...common, handoff_id: handoffId });
+        return acceptedOrThrow(
+          task,
+          handleAcceptHandoff(repos, { ...common, handoff_id: handoffId }),
+        );
       }
       throw new Error(`Task ${task.taskId} has no assignment or handoff to accept.`);
     }
@@ -417,34 +422,6 @@ export function handleFinishWork(
     return { evidence, task: evidence.task };
   });
   return transact.immediate();
-}
-
-function taskFields(task: TaskRecord): Record<string, unknown> {
-  return {
-    task_id: task.taskId,
-    status: task.status,
-    version: task.version,
-    updated_at: task.updatedAt,
-    agent_id: task.agentId,
-    assigned_agent_id: task.assignedAgentId,
-    lease_expires_at: task.leaseExpiresAt,
-  };
-}
-
-function transferFields(result: TransferWorkResult): Record<string, unknown> {
-  return 'handoff' in result
-    ? {
-        ...taskFields(result.task),
-        ownership_event_id: result.ownershipEvent.id,
-        handoff_id: result.handoff.id,
-        delivery_status: result.handoff.deliveryStatus,
-        from_agent_id: result.handoff.fromAgentId,
-        to_agent_id: result.handoff.toAgentId,
-      }
-    : {
-        ...taskFields(result.task),
-        ownership_event_id: result.ownershipEvent.id,
-      };
 }
 
 /** Register Concord's complete default public MCP surface. */
@@ -900,7 +877,14 @@ export function registerWorkflowTools(
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
       return guarded(repos, requestMeta, caller, () => {
-        const result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        let result: TransferWorkResult;
+        try {
+          result = handleTransferWork(repos, withActor(repos, args, requestMeta));
+        } catch (error) {
+          // The expiry was committed before the accept failed, so files and subscribers still change.
+          if (error instanceof ExpiredOfferError) onWrite?.(workspace);
+          throw error;
+        }
         recordTaskTransition(telemetry, result.task.taskId, args.action, result.task.status);
         onWrite?.(workspace);
         return withSessionAdvisories(
