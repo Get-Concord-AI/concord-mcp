@@ -17,6 +17,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
+      agent-config-guard:
+        specifier: ^0.1.2
+        version: 0.1.2
       better-sqlite3:
         specifier: ^13.0.2
         version: 13.2.0
@@ -483,6 +486,11 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
+  agent-config-guard@0.1.2:
+    resolution: {integrity: sha512-B6zBV9u1Jt3JrwdgyJdKOppRcTtU+blIE4ifO01FF2xc1GjD/I3/aHE43JMj0YL5b+VO8c8TZKs4oeT5O5mQUA==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
+
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
     peerDependencies:
@@ -565,6 +573,11 @@ packages:
   chalk@6.0.1:
     resolution: {integrity: sha512-/Ce6KNm3vIbWdMlNna6RVIZ/ICQxnJxCicet5LBKK9ZffBkqzDw0xh9EiKSljdRtiIQ1S1z4YgcscUUGzNCWrA==}
     engines: {node: '>=22'}
+
+  ci-report-kit@0.1.2:
+    resolution: {integrity: sha512-AuAtGg6qcLE9kpU/15Usei/AeEEkhsqNMMWuth5diPxrqNpa8RAW2dvlSb1gw9Pk9fId0+9mpwPsdwTSKC5aTA==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
 
   cli-boxes@4.0.1:
     resolution: {integrity: sha512-5IOn+jcCEHEraYolBPs/sT4BxYCe2nHg374OPiItB1O96KZFseS2gthU4twyYzeDcFew4DaUM/xwc5BQf08JJw==}
@@ -1910,6 +1923,10 @@ snapshots:
 
   acorn@8.19.0: {}
 
+  agent-config-guard@0.1.2:
+    dependencies:
+      ci-report-kit: 0.1.2
+
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:
       ajv: 8.20.0
@@ -1997,6 +2014,8 @@ snapshots:
   chai@6.3.0: {}
 
   chalk@6.0.1: {}
+
+  ci-report-kit@0.1.2: {}
 
   cli-boxes@4.0.1: {}
 

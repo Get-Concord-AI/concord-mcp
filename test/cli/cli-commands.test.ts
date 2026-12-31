@@ -154,6 +154,38 @@ describe('CLI read/export commands', () => {
     expect(await runDoctor(dir, doctorEnv())).toContain('instructions stale -> AGENTS.md');
   });
 
+  it('doctor reports MCP config security findings and marks status unhealthy on secret leaks', async () => {
+    const clean = await runDoctorCommand(dir, doctorEnv(), {
+      isEphemeral: () => false,
+    });
+    expect(clean.output).toContain('mcp configs  ok');
+
+    writeFileSync(
+      join(dir, '.mcp.json'),
+      JSON.stringify(
+        {
+          mcpServers: {
+            leaked: {
+              command: 'node',
+              args: ['index.js'],
+              env: {
+                API_SECRET_TOKEN: 'super-secret-production-token-9999',
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const flagged = await runDoctorCommand(dir, doctorEnv(), {
+      isEphemeral: () => false,
+    });
+    expect(flagged.healthy).toBe(false);
+    expect(flagged.output).toContain('mcp configs  ACG001 -> .mcp.json:');
+  });
+
   it('doctor fails on a dangling Claude plugin link and --fix re-points it', async () => {
     const home = mkdtempSync(join(tmpdir(), 'concord-doctor-home-'));
     // No harness on PATH, so only the link decides whether doctor passes.
