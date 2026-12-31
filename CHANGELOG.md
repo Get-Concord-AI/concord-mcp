@@ -1308,7 +1308,8 @@ unimplemented. The recipient now pulls instead.
 - `concord install` writes usage instructions for Claude Code, Codex, and Cursor.
 - Two-agent overlap demo (`pnpm demo`).
 
-[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.1...HEAD
+[Unreleased]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.1...v0.30.0
 [0.29.1]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/Get-Concord-AI/concord-mcp/compare/v0.27.0...v0.28.0
