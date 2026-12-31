@@ -21,10 +21,13 @@ import { parseJsoncObject } from '../../src/install/jsonc-edit.js';
 import {
   devinSupportsDedicatedMcpConfig,
   installGlobalAdapters,
+  renderAdapterReport,
   statusGlobalAdapters,
   uninstallGlobalAdapters,
   versionTuple,
 } from '../../src/install/adapters/index.js';
+import { statusJunie } from '../../src/install/adapters/junie.js';
+import { installJunieHooks } from '../../src/install/junie-hooks.js';
 
 // Links into this checkout count as lasting even when it lives under /tmp.
 const LASTING = (): boolean => false;
@@ -888,6 +891,39 @@ describe('global harness adapters', () => {
       status: 'action_required',
       capabilities: ['pull', 'busy'],
     });
+  });
+
+  it('asks for setup when a Windows Junie entry still uses bare concord-mcp', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-junie-legacy-'));
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    writeFakeVersion(bin, 'junie', '26.11.1');
+    const env = { HOME: home, USERPROFILE: home, PATH: bin };
+    installJunieHooks(env);
+    const mcpDir = join(home, '.junie', 'mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    const entry = (command: string): string =>
+      `${JSON.stringify(
+        {
+          mcpServers: {
+            concord: { command, env: { CONCORD_AGENT_KIND: 'junie' } },
+          },
+        },
+        null,
+        2,
+      )}\n`;
+    writeFileSync(join(mcpDir, 'mcp.json'), entry('concord-mcp'));
+
+    const report = statusJunie(env, 'win32');
+    expect(report).toMatchObject({ detected: true, status: 'action_required' });
+    expect(report.detail).toContain('`concord-mcp`');
+    expect(report.detail).toContain('`concord-mcp.cmd`');
+    expect(report.detail).toContain('Re-run `concord setup`');
+    expect(renderAdapterReport([report])).toContain('Re-run `concord setup`');
+    expect(statusJunie(env, 'linux').status).toBe('installed');
+
+    writeFileSync(join(mcpDir, 'mcp.json'), entry('concord-mcp.cmd'));
+    expect(statusJunie(env, 'win32').status).toBe('installed');
   });
 
   it('uninstall removes Junie MCP server and hooks', () => {

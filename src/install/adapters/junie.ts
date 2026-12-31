@@ -1,6 +1,6 @@
 import { HARNESS_CONFIGS } from '../../domain/harness-config.js';
 import { junieConfigPath, junieHooksInstalled } from '../junie-hooks.js';
-import { junieMcpInstalled } from '../junie-config.js';
+import { junieMcpStatus } from '../junie-config.js';
 import type { AdapterReport } from './index.js';
 import { atLeast, executablePath, run, versionTuple } from './probe.js';
 
@@ -9,7 +9,10 @@ import { atLeast, executablePath, run, versionTuple } from './probe.js';
  * lifecycle hooks in `~/.junie/config.json`, gated on the version that
  * verified them.
  */
-export function statusJunie(env: NodeJS.ProcessEnv): AdapterReport {
+export function statusJunie(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): AdapterReport {
   const config = HARNESS_CONFIGS.junie;
   const executable = executablePath(config.executable, env);
   if (executable === undefined) {
@@ -33,11 +36,18 @@ export function statusJunie(env: NodeJS.ProcessEnv): AdapterReport {
       detail: config.unsupportedDetail,
     };
   }
-  const mcpInstalled = junieMcpInstalled(env);
+  const mcp = junieMcpStatus(env, platform);
+  const mcpInstalled = mcp.state === 'installed';
   const hooksInstalled = junieHooksInstalled(env);
   const installed = mcpInstalled && hooksInstalled;
   const missing: string[] = [];
-  if (!mcpInstalled) missing.push('the Concord MCP server is not registered');
+  if (mcp.state === 'missing') missing.push('the Concord MCP server is not registered');
+  if (mcp.state === 'outdated') {
+    const current = mcp.command === undefined ? 'no command' : `\`${mcp.command}\``;
+    missing.push(
+      `the Concord MCP server entry uses ${current}, but Junie cannot start it (it needs \`${mcp.expected}\`)`,
+    );
+  }
   if (!hooksInstalled) missing.push(`the lifecycle hooks are missing from ${junieConfigPath(env)}`);
   return {
     harness: config.name,
@@ -47,6 +57,10 @@ export function statusJunie(env: NodeJS.ProcessEnv): AdapterReport {
     capabilities: installed ? [...config.installedCapabilities] : ['pull', 'busy'],
     detail: installed
       ? `Concord MCP server and lifecycle hooks are registered with Junie (${junieConfigPath(env)}). Idle wake-up is not verified, so messages reach it only when a turn runs.`
-      : `Junie needs repair: ${missing.join(' and ')}. Run \`concord setup\` to install both.`,
+      : `Junie needs repair: ${missing.join(' and ')}. ${
+          mcp.state === 'outdated'
+            ? 'Re-run `concord setup` to rewrite the server entry and install both.'
+            : 'Run `concord setup` to install both.'
+        }`,
   };
 }

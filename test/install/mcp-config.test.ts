@@ -9,12 +9,14 @@ import {
   CONCORD_SERVER_KEY,
   McpConfigParseError,
   installMcpConfigs,
+  isConcordWrittenEntry,
   removeGlobalCursorConcord,
   upsertGeminiSettings,
   upsertGrokMcpServer,
   upsertMcpServer,
   hasGrokMcpServer,
   hasUserGrokMcpServer,
+  junieServerCommand,
   removeGrokMcpServer,
 } from '../../src/install/mcp-config.js';
 
@@ -128,6 +130,63 @@ describe('installMcpConfigs', () => {
       .parse(JSON.parse(readFileSync(join(root, '.gemini', 'settings.json'), 'utf8')));
     expect(gemini.tools.shell.backgroundCompletionBehavior).toBe('inject');
     expect(gemini.experimental.modelSteering).toBe(true);
+  });
+
+  it('writes the command Junie can spawn into the Junie project config', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-mcp-config-'));
+
+    installMcpConfigs(root);
+
+    const entry = z
+      .object({
+        mcpServers: z.object({
+          concord: z.object({
+            command: z.string(),
+            env: z.object({ CONCORD_AGENT_KIND: z.string() }),
+          }),
+        }),
+      })
+      .parse(JSON.parse(readFileSync(join(root, '.junie', 'mcp', 'mcp.json'), 'utf8')))
+      .mcpServers.concord;
+    expect(entry.command).toBe(junieServerCommand());
+    expect(entry.env.CONCORD_AGENT_KIND).toBe('junie');
+  });
+
+  it('refreshes a Concord-owned Junie project entry with the current command', () => {
+    const root = mkdtempSync(join(tmpdir(), 'concord-mcp-config-'));
+    const mcpDir = join(root, '.junie', 'mcp');
+    mkdirSync(mcpDir, { recursive: true });
+    writeFileSync(
+      join(mcpDir, 'mcp.json'),
+      `${JSON.stringify(
+        {
+          mcpServers: {
+            concord: {
+              command: CONCORD_SERVER_COMMAND,
+              env: { CONCORD_REPO_ROOT: root, CONCORD_AGENT_KIND: 'junie' },
+            },
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    installMcpConfigs(root);
+
+    const entry = z
+      .object({
+        mcpServers: z.object({
+          concord: z.object({
+            command: z.string(),
+            env: z.object({ CONCORD_REPO_ROOT: z.string(), CONCORD_AGENT_KIND: z.string() }),
+          }),
+        }),
+      })
+      .parse(JSON.parse(readFileSync(join(mcpDir, 'mcp.json'), 'utf8'))).mcpServers.concord;
+    expect(entry.command).toBe(junieServerCommand());
+    expect(entry.env.CONCORD_REPO_ROOT).toBe(root);
+    expect(entry.env.CONCORD_AGENT_KIND).toBe('junie');
   });
 
   it('preserves an existing custom user-owned concord server in .agents/mcp_config.json', () => {
@@ -454,9 +513,72 @@ describe('a server whose quoted name contains a dot', () => {
   });
 });
 
+describe('isConcordWrittenEntry', () => {
+  it("accepts the Windows .cmd command only when the entry is Junie's", () => {
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_AGENT_KIND: 'junie' },
+      }),
+    ).toBe(true);
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_REPO_ROOT: 'C:/work/app' },
+      }),
+    ).toBe(false);
+    expect(
+      isConcordWrittenEntry({
+        command: `${CONCORD_SERVER_COMMAND}.cmd`,
+        env: { CONCORD_AGENT_KIND: 'cursor' },
+      }),
+    ).toBe(false);
+    expect(isConcordWrittenEntry({ command: `${CONCORD_SERVER_COMMAND}.cmd` })).toBe(false);
+  });
+});
+
 describe('removeGlobalCursorConcord', () => {
   it('does not fall back to the real home in an isolated environment', () => {
     expect(removeGlobalCursorConcord({})).toBeUndefined();
+  });
+
+  it('leaves a hand-written Cursor entry that uses concord-mcp.cmd untouched', () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-cursor-home-'));
+    const path = join(home, '.cursor', 'mcp.json');
+    const existing = {
+      mcpServers: {
+        concord: {
+          command: 'concord-mcp.cmd',
+          env: { CONCORD_REPO_ROOT: 'C:/work/app' },
+        },
+      },
+    };
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`);
+
+    expect(removeGlobalCursorConcord({ HOME: home })).toBeUndefined();
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(existing);
+  });
+
+  it("removes a .cmd entry that carries Junie's kind marker", () => {
+    const home = mkdtempSync(join(tmpdir(), 'concord-cursor-home-'));
+    const path = join(home, '.cursor', 'mcp.json');
+    const existing = {
+      mcpServers: {
+        other: { command: 'other' },
+        concord: {
+          command: 'concord-mcp.cmd',
+          env: { CONCORD_AGENT_KIND: 'junie' },
+        },
+      },
+    };
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`);
+
+    expect(removeGlobalCursorConcord({ HOME: home })).toBe(path);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      mcpServers: { other: { command: 'other' } },
+    });
   });
 
   it('removes only the shadowing global Concord server', () => {
