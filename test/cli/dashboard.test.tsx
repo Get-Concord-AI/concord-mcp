@@ -257,6 +257,31 @@ describe('dashboard snapshot', () => {
     expect(view.lastFrame()).toContain('Tab/Shift-Tab');
   });
 
+  it.each([60, 80, 120])(
+    'keeps the selected task visible in a long list at %i columns',
+    async (width) => {
+      for (let index = 1; index <= 20; index++) {
+        handleClaimWork(repos, { task_id: `TASK-${String(index)}`, title: 'Work\nsecond line' });
+      }
+      const snapshot = buildDashboardSnapshot('/work/concord-demo', repos);
+      const view = render(
+        <DashboardApp
+          initialSnapshot={snapshot}
+          loadSnapshot={() => snapshot}
+          refreshMs={60_000}
+          width={width}
+          height={30}
+        />,
+      );
+
+      for (const [index, item] of snapshot.tasks.entries()) {
+        if (index > 0) view.stdin.write('j');
+        await flushRender();
+        expect(view.lastFrame()).toContain(`› ${item.task.taskId} ·`);
+      }
+    },
+  );
+
   it('refreshes immediately when r is pressed', async () => {
     seedDashboard();
     const initial = buildDashboardSnapshot('/work/concord-demo', repos);

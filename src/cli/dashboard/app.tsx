@@ -176,24 +176,31 @@ function taskMatches(item: DashboardTask, filter: string): boolean {
   return haystack.includes(filter.toLowerCase());
 }
 
+/** Scrolls so the selected task stays within the first `rows`; the pane clips the rest. `rows`
+ * may underestimate the pane, never overestimate it, or the selection would be clipped. */
 function Tasks({
   tasks,
   selectedIndex,
+  rows,
 }: {
   tasks: DashboardTask[];
   selectedIndex: number;
+  rows: number;
 }): ReactNode {
   if (tasks.length === 0) {
     return <Text dimColor>No matching tasks</Text>;
   }
-  return tasks.map((item, index) => {
-    const selected = index === selectedIndex;
+  const first = Math.max(0, selectedIndex - Math.max(1, rows) + 1);
+  return tasks.slice(first).map((item, offset) => {
+    const selected = first + offset === selectedIndex;
     return (
-      <Text key={item.task.taskId} color={selected ? 'cyan' : 'white'} wrap="truncate-end">
-        {selected ? '›' : ' '} {item.task.taskId} · {item.task.status} ·{' '}
-        {item.task.agentId ?? item.task.assignedAgentId ?? item.task.agent ?? 'unassigned'} · v
-        {item.task.version} · {item.task.title}
-      </Text>
+      <Box key={item.task.taskId} flexShrink={0}>
+        <Text color={selected ? 'cyan' : 'white'} wrap="truncate-end">
+          {selected ? '›' : ' '} {item.task.taskId} · {item.task.status} ·{' '}
+          {item.task.agentId ?? item.task.assignedAgentId ?? item.task.agent ?? 'unassigned'} · v
+          {item.task.version} · {item.task.title.replace(/\s+/g, ' ')}
+        </Text>
+      </Box>
     );
   });
 }
@@ -341,7 +348,11 @@ function DashboardBody({
     return (
       <Box flexDirection="column" height={height} overflow="hidden">
         <Panel title="Tasks" focused={pane === 'tasks'} height="35%">
-          <Tasks tasks={tasks} selectedIndex={selectedIndex} />
+          <Tasks
+            tasks={tasks}
+            selectedIndex={selectedIndex}
+            rows={Math.floor(height * 0.35) - PANEL_CHROME_ROWS}
+          />
         </Panel>
         <Panel title="Alerts" focused={pane === 'alerts'} height="25%">
           <Alerts snapshot={snapshot} />
@@ -369,7 +380,11 @@ function DashboardBody({
   const work = (
     <Box flexDirection="column" height="100%" overflow="hidden">
       <Panel title="Tasks" focused={pane === 'tasks'} height="40%">
-        <Tasks tasks={tasks} selectedIndex={selectedIndex} />
+        <Tasks
+          tasks={tasks}
+          selectedIndex={selectedIndex}
+          rows={Math.floor(height * 0.68 * 0.4) - PANEL_CHROME_ROWS}
+        />
       </Panel>
       <Panel title="Task context" focused={pane === 'context'} height="60%">
         <Context item={selected} />
@@ -385,7 +400,12 @@ function DashboardBody({
           <Agents snapshot={snapshot} rows={agentsHeight - PANEL_CHROME_ROWS} />
         </Panel>
         <Panel title="Tasks" focused={pane === 'tasks'} grow={20}>
-          <Tasks tasks={tasks} selectedIndex={selectedIndex} />
+          <Tasks
+            tasks={tasks}
+            selectedIndex={selectedIndex}
+            // This pane's 20 of the 82 shares below the agents pane.
+            rows={Math.floor(((height - agentsHeight) * 20) / 82) - PANEL_CHROME_ROWS}
+          />
         </Panel>
         <Panel title="Alerts" focused={pane === 'alerts'} grow={18}>
           <Alerts snapshot={snapshot} />
