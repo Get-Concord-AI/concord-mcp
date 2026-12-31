@@ -22,6 +22,10 @@ import {
   type LinkRepair,
 } from '../../install/adapters/links.js';
 import { CONCORD_INSTRUCTION_VERSION } from '../../install/instructions.js';
+import {
+  inspectMcpConfigSecurity,
+  type McpConfigSecurityStatus,
+} from '../../install/mcp-config-security.js';
 import { endpointPromptable } from '../../domain/delivery.js';
 import type { Fetch } from '../../cloud/client.js';
 import { linkedMachine } from '../../cloud/target.js';
@@ -70,6 +74,7 @@ export async function buildDoctorReport(
   ctx: CliContext,
   env: NodeJS.ProcessEnv = process.env,
   adapters: readonly AdapterReport[] = statusGlobalAdapters(env, ctx.repoRoot),
+  mcpSecurity: McpConfigSecurityStatus = inspectMcpConfigSecurity(ctx.repoRoot),
 ): Promise<string> {
   const { migrations } = await import('../../db/schema.js');
   const schemaVersion = z.number().parse(ctx.repos.db.pragma('user_version', { simple: true }));
@@ -89,6 +94,7 @@ export async function buildDoctorReport(
     `  concord.db   ${existsSync(ctx.store.databasePath) ? 'ok' : 'missing'} (schema v${String(schemaVersion)}, expected v${String(migrations.length)})`,
     `  repo root    ${ctx.repoRoot}`,
     `  instructions ${instructions}`,
+    `  mcp configs  ${mcpSecurity.summary}`,
     `  endpoints    ${String(connectedEndpoints.length)} reachable / ${String(endpoints.length)} registered`,
     '',
     'Activity',
@@ -166,6 +172,7 @@ export async function runDoctorCommand(
     );
   }
   const adaptersHealthy = !adapters.some(adapterNeedsAttention);
+  const mcpSecurity = inspectMcpConfigSecurity(repoRoot);
 
   if (linkedMachine(env) !== undefined) {
     const cloud = await buildCloudDoctorReport(cwd, env, {
@@ -177,11 +184,14 @@ export async function runDoctorCommand(
         ...preface,
         cloud.output,
         '',
+        'Workspace',
+        `  mcp configs  ${mcpSecurity.summary}`,
+        '',
         hookFailureSummary(env),
         '',
         renderAdapterReport(adapters),
       ].join('\n'),
-      healthy: cloud.healthy && adaptersHealthy,
+      healthy: cloud.healthy && adaptersHealthy && mcpSecurity.healthy,
     };
   }
 
@@ -197,6 +207,7 @@ export async function runDoctorCommand(
           '',
           'Workspace',
           '  store        missing; run concord setup if you want to use Concord here',
+          `  mcp configs  ${mcpSecurity.summary}`,
           '',
           ...localSessionLines(undefined, env),
           '',
@@ -204,7 +215,7 @@ export async function runDoctorCommand(
           '',
           renderAdapterReport(adapters),
         ].join('\n'),
-        healthy: adaptersHealthy,
+        healthy: adaptersHealthy && mcpSecurity.healthy,
       };
     }
     ctx = openContext(cwd, env);
@@ -228,8 +239,8 @@ export async function runDoctorCommand(
     };
   }
   return {
-    output: [...preface, await buildDoctorReport(ctx, env, adapters)].join('\n'),
-    healthy: adaptersHealthy,
+    output: [...preface, await buildDoctorReport(ctx, env, adapters, mcpSecurity)].join('\n'),
+    healthy: adaptersHealthy && mcpSecurity.healthy,
   };
 }
 

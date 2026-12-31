@@ -59,6 +59,7 @@
   "dependencies": {
     "@commander-js/extra-typings": "^15.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "agent-config-guard": "^0.1.2",
     "better-sqlite3": "^13.0.2",
     "commander": "^15.1.0",
     "ink": "8.0.0",
