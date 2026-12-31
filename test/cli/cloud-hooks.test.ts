@@ -212,7 +212,7 @@ describe('cloud hooks', () => {
     injectSteps: z.array(
       z.object({
         ephemeralMessage: z.string().optional(),
-        systemMessage: z.string().optional(),
+        systemMessage: z.object({ systemMessage: z.string() }).optional(),
         userMessage: z.string().optional(),
       }),
     ),
@@ -258,14 +258,14 @@ describe('cloud hooks', () => {
       expect(result.agentId).toMatch(/^antigravity:[0-9a-f]{8}$/);
       const parsed = injectStepsSchema.parse(JSON.parse(result.output));
       expect(parsed.injectSteps).toHaveLength(1);
-      expect(parsed.injectSteps[0]?.systemMessage).toContain(result.agentId);
-      expect(parsed.injectSteps[0]?.systemMessage).toContain('codex:bbbb2222');
-      expect(parsed.injectSteps[0]?.systemMessage).toContain('agent_id');
-      expect(parsed.injectSteps[0]?.systemMessage).toContain(
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).toContain(result.agentId);
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).toContain('codex:bbbb2222');
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).toContain('agent_id');
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).toContain(
         'write call (start_work, update_work, transfer_work, finish_work)',
       );
-      expect(parsed.injectSteps[0]?.systemMessage).not.toContain('inspect_work');
-      expect(parsed.injectSteps[0]?.systemMessage).toContain(
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).not.toContain('inspect_work');
+      expect(parsed.injectSteps[0]?.systemMessage?.systemMessage).toContain(
         `concord inbox watch --agent ${result.agentId ?? ''} --provider antigravity --once`,
       );
     });

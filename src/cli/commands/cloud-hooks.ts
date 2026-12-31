@@ -192,7 +192,7 @@ export async function handleCloudAntigravitySessionStart(
     return {
       agentId,
       output: JSON.stringify({
-        injectSteps: [{ systemMessage: msg }],
+        injectSteps: [{ systemMessage: { systemMessage: msg } }],
       }),
     };
   } catch (error) {

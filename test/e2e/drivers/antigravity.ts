@@ -22,7 +22,7 @@ import {
 const injectStepsSchema = z.object({
   injectSteps: z.array(
     z.object({
-      systemMessage: z.string().optional(),
+      systemMessage: z.object({ systemMessage: z.string() }).optional(),
       ephemeralMessage: z.string().optional(),
       userMessage: z.string().optional(),
     }),
@@ -61,7 +61,7 @@ export class AntigravitySession extends HarnessSession {
     const told = results.flatMap(
       (result) =>
         hookJson(result.stdout.trim(), injectStepsSchema)?.injectSteps.map(
-          (step) => step.systemMessage ?? step.ephemeralMessage ?? '',
+          (step) => step.systemMessage?.systemMessage ?? step.ephemeralMessage ?? '',
         ) ?? [],
     );
     const agentId = told.map((message) => registeredAgentId(message)).find(Boolean);
