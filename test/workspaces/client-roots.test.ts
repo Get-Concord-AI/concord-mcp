@@ -10,9 +10,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { workspaceStatus } from '../../src/cli/commands/inbox.js';
+import {
+  registerPullEndpoint,
+  workspaceStatus,
+  workspaceStatusForAgent,
+} from '../../src/cli/commands/inbox.js';
+import { openContext } from '../../src/cli/context.js';
 import { workspaceIdForRoot } from '../../src/config/paths.js';
 import { writeUserConfig } from '../../src/config/user-config.js';
+import { monitorCapabilityFor } from '../../src/domain/delivery.js';
 import { hasExplicitRepoRoot, joinClientRoot } from '../../src/workspaces/client-roots.js';
 import { writeFakeCommand } from '../helpers/fake-command.js';
 import { registerWorkflowTools } from '../../src/tools/workflow.js';
@@ -201,7 +207,7 @@ describe('Cursor session context', () => {
     const status = workspaceStatus(root, env);
 
     expect(status).toMatchObject({ workspace_id: workspaceIdForRoot(root), store: 'global' });
-    expect(status['instructions']).toContain('start_work');
+    expect(status.instructions).toContain('start_work');
 
     const fakeConcord = writeFakeCommand(
       home,
@@ -238,5 +244,43 @@ describe('Cursor session context', () => {
     });
 
     expect(status).toEqual({ workspace_id: workspaceIdForRoot(root), store: 'local' });
+  });
+
+  it('reports whether the asked agent has an active receiver', async () => {
+    const root = repoDir('cursor-receiver');
+    mkdirSync(join(root, '.concord'));
+    writeFileSync(join(root, '.concord', 'concord.db'), '');
+    const env = { HOME: dir('home'), CONCORD_REPO_ROOT: root };
+    const agentId = 'cursor:12345678';
+
+    const context = openContext(root, env);
+    registerPullEndpoint(
+      context.repos,
+      agentId,
+      'cursor',
+      Date.now(),
+      monitorCapabilityFor('cursor'),
+    );
+    const endpoint = context.repos.agentEndpoints.getByAgent(agentId);
+    if (endpoint === undefined) throw new Error('expected an endpoint');
+    context.repos.db.close();
+
+    expect(await workspaceStatusForAgent(root, env, agentId)).toMatchObject({
+      receiver_active: false,
+    });
+
+    const heartbeat = openContext(root, env);
+    try {
+      heartbeat.repos.agentEndpoints.heartbeatReceiver(
+        endpoint.endpointId,
+        new Date(Date.now() + 60_000).toISOString(),
+      );
+    } finally {
+      heartbeat.repos.db.close();
+    }
+
+    expect(await workspaceStatusForAgent(root, env, agentId)).toMatchObject({
+      receiver_active: true,
+    });
   });
 });
