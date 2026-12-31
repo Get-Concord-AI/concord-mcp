@@ -96,6 +96,7 @@ export interface Repositories {
 export function createRepositories(
   db: ConcordDatabase,
   project: string = LOCAL_PROJECT,
+  nonIdleMonitorProviders: readonly string[] = [],
 ): Repositories {
   return {
     db,
@@ -107,7 +108,7 @@ export function createRepositories(
     events: createEventRepository(db, project),
     agents: createAgentRepository(db),
     agentEndpoints: createAgentEndpointRepository(db),
-    agentMessages: createAgentMessageRepository(db, project),
+    agentMessages: createAgentMessageRepository(db, project, nonIdleMonitorProviders),
     sessionBindings: createSessionBindingRepository(db),
     ownershipEvents: createOwnershipEventRepository(db, project),
     search: createSearchRepository(db, project),
@@ -119,6 +120,10 @@ export function openRepositories(
   filename: string,
   project: string = LOCAL_PROJECT,
   checkoutRoot?: string,
+  nonIdleMonitorProviders: readonly string[] = [],
 ): Repositories {
-  return { ...createRepositories(openDatabase(filename), project), checkoutRoot };
+  return {
+    ...createRepositories(openDatabase(filename), project, nonIdleMonitorProviders),
+    checkoutRoot,
+  };
 }

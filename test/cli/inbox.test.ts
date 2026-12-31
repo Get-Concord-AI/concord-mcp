@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Command } from '@commander-js/extra-typings';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
@@ -16,13 +18,14 @@ import {
   observeInboxHook,
   payloadPinnedEnv,
   readHookPayload,
+  registerInboxCommand,
   registeredLine,
   registerPullEndpoint,
   watchInbox,
 } from '../../src/cli/commands/inbox.js';
 import { claimWaiter, defaultWaiterDir } from '../../src/cli/commands/inbox-rewake.js';
 import { ensureMachineKey, writeCredentials } from '../../src/cloud/settings.js';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -708,5 +711,96 @@ describe('payloadPinnedEnv provider scoping', () => {
   it('leaves the environment untouched when the payload has no cwd', () => {
     const env = payloadPinnedEnv(JSON.stringify({ session_id: 's1' }), 'vibe');
     expect(env['CONCORD_REPO_ROOT']).toBe(process.env['CONCORD_REPO_ROOT']);
+  });
+});
+
+describe('monitor mode rejects non-idle harnesses', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  function setupDevinRepo(): { repoRoot: string; messageId: string; dbPath: string } {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'concord-devin-monitor-'));
+    const concordDir = join(repoRoot, '.concord');
+    mkdirSync(concordDir, { recursive: true });
+    const dbPath = join(concordDir, 'concord.db');
+    const db = openDatabase(dbPath);
+    const repos = createRepositories(db);
+    registerAgent(repos, 'alpha');
+    repos.agents.upsert({
+      agentId: 'devin:test',
+      kind: 'devin',
+      owner: null,
+      model: null,
+      pid: null,
+      cwd: repoRoot,
+      worktree: null,
+      branch: null,
+      summary: null,
+      status: 'active',
+    });
+    registerPullEndpoint(repos, 'devin:test', 'devin');
+    const messageId = sendTo(repos, 'devin:test', 'stay queued for hooks', 'devin-guard-1');
+    db.close();
+    return { repoRoot, messageId, dbPath };
+  }
+
+  async function runInbox(args: string[]): Promise<void> {
+    const program = new Command();
+    program.exitOverride();
+    registerInboxCommand(program);
+    await program.parseAsync(['node', 'concord', 'inbox', ...args]);
+  }
+
+  it('rejects watchInbox for devin without draining or beating receiver_expires_at', async () => {
+    const repos = createRepositories(openDatabase(':memory:'));
+    registerAgent(repos, 'alpha');
+    registerAgent(repos, 'devin:test');
+    registerPullEndpoint(repos, 'devin:test', 'devin');
+    const messageId = sendTo(repos, 'devin:test', 'do not swallow', 'devin-watch-1');
+
+    await expect(
+      watchInbox(repos, 'devin:test', 'devin', 250, true, () => undefined),
+    ).rejects.toThrow(/does not support idle inbox monitoring/u);
+
+    expect(repos.agentMessages.get(messageId)?.status).toBe('sent');
+    expect(repos.agentEndpoints.getByAgent('devin:test')?.receiverExpiresAt).toBeNull();
+  });
+
+  it('rejects CLI inbox watch and drain --format monitor for devin while keeping plain drain working', async () => {
+    const { repoRoot, messageId, dbPath } = setupDevinRepo();
+    vi.stubEnv('HOME', mkdtempSync(join(tmpdir(), 'concord-devin-home-')));
+    vi.stubEnv('CONCORD_REPO_ROOT', repoRoot);
+    vi.stubEnv('CONCORD_ALLOWED_ROOTS', repoRoot);
+    const stdout: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout.push(String(chunk));
+      return true;
+    });
+
+    await expect(
+      runInbox(['watch', '--agent', 'devin:test', '--provider', 'devin']),
+    ).rejects.toThrow(/does not support idle inbox monitoring/u);
+    await expect(
+      runInbox(['watch', '--agent', 'devin:test', '--provider', 'devin', '--format', 'stop']),
+    ).rejects.toThrow(/does not support idle inbox monitoring/u);
+    await expect(
+      runInbox(['drain', '--agent', 'devin:test', '--provider', 'devin', '--format', 'monitor']),
+    ).rejects.toThrow(/does not support idle inbox monitoring/u);
+
+    const checkDb = openDatabase(dbPath);
+    const checkRepos = createRepositories(checkDb);
+    expect(checkRepos.agentMessages.get(messageId)?.status).toBe('sent');
+    checkDb.close();
+
+    await runInbox(['drain', '--agent', 'devin:test', '--provider', 'devin']);
+    const drained = z.array(z.object({ messageId: z.string() })).parse(JSON.parse(stdout.join('')));
+    expect(drained.map((entry) => entry.messageId)).toEqual([messageId]);
+
+    const afterDb = openDatabase(dbPath);
+    const afterRepos = createRepositories(afterDb);
+    expect(afterRepos.agentMessages.get(messageId)?.status).toBe('delivered');
+    afterDb.close();
   });
 });

@@ -11,6 +11,7 @@ import {
   configuredMonitorCapabilityFor,
   defaultCapabilityFor,
   deliveryCapabilities,
+  harnessNames,
   reaches,
   transports,
   type DeliveryCapability,
@@ -64,6 +65,16 @@ export function capabilityFor(provider: string): EndpointCapability {
 /** Capability advertised by a live harness-owned inbox monitor. */
 export function monitorCapabilityFor(provider: string): EndpointCapability {
   return configuredMonitorCapabilityFor(provider);
+}
+
+/** Whether a harness monitor can wake an idle session instead of swallowing messages. */
+export function supportsMonitorDelivery(provider: string): boolean {
+  return monitorCapabilityFor(provider).reach.includes('idle');
+}
+
+/** Known harnesses whose monitor mode cannot wake an idle session. */
+export function nonIdleMonitorProviders(): readonly string[] {
+  return harnessNames.filter((name) => !supportsMonitorDelivery(name));
 }
 
 /** Serialize a capability for the endpoint row's `capabilities` column. */

@@ -141,6 +141,7 @@ const rawListSchema = z.array(z.unknown());
 export function createAgentMessageRepository(
   db: ConcordDatabase,
   project: string = LOCAL_PROJECT,
+  nonIdleMonitorProviders: readonly string[] = [],
 ): AgentMessageRepository {
   const insertStmt = db.prepare(`
     INSERT INTO agent_messages (
@@ -245,17 +246,26 @@ export function createAgentMessageRepository(
   // Hook deliveries are left out: a hook puts the message straight into the
   // model's context, and a hook-only session's lease lapses whenever its model
   // thinks for a while between tool calls, so an expired lease proves nothing.
+  const nonIdleProviders = [...nonIdleMonitorProviders];
+  const nonIdleClause =
+    nonIdleProviders.length === 0
+      ? ''
+      : `OR (m.delivered_via = 'monitor' AND COALESCE(m.provider, e.provider) IN (${nonIdleProviders.map(() => '?').join(', ')}))`;
   const listUnreachableStmt = db.prepare(`
     SELECT m.* FROM agent_messages m
     LEFT JOIN agent_endpoints e ON e.agent_id = m.recipient_agent_id
     WHERE m.status = 'delivered' AND m.delivered_via IN ('monitor', 'adapter')
       AND (
         e.agent_id IS NULL OR e.status <> 'connected'
-        OR (e.expires_at IS NOT NULL AND e.expires_at < @now
-            AND (e.receiver_expires_at IS NULL OR e.receiver_expires_at < @now))
+        OR (e.expires_at IS NOT NULL AND e.expires_at < ?
+            AND (e.receiver_expires_at IS NULL OR e.receiver_expires_at < ?))
+        ${nonIdleClause}
       )
     ORDER BY m.created_at, m.message_id
   `);
+  function unreachableArgs(nowIso: string): string[] {
+    return [nowIso, nowIso, ...nonIdleProviders];
+  }
   const listExpiredStmt = db.prepare(`
     SELECT message_id FROM agent_messages WHERE status = 'sent' AND expires_at < ?
   `);
@@ -414,7 +424,7 @@ export function createAgentMessageRepository(
   }
 
   function sweepStale(now: Date = new Date()): AgentMessageRecord[] {
-    const raw: unknown = listUnreachableStmt.all({ now: now.toISOString() });
+    const raw: unknown = listUnreachableStmt.all(...unreachableArgs(now.toISOString()));
     const unreachable = requeueRows(
       rawListSchema.parse(raw).map(parseAgentMessageRow),
       'unreachable',
@@ -452,7 +462,8 @@ export function createAgentMessageRepository(
   const sweepTransaction = db.transaction(sweepStale);
   const hasStale = db.transaction(
     (now: string) =>
-      listExpiredStmt.get(now) !== undefined || listUnreachableStmt.get({ now }) !== undefined,
+      listExpiredStmt.get(now) !== undefined ||
+      listUnreachableStmt.get(...unreachableArgs(now)) !== undefined,
   );
 
   return {

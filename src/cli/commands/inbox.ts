@@ -15,6 +15,7 @@ import {
   encodeCapabilities,
   monitorCapabilityFor,
   receiverActive,
+  supportsMonitorDelivery,
   type EndpointCapability,
 } from '../../domain/delivery.js';
 import { grokMonitorNudge } from '../../domain/grok-monitor.js';
@@ -251,6 +252,13 @@ export interface WatchOptions {
  * keeps Node's event loop alive after `--once`, which prevents harnesses such
  * as Gemini from observing the background command completion.
  */
+function assertMonitorSupported(provider: string): void {
+  if (supportsMonitorDelivery(provider)) return;
+  throw new Error(
+    `Provider "${provider}" does not support idle inbox monitoring: \`concord inbox watch\` and \`--format monitor\` cannot wake an idle session and would drain messages away from its hooks. Use its lifecycle hooks or run \`concord inbox drain --provider ${provider}\` during an active turn.`,
+  );
+}
+
 export async function watchInbox(
   repos: Repositories,
   agentId: string,
@@ -260,6 +268,7 @@ export async function watchInbox(
   emit: (messages: readonly DeliverableMessage[]) => void,
   options: WatchOptions = {},
 ): Promise<void> {
+  assertMonitorSupported(provider);
   const monitorCapability = monitorCapabilityFor(provider);
   const session = currentSession(provider, options.hookPayload);
   const replaced = options.replaced ?? (() => false);
@@ -570,6 +579,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (!DRAIN_FORMATS.includes(options.format)) {
         throw new Error(`Unknown --format: ${options.format}`);
       }
+      if (options.format === 'monitor') assertMonitorSupported(options.provider);
       // The pre-question drain is local-only for now (#208): on a linked
       // machine it could only see still-queued messages, could not keep its
       // one-deny allowance, and would cost every question a remote round trip.
@@ -846,6 +856,7 @@ export function registerInboxCommand(program: Command, telemetry?: TelemetryReco
       if (options.format !== 'monitor' && options.format !== 'stop') {
         throw new Error(`Unknown --format: ${options.format}`);
       }
+      assertMonitorSupported(options.provider);
       const format = options.format;
       if (access.kind === 'cloud') {
         // Cloud keeps environment identity: session bindings are local.
