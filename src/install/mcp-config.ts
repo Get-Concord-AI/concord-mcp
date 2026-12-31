@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
+import type { HarnessName } from '../domain/harness-config.js';
+import { clientSelected } from '../domain/setup-clients.js';
 import { inlineTableKeys, tomlHeader, tomlKeyPath, tomlLines } from './toml-lines.js';
 
 /** The key Concord registers itself under in an `mcpServers` map. */
@@ -10,14 +12,21 @@ export const CONCORD_SERVER_KEY = 'concord';
 /** The binary clients spawn to run the stdio MCP server. */
 export const CONCORD_SERVER_COMMAND = 'concord-mcp';
 
+interface McpTarget {
+  readonly relPath: string;
+  /** Clients that read this file. A shared file is written when any of them is selected. */
+  readonly harnesses: readonly HarnessName[];
+}
+
 /** Repo-relative config paths that share the `mcpServers` JSON shape. */
-const JSON_TARGETS: readonly string[] = [
-  '.mcp.json',
-  join('.cursor', 'mcp.json'),
-  join('.agents', 'mcp_config.json'),
-  join('.github', 'mcp.json'),
-  join('.kiro', 'settings', 'mcp.json'),
-  join('.junie', 'mcp', 'mcp.json'),
+const JSON_TARGETS: readonly McpTarget[] = [
+  // More than one tool can load it, so the entry stays unpinned. Claude Code is the catalog reader.
+  { relPath: '.mcp.json', harnesses: ['claude-code'] },
+  { relPath: join('.cursor', 'mcp.json'), harnesses: ['cursor'] },
+  { relPath: join('.agents', 'mcp_config.json'), harnesses: ['antigravity'] },
+  { relPath: join('.github', 'mcp.json'), harnesses: ['copilot-cli'] },
+  { relPath: join('.kiro', 'settings', 'mcp.json'), harnesses: ['kiro'] },
+  { relPath: join('.junie', 'mcp', 'mcp.json'), harnesses: ['junie'] },
 ];
 /** The variable that names the client an MCP server runs in. */
 export const AGENT_KIND_ENV = 'CONCORD_AGENT_KIND';
@@ -408,17 +417,21 @@ function writeGeminiConfig(repoRoot: string): string {
 /**
  * Register Concord in every project-scoped client config under `repoRoot`:
  * Claude Code, Cursor, Antigravity, Copilot CLI, Kiro, Gemini CLI, and Grok
- * Build.
+ * Build. `clients` limits that to the named harnesses and does not remove a
+ * config that was left out.
  * Codex uses its user-scoped TOML installer because that harness does not
  * expose a project MCP file.
  */
-export function installMcpConfigs(repoRoot: string): string[] {
-  return [
-    ...JSON_TARGETS.map((relPath) => writeMcpConfig(repoRoot, relPath)),
-    writeMcpConfig(repoRoot, join('.qwen', 'settings.json')),
-    writeGeminiConfig(repoRoot),
-    writeGrokMcpConfig(repoRoot),
-  ];
+export function installMcpConfigs(repoRoot: string, clients?: ReadonlySet<HarnessName>): string[] {
+  const written = JSON_TARGETS.filter((target) => clientSelected(clients, target.harnesses)).map(
+    (target) => writeMcpConfig(repoRoot, target.relPath),
+  );
+  if (clientSelected(clients, 'qwen')) {
+    written.push(writeMcpConfig(repoRoot, join('.qwen', 'settings.json')));
+  }
+  if (clientSelected(clients, 'gemini')) written.push(writeGeminiConfig(repoRoot));
+  if (clientSelected(clients, 'grok')) written.push(writeGrokMcpConfig(repoRoot));
+  return written;
 }
 
 /** The published package an older install would have run through a runner. */
