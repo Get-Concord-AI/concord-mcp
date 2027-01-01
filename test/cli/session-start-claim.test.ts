@@ -227,7 +227,14 @@ describe('post-tool work claim reminder', () => {
       });
       expect(hasLocalClaim(repos, 'owner')).toBe(true);
       expect(hasLocalClaim(repos, 'other')).toBe(false);
-      repos.tasks.updateStatus('one', 'review_ready');
+      repos.tasks.transition({
+        taskId: 'one',
+        expectedVersion: 1,
+        status: 'review_ready',
+        agentId: 'owner',
+        assignedAgentId: null,
+        leaseExpiresAt: null,
+      });
       expect(hasLocalClaim(repos, 'owner')).toBe(false);
     } finally {
       db.close();

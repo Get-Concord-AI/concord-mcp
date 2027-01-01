@@ -39,7 +39,6 @@ export interface TaskRepository {
   list(): TaskRecord[];
   listByStatuses(statuses: readonly TaskStatus[]): TaskRecord[];
   touchActivity(taskId: string): TaskRecord | undefined;
-  updateStatus(taskId: string, status: TaskStatus): TaskRecord | undefined;
   updateScope(taskId: string, scope: TaskScope): TaskRecord | undefined;
   transition(input: TaskTransition): TaskRecord | undefined;
 }
@@ -79,11 +78,6 @@ export function createTaskRepository(
   );
   const touchActivityStmt = db.prepare(
     'UPDATE tasks SET updated_at = @updated_at WHERE project = @project AND task_id = @task_id',
-  );
-  const updateStatusStmt = db.prepare(
-    `UPDATE tasks
-     SET status = @status, version = version + 1, updated_at = @updated_at
-     WHERE project = @project AND task_id = @task_id`,
   );
   const updateScopeStmt = db.prepare(
     `UPDATE tasks SET expected_files = @expected_files, modules = @modules,
@@ -159,15 +153,6 @@ export function createTaskRepository(
     },
     touchActivity(taskId) {
       touchActivityStmt.run({ project, task_id: taskId, updated_at: new Date().toISOString() });
-      return get(taskId);
-    },
-    updateStatus(taskId, status) {
-      updateStatusStmt.run({
-        project,
-        task_id: taskId,
-        status,
-        updated_at: new Date().toISOString(),
-      });
       return get(taskId);
     },
     updateScope(taskId, scope) {

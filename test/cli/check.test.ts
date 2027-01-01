@@ -72,7 +72,14 @@ describe('concord check', () => {
 
   it('ignores non-active tasks', () => {
     handleClaimWork(repos, { task_id: 'DONE', title: 'Done', expected_files: ['src/x.ts'] });
-    repos.tasks.updateStatus('DONE', 'review_ready');
+    repos.tasks.transition({
+      taskId: 'DONE',
+      expectedVersion: 1,
+      status: 'review_ready',
+      agentId: null,
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+    });
     expect(checkFileOverlaps(repos, ['src/x.ts'])).toEqual([]);
   });
 

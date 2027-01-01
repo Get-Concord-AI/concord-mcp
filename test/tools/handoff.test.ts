@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/db/connection.js';
 import { createRepositories, type Repositories } from '../../src/db/index.js';
 import { handleClaimWork } from '../../src/tools/claim-work.js';
+import { handleOfferHandoff } from '../../src/tools/handoff-lifecycle.js';
 import { handleHandoff } from '../../src/tools/handoff.js';
 import { handleRegisterAgent } from '../../src/tools/register-agent.js';
+import { handleCloseTask } from '../../src/tools/task-lifecycle.js';
 
 describe('handleHandoff', () => {
   let repos: Repositories;
@@ -233,5 +235,127 @@ describe('handleHandoff', () => {
     });
     expect(result.reviewReady).toBe(true);
     expect(repos.tasks.get('TASK-REVIEW')?.version).toBe(2);
+  });
+
+  it.each(['closed', 'complete'] as const)(
+    'rejects handoff evidence on a %s task and points to reopen',
+    (terminalStatus) => {
+      handleRegisterAgent(repos, { agent_id: 'codex:owner', kind: 'codex' });
+      handleClaimWork(repos, {
+        task_id: `TASK-${terminalStatus}`,
+        title: 'Terminal',
+        agent_id: 'codex:owner',
+      });
+      const closed = handleCloseTask(repos, {
+        task_id: `TASK-${terminalStatus}`,
+        agent_id: 'codex:owner',
+        expected_version: 1,
+        reason: 'done',
+        outcome: terminalStatus,
+      });
+
+      for (const readyForReview of [false, true]) {
+        expect(() =>
+          handleHandoff(repos, {
+            task_id: `TASK-${terminalStatus}`,
+            status: readyForReview ? 'review_ready' : 'handoff',
+            what_changed: 'too late',
+            agent_id: 'codex:owner',
+            expected_version: closed.task.version,
+            ready_for_review: readyForReview,
+          }),
+        ).toThrow(/transfer_work \(action: 'reopen'\)/u);
+      }
+
+      expect(repos.tasks.get(`TASK-${terminalStatus}`)).toMatchObject({
+        status: terminalStatus,
+        version: closed.task.version,
+      });
+      expect(repos.handoffs.listByTask(`TASK-${terminalStatus}`)).toHaveLength(0);
+      expect(repos.reviews.latestForTask(`TASK-${terminalStatus}`)).toBeUndefined();
+    },
+  );
+
+  it('expires a pending handoff offer when ready_for_review is set', () => {
+    handleRegisterAgent(repos, { agent_id: 'codex:owner', kind: 'codex' });
+    handleRegisterAgent(repos, { agent_id: 'codex:target', kind: 'codex' });
+    handleClaimWork(repos, {
+      task_id: 'TASK-OFFERED',
+      title: 'Offered',
+      agent_id: 'codex:owner',
+    });
+    const offered = handleOfferHandoff(repos, {
+      task_id: 'TASK-OFFERED',
+      agent_id: 'codex:owner',
+      to_agent_id: 'codex:target',
+      expected_version: 1,
+      what_changed: 'initial offer',
+      expires_seconds: 600,
+    });
+
+    const result = handleHandoff(repos, {
+      task_id: 'TASK-OFFERED',
+      status: 'review_ready',
+      what_changed: 'owner finished directly',
+      agent_id: 'codex:owner',
+      expected_version: offered.task.version,
+      ready_for_review: true,
+    });
+
+    expect(result.task).toMatchObject({
+      status: 'review_ready',
+      assignedAgentId: null,
+      leaseExpiresAt: null,
+      version: offered.task.version + 1,
+    });
+    expect(repos.handoffs.pendingForTask('TASK-OFFERED')).toBeUndefined();
+    expect(repos.handoffs.get(offered.handoff.id)).toMatchObject({
+      deliveryStatus: 'expired',
+      resolutionReason: 'superseded by review_ready',
+    });
+    expect(repos.handoffs.latestForTask('TASK-OFFERED')).toMatchObject({
+      deliveryStatus: 'recorded',
+      whatChanged: 'owner finished directly',
+    });
+    expect(repos.ownershipEvents.listByTask('TASK-OFFERED').at(-1)).toMatchObject({
+      transition: 'review_ready',
+      actorAgentId: 'codex:owner',
+      fromAgentId: 'codex:owner',
+      toAgentId: 'codex:owner',
+      fromStatus: 'handoff_offered',
+      toStatus: 'review_ready',
+      fromVersion: offered.task.version,
+      toVersion: result.task.version,
+      reason: 'superseded by review_ready',
+    });
+  });
+
+  it('keeps a pending handoff offer intact when recording plain evidence', () => {
+    handleRegisterAgent(repos, { agent_id: 'codex:owner', kind: 'codex' });
+    handleRegisterAgent(repos, { agent_id: 'codex:target', kind: 'codex' });
+    handleClaimWork(repos, {
+      task_id: 'TASK-PLAIN-OFFERED',
+      title: 'Offered',
+      agent_id: 'codex:owner',
+    });
+    const offered = handleOfferHandoff(repos, {
+      task_id: 'TASK-PLAIN-OFFERED',
+      agent_id: 'codex:owner',
+      to_agent_id: 'codex:target',
+      expected_version: 1,
+      what_changed: 'initial offer',
+    });
+
+    const result = handleHandoff(repos, {
+      task_id: 'TASK-PLAIN-OFFERED',
+      status: 'handoff',
+      what_changed: 'added extra notes',
+      agent_id: 'codex:owner',
+      expected_version: offered.task.version,
+    });
+
+    expect(result.task.status).toBe('handoff_offered');
+    expect(result.task.assignedAgentId).toBe('codex:target');
+    expect(repos.handoffs.pendingForTask('TASK-PLAIN-OFFERED')?.id).toBe(offered.handoff.id);
   });
 });
