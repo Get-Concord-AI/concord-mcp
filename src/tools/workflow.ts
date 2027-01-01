@@ -22,16 +22,23 @@ import type { TelemetryRecorder } from '../telemetry/events.js';
 import type { WorkspaceContext } from '../workspaces/manager.js';
 import { SocketAgentMessageDispatcher } from '../relay/socket-dispatcher.js';
 import {
+  finishWorkInputSchema,
   finishWorkInputShape,
   type FinishWorkInput,
   inspectWorkInputShape,
+  startWorkInputSchema,
   startWorkInputShape,
   type StartWorkInput,
+  transferWorkInputSchema,
   transferWorkInputShape,
   type TransferWorkInput,
+  updateWorkInputSchema,
   updateWorkInputShape,
   type UpdateWorkInput,
 } from '../domain/schemas.js';
+import type { SecretKind } from '../domain/secret-scan.js';
+import { redactToolArguments, withRedactionNotice } from './secret-redaction.js';
+import { taskFields, transferFields } from './transfer-fields.js';
 import { acceptedOrThrow, ExpiredOfferError } from './expired-accept.js';
 import { handleClaimWork, type ClaimWorkResult } from './claim-work.js';
 import {
@@ -417,34 +424,6 @@ export function handleFinishWork(
   return transact.immediate();
 }
 
-function taskFields(task: TaskRecord): Record<string, unknown> {
-  return {
-    task_id: task.taskId,
-    status: task.status,
-    version: task.version,
-    updated_at: task.updatedAt,
-    agent_id: task.agentId,
-    assigned_agent_id: task.assignedAgentId,
-    lease_expires_at: task.leaseExpiresAt,
-  };
-}
-
-function transferFields(result: TransferWorkResult): Record<string, unknown> {
-  return 'handoff' in result
-    ? {
-        ...taskFields(result.task),
-        ownership_event_id: result.ownershipEvent.id,
-        handoff_id: result.handoff.id,
-        delivery_status: result.handoff.deliveryStatus,
-        from_agent_id: result.handoff.fromAgentId,
-        to_agent_id: result.handoff.toAgentId,
-      }
-    : {
-        ...taskFields(result.task),
-        ownership_event_id: result.ownershipEvent.id,
-      };
-}
-
 /** Register Concord's complete default public MCP surface. */
 export function registerWorkflowTools(
   server: McpServer,
@@ -578,9 +557,13 @@ export function registerWorkflowTools(
     callRepos: Repositories = repos,
     meta?: OpenCodeRequestIdentityMetadata,
     caller?: MessageNoteCaller,
+    redacted: readonly SecretKind[] = [],
   ): T => {
-    const advised = withAdapterAdvisory(
-      withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+    const advised = withRedactionNotice(
+      withAdapterAdvisory(
+        withUpdateAdvisory(withDriftAdvisory(withReceiverAdvisory(result, callRepos, meta))),
+      ),
+      redacted,
     );
     return caller === undefined ? advised : appendMessageNote(advised, callRepos, caller);
   };
@@ -622,7 +605,8 @@ export function registerWorkflowTools(
         'when needed, claim the declared scope, and return actionable overlap warnings.',
       inputSchema: startWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(startWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
@@ -678,6 +662,7 @@ export function registerWorkflowTools(
           repos,
           requestMeta,
           caller,
+          findings,
         );
       });
     },
@@ -728,7 +713,8 @@ export function registerWorkflowTools(
         'Record task context or deliver a live prompt/reply to another promptable workspace agent.',
       inputSchema: updateWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(updateWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       // Delivery awaits, and the client's folder may become the active workspace meanwhile:
@@ -737,7 +723,7 @@ export function registerWorkflowTools(
       const caller = messageNoteCaller(sessionForRequest(callRepos, requestMeta), args.agent_id);
       return guarded(callRepos, requestMeta, caller, async () => {
         const withCallAdvisories = <T extends WorkflowToolResponse>(result: T): T =>
-          withSessionAdvisories(result, callRepos, requestMeta, caller);
+          withSessionAdvisories(result, callRepos, requestMeta, caller, findings);
         const telemetryWorkspaceRoot = workspace?.repoRoot;
         const messageTaskId =
           args.task_id ??
@@ -885,7 +871,8 @@ export function registerWorkflowTools(
         'offer an evidence-bearing handoff, or reopen terminal work.',
       inputSchema: transferWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(transferWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
@@ -921,6 +908,7 @@ export function registerWorkflowTools(
           repos,
           requestMeta,
           caller,
+          findings,
         );
       });
     },
@@ -935,7 +923,8 @@ export function registerWorkflowTools(
         'review-ready, or close it with a complete/closed outcome.',
       inputSchema: finishWorkInputShape,
     },
-    (args, extra) => {
+    (input, extra) => {
+      const { args, findings } = redactToolArguments(finishWorkInputSchema, input, process.env);
       const workspace = selectToolWorkspace(selectWorkspace, args.workspace_id);
       const requestMeta = parseOpenCodeRequestIdentityMetadata(extra._meta);
       const caller = messageNoteCaller(sessionForRequest(repos, requestMeta), args.agent_id);
@@ -986,6 +975,7 @@ export function registerWorkflowTools(
           repos,
           requestMeta,
           caller,
+          findings,
         );
       });
     },

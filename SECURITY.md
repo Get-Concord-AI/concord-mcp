@@ -23,4 +23,6 @@ database and never transmits code, raw file paths, repository remotes, tool
 inputs/outputs, task identifiers, or task content. It sends the anonymous,
 metadata-only usage events documented in the README to `getconcord.ai` by
 default; set `CONCORD_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` to disable them.
-Please report anything that contradicts that behavior.
+Credentials of well-known shapes that agents write into notes, messages and
+handoffs are redacted before they are stored or sent. Please report anything
+that contradicts that behavior.
