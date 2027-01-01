@@ -372,6 +372,7 @@ concord handoff <task-id>    # print the latest handoff
 concord review-packet <id>   # print the latest review packet
 concord export markdown      # regenerate .concord/ artifacts
 concord check <files...>     # check exact-file overlaps with active tasks (for hooks/CI)
+concord check --staged       # check the staged paths in this Git worktree
 concord watch                # print work-state whenever .concord changes (Ctrl-C to stop)
 concord doctor               # workspace checks + per-task tool adoption
 concord adapters status      # global harness delivery capability matrix
@@ -381,7 +382,17 @@ concord --repo ../project status        # select by repository path from anywher
 concord --workspace ws_... status       # select an id returned by a Concord operation
 ```
 
-To block conflicting edits in a pre-commit hook or CI, run `concord check src/file.ts`
+For a local Git pre-commit hook, run `concord check --staged` to check the
+current worktree's staged paths, including deletions and both sides of a rename.
+If Claude Code or Devin points to another worktree of the same repository,
+`--staged` uses the current worktree. An explicit `--repo`, `--workspace`, or
+`CONCORD_REPO_ROOT` still takes precedence.
+Add `--task <id>` to exclude your own claim. An empty index diff succeeds.
+If Git cannot list the staged paths, the command exits with status `1`.
+On a machine linked to Concord Cloud, `concord check` prints a notice and
+returns success without checking files. Cloud reports overlaps from `start_work`.
+
+To check explicit paths in a hook or CI, run `concord check src/file.ts`
 (or `concord check --task <id> src/file.ts` to exclude your own task).
 The command exits with status `1` when an active task claims the same file,
 and `0` when there is no overlap. Claude Code PreToolUse hooks treat exit code
