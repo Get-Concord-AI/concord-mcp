@@ -507,6 +507,7 @@ export interface AgentRecord {
   activityAt: string | null;
   summaryUpdatedAt: string | null;
   parentAgentId: string | null;
+  delegatedOwner: string | null;
 }
 
 const agentDbRowSchema = z.object({
@@ -527,6 +528,7 @@ const agentDbRowSchema = z.object({
   activity_at: z.string().nullable(),
   summary_updated_at: z.string().nullable(),
   parent_agent_id: z.string().nullable(),
+  delegated_owner: z.string().nullable(),
 });
 
 export function parseAgentRow(raw: unknown): AgentRecord {
@@ -549,6 +551,7 @@ export function parseAgentRow(raw: unknown): AgentRecord {
     activityAt: row.activity_at,
     summaryUpdatedAt: row.summary_updated_at,
     parentAgentId: row.parent_agent_id,
+    delegatedOwner: row.delegated_owner,
   };
 }
 

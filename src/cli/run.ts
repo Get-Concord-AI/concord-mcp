@@ -87,6 +87,7 @@ const COMMANDS: ReadonlyMap<string, () => Promise<RegisterCommand>> = new Map<
   ['adapters', async () => (await import('./commands/adapters.js')).registerAdaptersCommand],
   ['status', async () => (await import('./commands/status.js')).registerStatus],
   ['who', async () => (await import('./commands/who.js')).registerWhoCommand],
+  ['owner', async () => (await import('./commands/owner.js')).registerOwnerCommand],
   ['messages', async () => (await import('./commands/messages.js')).registerMessagesCommand],
   ['tasks', async () => (await import('./commands/tasks.js')).registerTasks],
   ['check', async () => (await import('./commands/check.js')).registerCheckCommand],

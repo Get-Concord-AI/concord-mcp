@@ -52,6 +52,7 @@ export async function runCloudWho(
       activityAt: null,
       summaryUpdatedAt: null,
       parentAgentId: null,
+      delegatedOwner: null,
     };
   });
   return [heading(runtime), ...whoLines(agents, now, options)].join('\n');
