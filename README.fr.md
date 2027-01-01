@@ -96,6 +96,29 @@ Un gestionnaire de versions de Node tel que [nvm](https://github.com/nvm-sh/nvm)
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> échoue sur <code>better-sqlite3</code></summary>
+
+Les versions de npm antérieures à 10.8 peuvent ignorer le binaire précompilé de `better-sqlite3` et exécuter quand même `node-gyp rebuild`. Sous Windows, sans les outils de compilation C++ de Visual Studio, l'installation s'arrête alors avec `Could not find any Visual Studio installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)). Ces mêmes versions de npm peuvent aussi recompiler depuis les sources sur d'autres systèmes. npm 10.8.0 et les versions ultérieures lisent la métadonnée qui indique que la compilation native est inutile (`gypfile: false`) et utilisent le binaire précompilé.
+
+Mettez npm à jour, puis relancez l'installation :
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+Si npm doit rester sous la version 10.8, installez ce paquet sans exécuter les scripts de cycle de vie :
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord ne fournit aucun script d'installation : cette option évite donc uniquement la recompilation ajoutée par npm. Cette méthode a été vérifiée avec une version publiée dans [#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374) ; si `concord --version` n'affiche rien, installez plutôt avec npm 10.8 ou une version plus récente.
+
+</details>
+
+<details>
 <summary>Ce que modifie <code>concord setup</code></summary>
 
 `concord setup` crée l'espace de travail local `.concord/` et enregistre le serveur MCP pour Claude, Cursor, Gemini, Grok et Codex (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml` et `~/.codex/config.toml`). Pour [Goose](./docs/goose.md), la commande enregistre l'extension `concord-relay` dans le `config.yaml` de Goose lorsqu'elle le détecte. Pour [OpenClaw](./docs/openclaw.md), elle enregistre Concord sous `mcp.servers` dans la configuration utilisateur d'OpenClaw. Pour [DeepSeek Harness](./docs/deepseek.md), elle ajoute un plugin MCP natif dans `$DSH_HOME/cordis.patch.yml` lorsque `dsh` est détecté. Pour [Antigravity](./docs/antigravity.md), elle écrit `.agents/mcp_config.json`, `.agents/hooks.json` et `.agents/rules/concord.md`. Pour [Kiro](./docs/kiro.md), elle écrit `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json` et `.kiro/steering/concord.md`. Elle écrit aussi les instructions d'utilisation des outils Concord dans les configurations de vos clients (`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`). Elle fusionne ses ajouts avec la configuration existante au lieu de la remplacer, et peut être relancée sans risque.
