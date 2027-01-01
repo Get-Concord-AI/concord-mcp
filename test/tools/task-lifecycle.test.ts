@@ -21,6 +21,7 @@ import {
   handleReopenTask,
 } from '../../src/tools/task-lifecycle.js';
 import { handleUpdateTask } from '../../src/tools/update-task.js';
+import { handleTransferWork } from '../../src/tools/workflow.js';
 
 describe('versioned task lifecycle', () => {
   let repos: Repositories;
@@ -734,5 +735,66 @@ describe('versioned task lifecycle', () => {
       dbA.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('rejects release on complete and closed tasks (#558)', () => {
+    const completed = handleCloseTask(repos, {
+      task_id: 'TASK-1',
+      agent_id: 'codex:owner',
+      expected_version: 1,
+      reason: 'done',
+      outcome: 'complete',
+    });
+    expect(() =>
+      handleReleaseTask(repos, {
+        task_id: 'TASK-1',
+        agent_id: 'codex:owner',
+        expected_version: completed.task.version,
+      }),
+    ).toThrow(/complete; reopen it before releasing/u);
+    expect(repos.tasks.get('TASK-1')?.status).toBe('complete');
+
+    const reopened = handleReopenTask(repos, {
+      task_id: 'TASK-1',
+      agent_id: 'codex:owner',
+      expected_version: completed.task.version,
+      reason: 'recheck',
+    });
+    const closed = handleCloseTask(repos, {
+      task_id: 'TASK-1',
+      agent_id: 'codex:owner',
+      expected_version: reopened.task.version,
+      reason: 'no longer needed',
+    });
+    expect(() =>
+      handleReleaseTask(repos, {
+        task_id: 'TASK-1',
+        agent_id: 'codex:owner',
+        expected_version: closed.task.version,
+      }),
+    ).toThrow(/closed; reopen it before releasing/u);
+    expect(repos.tasks.get('TASK-1')?.status).toBe('closed');
+  });
+
+  it('rejects transfer_work decline by non-assignee task owner (#559)', () => {
+    const assigned = handleAssignTask(repos, {
+      task_id: 'TASK-1',
+      to_agent_id: 'codex:target',
+      agent_id: 'codex:owner',
+      expected_version: 1,
+    });
+    expect(() =>
+      handleTransferWork(repos, {
+        action: 'decline',
+        task_id: 'TASK-1',
+        agent_id: 'codex:owner',
+        expected_version: assigned.task.version,
+        reason: 'wrong actor',
+      }),
+    ).toThrow(/TASK-1 is not assigned to codex:owner/u);
+    const unchanged = repos.tasks.get('TASK-1');
+    expect(unchanged?.status).toBe('assigned');
+    expect(unchanged?.agentId).toBe('codex:owner');
+    expect(unchanged?.assignedAgentId).toBe('codex:target');
   });
 });
