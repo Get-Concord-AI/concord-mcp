@@ -63,18 +63,15 @@ export function createServer(repos: Repositories, options: ServerOptions = {}): 
     options.onToolWrite?.(workspace ?? manager?.current());
     notifyWorkStateChanged();
   };
-  registerWorkflowTools(
-    server,
-    selectedRepos,
+  registerWorkflowTools(server, selectedRepos, {
     onWrite,
     selectWorkspace,
-    options.identity,
-    options.getAvailableUpdate,
-    undefined,
-    options.telemetry,
-    options.getAdapterNotice,
-    options.requestIdentity,
-    options.ancestors,
-  );
+    session: options.identity,
+    getAvailableUpdate: options.getAvailableUpdate,
+    telemetry: options.telemetry,
+    getAdapterNotice: options.getAdapterNotice,
+    requestIdentity: options.requestIdentity,
+    ancestors: options.ancestors,
+  });
   return server;
 }

@@ -81,15 +81,12 @@ async function deliveryServer(
     return Promise.resolve({ provider: 'codex', delivery: 'steer' as const });
   };
 
-  registerWorkflowTools(
-    server,
-    routedRepositories(manager),
+  registerWorkflowTools(server, routedRepositories(manager), {
     onWrite,
-    (id) => manager.select(id),
-    { agentId: 'codex:sender', kind: 'codex', origin: 'session' },
-    undefined,
-    { deliver },
-  );
+    selectWorkspace: (id) => manager.select(id),
+    session: { agentId: 'codex:sender', kind: 'codex', origin: 'session' },
+    dispatcher: { deliver },
+  });
 
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const mcp = new Client({ name: 'test', version: '0' });
