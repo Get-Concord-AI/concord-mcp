@@ -68,8 +68,12 @@ export function handleClaimWork(repos: Repositories, input: ClaimWorkInput): Cla
     );
   }
 
-  // Parent is set at first claim and preserved thereafter (identity is idempotent).
-  const parentTaskId = existing ? existing.parentTaskId : (input.parent_task_id ?? null);
+  // Parent is preserved once set, but a task initially claimed without a parent
+  // can link to one on re-claim (just like extending scope).
+  const parentTaskId = existing
+    ? (existing.parentTaskId ?? input.parent_task_id ?? null)
+    : (input.parent_task_id ?? null);
+  const parentAdded = existing?.parentTaskId === null && parentTaskId !== null;
 
   // Effective scope: the merged surface for an existing claim, else the input.
   const scope = {
@@ -117,8 +121,14 @@ export function handleClaimWork(repos: Repositories, input: ClaimWorkInput): Cla
       parentTaskId,
       agentId: input.agent_id ?? null,
     });
-  } else if (scopeAdded.length > 0) {
-    task = repos.tasks.updateScope(input.task_id, scope) ?? existing;
+  } else if (scopeAdded.length > 0 || parentAdded) {
+    task = existing;
+    if (parentAdded) {
+      task = repos.tasks.setParentTaskId(input.task_id, parentTaskId) ?? task;
+    }
+    if (scopeAdded.length > 0) {
+      task = repos.tasks.updateScope(input.task_id, scope) ?? task;
+    }
   } else {
     task = repos.tasks.touchActivity(input.task_id) ?? existing;
   }

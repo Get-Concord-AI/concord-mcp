@@ -208,4 +208,34 @@ describe('handleClaimWork', () => {
     });
     expect(child.overlaps.some((overlap) => overlap.taskId === 'OTHER')).toBe(true);
   });
+
+  it('persists parent_task_id on re-claim when previously unset, and preserves once set (#560)', () => {
+    handleClaimWork(repos, { task_id: 'FE-1', title: 'Parent', modules: ['app-shell'] });
+    const initial = handleClaimWork(repos, {
+      task_id: 'FE-1.2',
+      title: 'Subtask claimed before linking',
+      modules: ['app-shell'],
+    });
+    expect(initial.task.parentTaskId).toBeNull();
+    expect(initial.overlaps.some((overlap) => overlap.taskId === 'FE-1')).toBe(true);
+
+    const linked = handleClaimWork(repos, {
+      task_id: 'FE-1.2',
+      title: 'Subtask claimed before linking',
+      parent_task_id: 'FE-1',
+      modules: ['app-shell'],
+    });
+    expect(linked.task.parentTaskId).toBe('FE-1');
+    expect(linked.overlaps).toEqual([]);
+    expect(repos.tasks.get('FE-1.2')?.parentTaskId).toBe('FE-1');
+
+    // Once set, parentTaskId stays preserved on subsequent re-claims.
+    const unchanged = handleClaimWork(repos, {
+      task_id: 'FE-1.2',
+      title: 'Subtask claimed before linking',
+      parent_task_id: 'OTHER-PARENT',
+      modules: ['app-shell'],
+    });
+    expect(unchanged.task.parentTaskId).toBe('FE-1');
+  });
 });
