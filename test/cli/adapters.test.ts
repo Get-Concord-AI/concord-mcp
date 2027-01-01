@@ -1,3 +1,5 @@
+import { createServer } from 'node:net';
+
 import { Command } from '@commander-js/extra-typings';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -8,6 +10,7 @@ import {
   codexManagedEnvironment,
   codexManagedLaunchContext,
   registerAdaptersCommand,
+  waitForCodexServer,
 } from '../../src/cli/commands/adapters.js';
 
 describe('Codex managed launcher', () => {
@@ -171,4 +174,29 @@ describe('concord adapters codex CLI (#269)', () => {
       'ci',
     ]);
   });
+});
+
+describe('waitForCodexServer', () => {
+  it('gives up when the listener accepts connections but never answers /readyz', async () => {
+    // A hung listener must not stall the readiness loop past its attempt cap.
+    const sockets = new Set<import('node:net').Socket>();
+    const hung = createServer((socket) => {
+      sockets.add(socket);
+    });
+    await new Promise<void>((done) => hung.listen(0, '127.0.0.1', done));
+    const address = hung.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      await expect(
+        waitForCodexServer(
+          `ws://127.0.0.1:${String(port)}`,
+          { exitCode: null },
+          { attempts: 2, intervalMs: 10, probeTimeoutMs: 50 },
+        ),
+      ).rejects.toThrow('Timed out waiting for the Codex app-server');
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((done) => hung.close(done));
+    }
+  }, 5000);
 });
