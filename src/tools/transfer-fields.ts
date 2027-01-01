@@ -2,7 +2,7 @@ import type { TaskRecord } from '../db/index.js';
 import type { HandoffLifecycleResult } from './handoff-lifecycle.js';
 import type { TaskLifecycleResult } from './task-lifecycle.js';
 
-export function taskFields(task: TaskRecord): Record<string, unknown> {
+export function taskFields(task: TaskRecord) {
   return {
     task_id: task.taskId,
     status: task.status,
@@ -14,9 +14,7 @@ export function taskFields(task: TaskRecord): Record<string, unknown> {
   };
 }
 
-export function transferFields(
-  result: TaskLifecycleResult | HandoffLifecycleResult,
-): Record<string, unknown> {
+export function transferFields(result: TaskLifecycleResult | HandoffLifecycleResult) {
   return 'handoff' in result
     ? {
         ...taskFields(result.task),
