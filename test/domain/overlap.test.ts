@@ -236,6 +236,25 @@ describe('detectOverlaps', () => {
     },
   );
 
+  it('treats paths that differ only in Unicode normalization as the same file on darwin', () => {
+    const composed = 'src/menu-\u00e9t\u00e9.ts';
+    const decomposed = 'src/menu-e\u0301te\u0301.ts';
+    const claim = { ...candidate, taskId: 'TASK-NFD', expectedFiles: [decomposed] };
+    const active = [task({ taskId: 'TASK-NFC', expectedFiles: [composed] })];
+
+    expect(detectOverlaps(claim, active, 0, { platform: 'darwin' })[0]?.reasons).toContain(
+      `same file(s): ${composed}`,
+    );
+    for (const platform of ['win32', 'linux'] as const) {
+      expect(pathKey(decomposed, platform)).not.toBe(pathKey(composed, platform));
+    }
+  });
+
+  it('covers a file under a directory claimed in another Unicode form on darwin', () => {
+    expect(entryCoversFile('caf\u00e9', 'cafe\u0301/menu.ts', { platform: 'darwin' })).toBe(true);
+    expect(entryCoversFile('caf\u00e9', 'cafe\u0301/menu.ts', { platform: 'linux' })).toBe(false);
+  });
+
   it('treats directories that differ only in case as the same directory on win32', () => {
     const warnings = detectOverlaps(
       { ...candidate, taskId: 'TASK-CASE', expectedFiles: ['src/Components/Card.tsx'] },
