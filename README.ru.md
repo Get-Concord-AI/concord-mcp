@@ -6,6 +6,8 @@
 
 <h1 align="center">Concord MCP</h1>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-get-concord-ai-concord-mcp-b3cbfc18/badge.svg)](https://www.tensorblock.co/mcp/servers/github-get-concord-ai-concord-mcp-b3cbfc18)
+
 <p align="center"><strong>Пусть Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, GitHub Copilot CLI и OpenCode общаются друг с другом.</strong></p>
 
 <p align="center">
