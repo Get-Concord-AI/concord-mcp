@@ -2,7 +2,7 @@ import type { Repositories } from '../../db/index.js';
 import {
   CLAIMED_STATUSES,
   entryCoversFile,
-  normalizePath,
+  normalizeClaimEntry,
   pathKey,
   type OverlapPathOptions,
   type OverlapWarning,
@@ -29,34 +29,49 @@ export function checkFileOverlaps(
   options: Pick<OverlapPathOptions, 'platform'> = {},
 ): OverlapWarning[] {
   const { platform } = options;
+  const claimKey = (entry: string): string => (entry === '.' ? '.' : pathKey(entry, platform));
   const byKey = new Map<string, string>();
-  for (const file of files.map(normalizePath)) {
-    const key = pathKey(file, platform);
+  for (const file of files.map(normalizeClaimEntry)) {
+    const key = claimKey(file);
     if (file !== '' && !byKey.has(key)) byKey.set(key, file);
   }
   const wanted = [...byKey.values()];
+  const checkingRoot = byKey.has('.');
   const otherClaims = repos.tasks
     .list()
     .filter((task) => CLAIMED_STATUSES.has(task.status) && task.taskId !== selfTaskId);
-  const pathsFromCheckout = resolvePathsFromCheckout(
-    repos.checkoutRoot,
-    otherClaims.map((task) => task.expectedFiles),
-    wanted,
-  );
+  const pathOptions: OverlapPathOptions = {
+    platform,
+    pathsFromCheckout: resolvePathsFromCheckout(
+      repos.checkoutRoot,
+      [wanted, ...otherClaims.map((task) => task.expectedFiles)],
+      // When checking `.`, resolve absolute paths inside claimed tasks too.
+      checkingRoot ? undefined : wanted,
+    ),
+  };
+
+  const isCheckoutRoot = (entry: string): boolean =>
+    checkingRoot && pathOptions.pathsFromCheckout?.get(entry) === '';
 
   const warnings: OverlapWarning[] = [];
   for (const task of otherClaims) {
-    const shared = task.expectedFiles
-      .map(normalizePath)
-      .filter((entry) => entry !== '' && byKey.has(pathKey(entry, platform)));
-    const sharedKeys = new Set(shared.map((entry) => pathKey(entry, platform)));
+    const claimedEntries = task.expectedFiles
+      .map(normalizeClaimEntry)
+      .filter((entry) => entry !== '');
+    const shared = claimedEntries.filter(
+      (entry) => byKey.has(claimKey(entry)) || isCheckoutRoot(entry),
+    );
+    const sharedKeys = new Set(shared.map(claimKey));
     const covered = wanted.filter(
       (file) =>
-        !sharedKeys.has(pathKey(file, platform)) &&
-        task.expectedFiles.some((entry) =>
-          entryCoversFile(entry, file, { platform, pathsFromCheckout }),
-        ),
+        !sharedKeys.has(claimKey(file)) &&
+        task.expectedFiles.some((entry) => entryCoversFile(entry, file, pathOptions)),
     );
+    const rootCovered = checkingRoot
+      ? claimedEntries.filter(
+          (entry) => !sharedKeys.has(claimKey(entry)) && entryCoversFile('.', entry, pathOptions),
+        )
+      : [];
     const reasons: string[] = [];
     if (shared.length > 0) {
       const unique = [...new Set(shared)].sort((a, b) => a.localeCompare(b));
@@ -65,6 +80,12 @@ export function checkFileOverlaps(
     if (covered.length > 0) {
       reasons.push(
         `inside claimed directory: ${covered.sort((a, b) => a.localeCompare(b)).join(', ')}`,
+      );
+    }
+    if (rootCovered.length > 0) {
+      const unique = [...new Set(rootCovered)].sort((a, b) => a.localeCompare(b));
+      reasons.push(
+        `directory claim covers file(s): ${unique.map((entry) => `. -> ${entry}`).join(', ')}`,
       );
     }
     if (reasons.length > 0) {
