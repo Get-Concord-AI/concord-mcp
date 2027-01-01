@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 
 import type { Repositories, TaskRecord, TaskStatus } from '../db/index.js';
 import { effectiveEndpointCapabilities } from '../domain/delivery.js';
-import { detectOverlaps } from '../domain/overlap.js';
+import { detectWorkspaceOverlaps } from '../domain/overlap.js';
 import { endpointPromptable, reachableAgents } from '../domain/delivery.js';
 import { renderRosterLines } from '../domain/presence-render.js';
 import {
@@ -109,28 +109,10 @@ export function buildStatus(repos: Repositories, now: number = Date.now()): Stat
     active.map((task) => task.expectedFiles),
   );
 
-  const overlaps: OverlapPair[] = [];
-  // Overlap is symmetric. Scan only the upper triangle so every task pair is
-  // evaluated once instead of A->B and B->A, and no deduplication set is needed.
-  for (let index = 0; index < active.length; index += 1) {
-    const task = active[index];
-    if (task === undefined) continue;
-    for (const warning of detectOverlaps(
-      {
-        taskId: task.taskId,
-        expectedFiles: task.expectedFiles,
-        modules: task.modules,
-        domains: task.domains,
-        riskTags: task.riskTags,
-        parentTaskId: task.parentTaskId,
-      },
-      active,
-      index + 1,
-      { platform: process.platform, pathsFromCheckout },
-    )) {
-      overlaps.push({ a: task.taskId, b: warning.taskId, reasons: warning.reasons });
-    }
-  }
+  const overlaps = detectWorkspaceOverlaps(active, {
+    platform: process.platform,
+    pathsFromCheckout,
+  });
 
   const reviewTasks = tasks.filter((task) => task.status === 'review_ready');
   const latestReviews = new Map(

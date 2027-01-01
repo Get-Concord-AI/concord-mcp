@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { TaskRecord } from '../../src/db/index.js';
 import {
   detectOverlaps,
+  detectWorkspaceOverlaps,
   entryCoversFile,
   isRootClaim,
   normalizePath,
@@ -44,6 +45,41 @@ const candidate: OverlapSurface = {
   domains: ['payments'],
   riskTags: ['payment-flow'],
 };
+
+describe('detectWorkspaceOverlaps', () => {
+  it('preserves pair order, warnings, and parent exemptions on every platform', () => {
+    const tasks = [
+      task({ taskId: 'A', expectedFiles: ['.', 'src/App.ts'], modules: ['Todo Frontend'] }),
+      task({
+        taskId: 'B',
+        expectedFiles: ['src/app.ts', 'src/app.ts'],
+        modules: ['todo-frontend'],
+      }),
+      task({ taskId: 'C', expectedFiles: ['src', 'src/child.ts'], parentTaskId: 'A' }),
+      task({ taskId: 'D', expectedFiles: ['other/index.ts'], domains: ['payments'] }),
+      task({ taskId: 'E', expectedFiles: ['other/next.ts'], domains: ['Payments'] }),
+    ];
+    for (const platform of ['linux', 'win32', 'darwin'] as const) {
+      const expected = tasks.flatMap((candidate, index) =>
+        detectOverlaps(candidate, tasks, index + 1, { platform }).map((warning) => ({
+          a: candidate.taskId,
+          b: warning.taskId,
+          reasons: warning.reasons,
+        })),
+      );
+      expect(detectWorkspaceOverlaps(tasks, { platform })).toEqual(expected);
+    }
+  });
+
+  it('does not reuse old prepared claims after a task changes', () => {
+    const first = task({ taskId: 'A', expectedFiles: ['src/App.ts'] });
+    const second = task({ taskId: 'B', expectedFiles: ['src/App.ts'] });
+    expect(detectWorkspaceOverlaps([first, second])).toHaveLength(1);
+    expect(
+      detectWorkspaceOverlaps([first, { ...second, expectedFiles: ['other/index.ts'] }]),
+    ).toEqual([]);
+  });
+});
 
 describe('detectOverlaps', () => {
   it('flags a shared module and directory (the plan demo case)', () => {
