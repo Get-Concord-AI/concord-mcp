@@ -6,7 +6,7 @@
 
 <h1 align="center">Concord MCP</h1>
 
-<p align="center"><strong>Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, GitHub Copilot CLI, OpenCode가 서로 대화하게 하세요.</strong></p>
+<p align="center"><strong>Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Goose, Kiro, Cline, Junie, GitHub Copilot CLI, OpenCode가 서로 대화하게 하세요.</strong></p>
 
 <p align="center">
   AI 코딩 에이전트를 위한 오픈소스, 로컬 우선 커뮤니케이션 및 협업 조율 계층입니다.
@@ -96,9 +96,42 @@ concord --version
 </details>
 
 <details>
+<summary><code>node-gyp rebuild</code> fails on <code>better-sqlite3</code></summary>
+
+npm older than 10.8 can ignore the prebuilt `better-sqlite3` binary and run
+`node-gyp rebuild` anyway. On Windows, without the Visual Studio C++ build
+tools, that stops the install with `Could not find any Visual Studio
+installation to use` ([#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374)).
+The same npm versions can rebuild from source on other systems too. npm 10.8.0
+and later read the metadata that marks the native build as unnecessary
+(`gypfile: false`) and use the prebuild.
+
+Upgrade npm, then install again:
+
+```bash
+npm install -g npm@latest
+npm install -g @concord-ai/concord-mcp
+```
+
+If npm has to stay below 10.8, this package was installed with lifecycle
+scripts skipped:
+
+```bash
+npm install -g --ignore-scripts @concord-ai/concord-mcp
+concord --version
+```
+
+Concord does not ship install scripts of its own, so that flag only skips the
+rebuild npm injected. It was checked against a published release in
+[#374](https://github.com/Get-Concord-AI/concord-mcp/issues/374); if
+`concord --version` does not print, install with npm 10.8 or newer instead.
+
+</details>
+
+<details>
 <summary><code>concord setup</code>이 변경하는 내용</summary>
 
-`concord setup`은 로컬 `.concord/` 워크스페이스를 만들고, Claude, Cursor, Gemini, Grok, Codex용 MCP 서버를 등록합니다 (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml`, `~/.codex/config.toml`). [Goose](./docs/goose.md)가 감지되면 Goose의 `config.yaml`에 `concord-relay` 확장을 등록합니다. [OpenClaw](./docs/openclaw.md)의 경우 OpenClaw 사용자 설정의 `mcp.servers`에 Concord를 등록합니다. [DeepSeek Harness](./docs/deepseek.md)의 경우 `dsh`가 감지되면 `$DSH_HOME/cordis.patch.yml`에 네이티브 MCP 플러그인을 추가합니다. [Antigravity](./docs/antigravity.md)의 경우 `.agents/mcp_config.json`, `.agents/hooks.json`, `.agents/rules/concord.md`를 작성합니다. [Kiro](./docs/kiro.md)의 경우 `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json`, `.kiro/steering/concord.md`를 작성합니다. 또한 Concord의 도구 지침을 클라이언트 설정(`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`)에 작성합니다. 기존 설정을 대체하지 않고 병합하며, 다시 실행해도 안전합니다.
+`concord setup`은 로컬 `.concord/` 워크스페이스를 만들고, Claude, Cursor, Gemini, Grok, Codex용 MCP 서버를 등록합니다 (`.mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.grok/config.toml`, `~/.codex/config.toml`). [Goose](./docs/goose.md)가 감지되면 Goose의 `config.yaml`에 `concord-relay` 확장을 등록합니다. [OpenClaw](./docs/openclaw.md)의 경우 OpenClaw 사용자 설정의 `mcp.servers`에 Concord를 등록합니다. [DeepSeek Harness](./docs/deepseek.md)의 경우 `dsh`가 감지되면 `$DSH_HOME/cordis.patch.yml`에 네이티브 MCP 플러그인을 추가합니다. [Amp](./docs/amp.md)의 경우 Amp가 감지되면 `~/.config/amp/settings.json`의 `amp.mcpServers`에 Concord를 등록합니다. [Junie](./docs/junie.md)의 경우 감지되면 `~/.junie/mcp/mcp.json`과 `~/.junie/config.json`의 수명 주기 훅을 작성합니다. [Antigravity](./docs/antigravity.md)의 경우 `.agents/mcp_config.json`, `.agents/hooks.json`, `.agents/rules/concord.md`를 작성합니다. [Kiro](./docs/kiro.md)의 경우 `.kiro/settings/mcp.json`, `.kiro/hooks/concord.json`, `.kiro/steering/concord.md`를 작성합니다. [Cline](./docs/cline.md)의 경우 Cline의 전역 MCP 설정에 서버를 등록하고 전역 수명 주기 훅과 `.cline/rules/` 지침을 설치합니다. 또한 Concord의 도구 지침을 클라이언트 설정(`CLAUDE.md`, `AGENTS.md`, `.codex/`, `.cursor/rules/`)에 작성합니다. 기존 설정을 대체하지 않고 병합하며, 다시 실행해도 안전합니다.
 
 설정 과정에서는 지원되는 클라이언트도 감지하여 각 클라이언트의 전역 Concord 어댑터 설치를 개별적으로 시도합니다. 이 단계를 건너뛰려면 `--no-adapters`를 사용하고, 지원이 저하되면 실패해야 하는 관리형 설치에서는 `--require-adapters`를 사용하세요. MCP 등록을 직접 관리하면서 워크스페이스와 지침만 작성하려면 `--no-mcp`를 전달하세요.
 
@@ -138,14 +171,20 @@ concord --version
 | Goose                             | [설정 및 전달](./docs/goose.md)              |
 | OpenClaw                          | [설정 및 전달](./docs/openclaw.md)           |
 | DeepSeek Harness                  | [설정 및 전달](./docs/deepseek.md)           |
+| Amp                               | [설정 및 전달](./docs/amp.md)                |
 | Google Antigravity                | [설정 및 전달](./docs/antigravity.md)        |
 | GitHub Copilot CLI                | [설정 및 전달](./docs/github-copilot-cli.md) |
 | Kiro                              | [설정 및 전달](./docs/kiro.md)               |
+| Cline                             | [설정 및 전달](./docs/cline.md)              |
 | OpenCode                          | [설정 및 전달](./docs/opencode.md)           |
-| Devin CLI                         | `concord setup`을 통한 프로젝트 수준 설정    |
+| OpenHands                         | [설정 및 전달](./docs/openhands.md)          |
+| Devin CLI                         | [설정 및 전달](./docs/devin-cli.md)          |
+| JetBrains Junie                   | [설정 및 전달](./docs/junie.md)              |
+| Mistral Vibe                      | [설정 및 전달](./docs/vibe.md)               |
 | Conductor (Claude Code, Codex)    | [설정 및 전달](./docs/conductor.md)          |
 | Aider (MCP 클라이언트 없음)       | [셸 전용 설정](./docs/aider.md)              |
 | T3 Code                           | [설정 및 전달](./docs/t3-code.md)            |
+| Qwen Code                         | [설정 및 전달](./docs/qwen-code.md)          |
 | MCP를 지원하는 기타 코딩 에이전트 | [수동 설정](./docs/other-mcp-clients.md)     |
 
 > 범용 `/concord` 슬래시 명령은 없으며, 명령은 클라이언트마다 다릅니다. Concord는 MCP를 지원하는 모든 클라이언트에서 MCP 도구와 설치된 지침을 통해 작동합니다. 셸 명령은 실행할 수 있지만 MCP 클라이언트를 호스팅할 수 없는 에이전트는 대신 [`concord work`](#셸-전용-에이전트-concord-work)를 사용합니다.
