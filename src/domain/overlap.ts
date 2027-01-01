@@ -96,17 +96,21 @@ const CASE_INSENSITIVE_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set<NodeJS.
   'darwin',
 ]);
 
-/** Fold an already-normalized path to its comparison key. */
-function foldCase(normalized: string, platform: NodeJS.Platform | undefined): string {
+/** Fold an already-normalized path to its comparison key. macOS also ignores
+ * Unicode normalization, so a precomposed and a decomposed `é` name the same
+ * file there; Windows and Linux keep them as two files. */
+function foldPath(normalized: string, platform: NodeJS.Platform | undefined): string {
+  const composed = platform === 'darwin' ? normalized.normalize('NFC') : normalized;
   return platform !== undefined && CASE_INSENSITIVE_PLATFORMS.has(platform)
-    ? normalized.toLowerCase()
-    : normalized;
+    ? composed.toLowerCase()
+    : composed;
 }
 
 /** The key two declared paths are compared by: the normalized path, lowercased
- * on platforms whose default file system is case-insensitive. */
+ * on platforms whose default file system is case-insensitive and composed to
+ * Unicode NFC on macOS. */
 export function pathKey(file: string, platform?: NodeJS.Platform): string {
-  return foldCase(normalizePath(file), platform);
+  return foldPath(normalizePath(file), platform);
 }
 
 /** Paths from `existing` that name one of the `candidate` paths, compared by
@@ -117,8 +121,8 @@ function sharedPaths(
   existing: readonly string[],
   platform: NodeJS.Platform | undefined,
 ): string[] {
-  const wanted = new Set(candidate.map((path) => foldCase(path, platform)));
-  const shared = new Set(existing.filter((path) => wanted.has(foldCase(path, platform))));
+  const wanted = new Set(candidate.map((path) => foldPath(path, platform)));
+  const shared = new Set(existing.filter((path) => wanted.has(foldPath(path, platform))));
   return [...shared].sort((x, y) => x.localeCompare(y));
 }
 
@@ -163,7 +167,7 @@ function containsPath(outer: string, inner: string, options: OverlapPathOptions)
   }
   return (
     outer !== '' &&
-    foldCase(inner, options.platform).startsWith(`${foldCase(outer, options.platform)}/`)
+    foldPath(inner, options.platform).startsWith(`${foldPath(outer, options.platform)}/`)
   );
 }
 
@@ -200,7 +204,7 @@ export function entryCoversFile(
   const normalizedFile = normalizePath(file);
   return (
     normalizedEntry !== '' &&
-    (foldCase(normalizedEntry, options.platform) === foldCase(normalizedFile, options.platform) ||
+    (foldPath(normalizedEntry, options.platform) === foldPath(normalizedFile, options.platform) ||
       containsPath(normalizedEntry, normalizedFile, options))
   );
 }

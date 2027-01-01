@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, overlap detection and `concord check` now treat a path written with
+  precomposed accents (`é`) and the same path written with combining accents
+  (`e` + `U+0301`) as the same file, as the file system does.
+
 ## [0.30.0] - 2026-12-31
 
 ### Added
