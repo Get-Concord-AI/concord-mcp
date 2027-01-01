@@ -244,8 +244,11 @@ interface LexState {
   depth: number;
 }
 
-/** The multi-line string and brackets still open after `text`, given those open before it. */
-function stateAfter(text: string, before: LexState): LexState {
+/**
+ * The multi-line string and brackets still open after `text`, given those open before it,
+ * and `end`, where its comment starts (the line's length or more when it has none).
+ */
+function stateAfter(text: string, before: LexState): LexState & { end: number } {
   let { quote, depth } = before;
   let index = 0;
   while (index < text.length) {
@@ -277,7 +280,12 @@ function stateAfter(text: string, before: LexState): LexState {
       index += 1;
     }
   }
-  return { quote, depth };
+  return { quote, depth, end: index };
+}
+
+/** `text` without its comment. A `#` inside a quoted string stays. */
+export function withoutTomlComment(text: string): string {
+  return text.slice(0, stateAfter(text, { quote: undefined, depth: 0 }).end);
 }
 
 /** Each line of `source`, marked when it is the inside of a multi-line string or array. */
